@@ -1,0 +1,517 @@
+import { createDefaultBeatPattern } from '@audio/BeatMakerEngine';
+import { createDefaultJamPads } from '@audio/JamPadsEngine';
+import { useUIStore } from './useUIStore';
+import { create } from 'zustand';
+import {
+  MAX_BPM,
+  MIN_BPM,
+  MIN_CLIP_BEATS,
+  TRACK_TYPE_META,
+  clamp,
+  createEmptyProject,
+  createId,
+  createTrack,
+} from '@shared/defaults';
+import type {
+  AudioClip,
+  BeatPattern,
+  JamPadSlot,
+  MediaAsset,
+  MusicalScale,
+  Project,
+  Track,
+  TrackEffect,
+  TrackType,
+} from '@shared/types/project';
+
+export type TrackPatch = Partial<Pick<Track, 'name' | 'volume' | 'pan' | 'muted' | 'solo' | 'effects'>>;
+export type ClipPatch = Partial<Omit<AudioClip, 'id' | 'assetId'>>;
+export interface ClipMove {
+  clipId: string;
+  trackId: string;
+  startBeat: number;
+}
+
+interface ProjectState {
+  project: Project;
+  filePath: string | null;
+  dirty: boolean;
+  session: number;
+  past: Project[];
+  future: Project[];
+  canUndo: boolean;
+  canRedo: boolean;
+  undo: () => void;
+  redo: () => void;
+  beginEditGesture: (pointerId: number) => void;
+  endEditGesture: (pointerId?: number) => void;
+  batchEdits: (edit: () => void) => void;
+
+  newProject: () => void;
+  loadProject: (project: Project, filePath: string | null, recovered?: boolean) => void;
+  markSaved: (filePath: string, snapshot: Project) => void;
+
+  setProjectName: (name: string) => void;
+  setMasterVolume: (volume: number) => void;
+  setBpm: (bpm: number) => void;
+  setScale: (scale: MusicalScale) => void;
+
+  addTrack: (type: TrackType, customName?: string) => string;
+  removeTrack: (trackId: string) => void;
+  updateTrack: (trackId: string, patch: TrackPatch) => void;
+
+  addTrackEffect: (trackId: string, presetId: string, intensity?: number) => string;
+  updateTrackEffect: (
+    trackId: string,
+    effectId: string,
+    patch: Partial<Pick<TrackEffect, 'enabled' | 'intensity'>>,
+  ) => void;
+  removeTrackEffect: (trackId: string, effectId: string) => void;
+
+  setJamPads: (pads: JamPadSlot[]) => void;
+  updateJamPad: (padId: string, patch: Partial<Omit<JamPadSlot, 'id'>>) => void;
+  setBeatPatterns: (patterns: BeatPattern[]) => void;
+  updateBeatPattern: (patternId: string, updater: (pat: BeatPattern) => BeatPattern) => void;
+
+  addStarterAssets: (assets: MediaAsset[], pads?: JamPadSlot[]) => void;
+  addAsset: (asset: MediaAsset) => void;
+  replaceAssets: (assets: MediaAsset[]) => void;
+  removeAsset: (assetId: string) => void;
+
+  addClip: (trackId: string, clip: AudioClip) => void;
+  updateClip: (clipId: string, patch: ClipPatch) => void;
+  replaceClipAsset: (clipId: string, newAssetId: string, newName?: string, resetOffset?: boolean) => void;
+  moveClips: (moves: ClipMove[]) => void;
+  removeClips: (clipIds: string[]) => void;
+  duplicateClips: (clipIds: string[]) => string[];
+  splitClip: (clipId: string, atBeat: number) => [string, string] | null;
+  trimClipLeft: (clipId: string, newStartBeat: number) => void;
+  trimClipRight: (clipId: string, newEndBeat: number) => void;
+}
+
+function mapClips(project: Project, fn: (clip: AudioClip, track: Track) => AudioClip | null): Project {
+  let anyChanged = false;
+  const tracks = project.tracks.map((track) => {
+    let changed = false;
+    const next: AudioClip[] = [];
+    for (const clip of track.clips) {
+      const result = fn(clip, track);
+      if (result !== clip) changed = true;
+      if (result) next.push(result);
+    }
+    if (!changed) return track;
+    anyChanged = true;
+    return { ...track, clips: next };
+  });
+  return anyChanged ? { ...project, tracks } : project;
+}
+
+function findClip(project: Project, clipId: string): { clip: AudioClip; track: Track } | null {
+  for (const track of project.tracks) {
+    const clip = track.clips.find((c) => c.id === clipId);
+    if (clip) return { clip, track };
+  }
+  return null;
+}
+
+function sanitizeClip(c: AudioClip): AudioClip {
+  return {
+    ...c,
+    startBeat: Math.max(0, c.startBeat),
+    durationBeats: Math.max(MIN_CLIP_BEATS, c.durationBeats),
+    offsetSeconds: Math.max(0, c.offsetSeconds),
+    gain: clamp(c.gain, 0, 2),
+    fadeInBeats: Math.max(0, c.fadeInBeats),
+    fadeOutBeats: Math.max(0, c.fadeOutBeats),
+    playbackRate: clamp(c.playbackRate, 0.25, 4),
+    pitchSemitones: clamp(c.pitchSemitones, -24, 24),
+  };
+}
+
+const HISTORY_LIMIT = 50;
+const COALESCE_MS = 350;
+const emptyHistory = { past: [], future: [], canUndo: false, canRedo: false };
+
+function withProjectDefaults(project: Project): Project {
+  return {
+    ...project,
+    beatPatterns: project.beatPatterns?.length ? project.beatPatterns : [createDefaultBeatPattern()],
+    jamPads: project.jamPads?.length ? project.jamPads : createDefaultJamPads(),
+  };
+}
+
+export const useProjectStore = create<ProjectState>((set, get) => {
+  const initial = withProjectDefaults(createEmptyProject());
+  let saved: Project | undefined = initial;
+  let pointerId: number | undefined;
+  let batchKey: string | undefined;
+  let lastEdit: { key: string; at: number } | undefined;
+
+  const endGesture = (id?: number): void => {
+    if (id !== undefined && id !== pointerId) return;
+    pointerId = undefined;
+    lastEdit = undefined;
+  };
+
+  const reset = (project: Project, filePath: string | null, recovered = false): void => {
+    endGesture();
+    const next = withProjectDefaults(project);
+    saved = recovered ? undefined : next;
+    set((s) => ({ ...emptyHistory, session: s.session + 1, project: next, filePath, dirty: recovered }));
+  };
+
+  const mutate = (fn: (p: Project) => Project, key?: string): void => {
+    set((s) => {
+      const next = fn(s.project);
+      if (next === s.project) return s;
+      const now = performance.now();
+      const editKey = batchKey ?? key;
+      const merge = editKey && lastEdit?.key === editKey && !s.canRedo &&
+        (batchKey !== undefined || pointerId !== undefined || now - lastEdit.at <= COALESCE_MS);
+      lastEdit = editKey ? { key: editKey, at: now } : undefined;
+      const past = merge ? s.past : [...s.past, s.project].slice(-HISTORY_LIMIT);
+      return { project: next, dirty: next !== saved, past, future: [], canUndo: true, canRedo: false };
+    });
+  };
+
+  const restore = (direction: 'undo' | 'redo'): void => {
+    endGesture();
+    const { project, past, future } = get();
+    const undo = direction === 'undo';
+    const next = (undo ? past : future).at(-1);
+    if (!next) return;
+    const newPast = undo ? past.slice(0, -1) : [...past, project];
+    const newFuture = undo ? [...future, project] : future.slice(0, -1);
+    set({
+      project: next, dirty: next !== saved, past: newPast, future: newFuture,
+      canUndo: newPast.length > 0, canRedo: newFuture.length > 0,
+    });
+    const ui = useUIStore.getState();
+    const clipIds = new Set(next.tracks.flatMap((track) => track.clips.map((clip) => clip.id)));
+    ui.setSelection(ui.selectedClipIds.filter((id) => clipIds.has(id)));
+    if (!next.tracks.some((track) => track.id === ui.selectedTrackId)) ui.setSelectedTrack(null);
+  };
+
+  return {
+    ...emptyHistory,
+    project: initial,
+    filePath: null,
+    dirty: false,
+    session: 0,
+
+    newProject: () => reset(createEmptyProject(), null),
+    loadProject: reset,
+    markSaved: (filePath, snapshot) => {
+      lastEdit = undefined;
+      saved = snapshot;
+      set((s) => ({ filePath, dirty: s.project !== snapshot }));
+    },
+    undo: () => restore('undo'),
+    redo: () => restore('redo'),
+    beginEditGesture: (id) => {
+      endGesture();
+      pointerId = id;
+    },
+    endEditGesture: endGesture,
+    batchEdits: (edit) => {
+      if (batchKey) {
+        edit();
+        return;
+      }
+      endGesture();
+      batchKey = createId('history');
+      try {
+        edit();
+      } finally {
+        batchKey = undefined;
+        lastEdit = undefined;
+      }
+    },
+
+    setProjectName: (name) => mutate((p) => (p.name === name ? p : { ...p, name }), 'project-name'),
+    setMasterVolume: (volume) => {
+      const value = clamp(volume, 0, 1);
+      mutate((p) => (value === (p.masterVolume ?? 1) ? p : { ...p, masterVolume: value }), 'master-volume');
+    },
+    setBpm: (bpm) => {
+      const value = clamp(Math.round(bpm), MIN_BPM, MAX_BPM);
+      mutate((p) => (p.bpm === value ? p : { ...p, bpm: value }), 'bpm');
+    },
+    setScale: (scale) => mutate((p) => ({ ...p, musicalScale: scale })),
+
+    addTrack: (type, customName) => {
+      const existing = get().project.tracks.filter((t) => t.type === type).length;
+      const base = TRACK_TYPE_META[type].label;
+      const track = createTrack(type, customName ?? (existing > 0 ? `${base} ${existing + 1}` : base));
+      mutate((p) => ({ ...p, tracks: [...p.tracks, track] }));
+      return track.id;
+    },
+    removeTrack: (trackId) =>
+      mutate((p) => (p.tracks.length <= 1 ? p : { ...p, tracks: p.tracks.filter((t) => t.id !== trackId) })),
+    updateTrack: (trackId, patch) =>
+      mutate((p) => ({
+        ...p,
+        tracks: p.tracks.map((t) =>
+          t.id === trackId
+            ? {
+                ...t,
+                ...patch,
+                ...(patch.volume !== undefined ? { volume: clamp(patch.volume, 0, 1.5) } : {}),
+                ...(patch.pan !== undefined ? { pan: clamp(patch.pan, -1, 1) } : {}),
+              }
+            : t,
+        ),
+      }), patch.volume !== undefined ? `track-volume:${trackId}` :
+        patch.name !== undefined ? `track-name:${trackId}` : undefined),
+
+    addTrackEffect: (trackId, presetId, intensity = 0.65) => {
+      const id = createId('fx');
+      const fx: TrackEffect = { id, presetId, enabled: true, intensity: clamp(intensity, 0, 1) };
+      mutate((p) => ({
+        ...p,
+        tracks: p.tracks.map((t) => (t.id === trackId ? { ...t, effects: [...t.effects, fx] } : t)),
+      }));
+      return id;
+    },
+
+    updateTrackEffect: (trackId, effectId, patch) =>
+      mutate((p) => ({
+        ...p,
+        tracks: p.tracks.map((t) =>
+          t.id === trackId
+            ? {
+                ...t,
+                effects: t.effects.map((fx) =>
+                  fx.id === effectId
+                    ? {
+                        ...fx,
+                        ...patch,
+                        ...(patch.intensity !== undefined ? { intensity: clamp(patch.intensity, 0, 1) } : {}),
+                      }
+                    : fx,
+                ),
+              }
+            : t,
+        ),
+      }), patch.intensity !== undefined ? `effect-intensity:${effectId}` : undefined),
+
+    removeTrackEffect: (trackId, effectId) =>
+      mutate((p) => ({
+        ...p,
+        tracks: p.tracks.map((t) =>
+          t.id === trackId ? { ...t, effects: t.effects.filter((fx) => fx.id !== effectId) } : t,
+        ),
+      })),
+
+    setJamPads: (jamPads) => mutate((p) => ({ ...p, jamPads })),
+    updateJamPad: (padId, patch) =>
+      mutate((p) => ({
+        ...p,
+        jamPads: p.jamPads.map((pad) => (pad.id === padId ? { ...pad, ...patch } : pad)),
+      })),
+
+    setBeatPatterns: (beatPatterns) => mutate((p) => ({ ...p, beatPatterns })),
+    updateBeatPattern: (patternId, updater) =>
+      mutate((p) => ({
+        ...p,
+        beatPatterns: p.beatPatterns.map((pat) => (pat.id === patternId ? updater(pat) : pat)),
+      })),
+
+    addStarterAssets: (assets, jamPads) => mutate((p) =>
+      assets.length || jamPads ? { ...p, assets: [...p.assets, ...assets], jamPads: jamPads ?? p.jamPads } : p,
+    ),
+    addAsset: (asset) => mutate((p) => ({ ...p, assets: [...p.assets, asset] })),
+    replaceAssets: (assets) => mutate((p) => ({ ...p, assets })),
+    removeAsset: (assetId) =>
+      mutate((p) => {
+        const cleaned = mapClips(p, (c) => (c.assetId === assetId ? null : c));
+        return {
+          ...cleaned,
+          assets: cleaned.assets.filter((a) => a.id !== assetId),
+          jamPads: cleaned.jamPads.map((pad) => pad.assetId === assetId ? { ...pad, assetId: null } : pad),
+          beatPatterns: cleaned.beatPatterns.map((pattern) => ({
+            ...pattern,
+            lanes: pattern.lanes.map((lane) => lane.assetId === assetId ? { ...lane, assetId: null } : lane),
+          })),
+        };
+      }),
+
+    addClip: (trackId, clip) =>
+      mutate((p) => ({
+        ...p,
+        tracks: p.tracks.map((t) => (t.id === trackId ? { ...t, clips: [...t.clips, sanitizeClip(clip)] } : t)),
+      })),
+
+    updateClip: (clipId, patch) =>
+      mutate((p) => mapClips(p, (c) => (c.id === clipId ? sanitizeClip({ ...c, ...patch }) : c)),
+        patch.loop === undefined && patch.enjoykinData === undefined
+          ? `clip-property:${clipId}:${Object.keys(patch).sort().join(',')}` : undefined),
+
+    replaceClipAsset: (clipId, newAssetId, newName, resetOffset = true) =>
+      mutate((p) =>
+        mapClips(p, (c) =>
+          c.id === clipId
+            ? sanitizeClip({
+                ...c,
+                assetId: newAssetId,
+                name: newName ?? c.name,
+                offsetSeconds: resetOffset ? 0 : c.offsetSeconds,
+              })
+            : c,
+        ),
+      ),
+
+    moveClips: (moves) =>
+      mutate((p) => {
+        if (moves.length === 0) return p;
+        const byClip = new Map(moves.map((m) => [m.clipId, m]));
+        const tracks = p.tracks.map((track) => {
+          let changed = false;
+          const kept: AudioClip[] = [];
+          for (const clip of track.clips) {
+            const m = byClip.get(clip.id);
+            if (!m) {
+              kept.push(clip);
+              continue;
+            }
+            const startBeat = Math.max(0, m.startBeat);
+            if (m.trackId === track.id && startBeat === clip.startBeat) {
+              kept.push(clip);
+              continue;
+            }
+            changed = true;
+            if (m.trackId === track.id) kept.push({ ...clip, startBeat });
+          }
+          for (const m of moves) {
+            if (m.trackId !== track.id || track.clips.some((c) => c.id === m.clipId)) continue;
+            const origin = findClip(p, m.clipId);
+            if (origin) {
+              kept.push({ ...origin.clip, startBeat: Math.max(0, m.startBeat) });
+              changed = true;
+            }
+          }
+          return changed ? { ...track, clips: kept } : track;
+        });
+        return tracks.some((track, i) => track !== p.tracks[i]) ? { ...p, tracks } : p;
+      }, `move:${moves.map((move) => move.clipId).join(',')}`),
+
+    removeClips: (clipIds) => {
+      const ids = new Set(clipIds);
+      mutate((p) => mapClips(p, (c) => (ids.has(c.id) ? null : c)));
+    },
+
+    duplicateClips: (clipIds) => {
+      const ids = new Set(clipIds);
+      const newIds: string[] = [];
+      mutate((p) => {
+        const selected: AudioClip[] = [];
+        for (const t of p.tracks) for (const c of t.clips) if (ids.has(c.id)) selected.push(c);
+        if (selected.length === 0) return p;
+        const minStart = Math.min(...selected.map((c) => c.startBeat));
+        const maxEnd = Math.max(...selected.map((c) => c.startBeat + c.durationBeats));
+        const span = maxEnd - minStart;
+        return {
+          ...p,
+          tracks: p.tracks.map((t) => {
+            const copies = t.clips
+              .filter((c) => ids.has(c.id))
+              .map((c) => {
+                const copy = { ...c, id: createId('clp'), startBeat: c.startBeat + span };
+                newIds.push(copy.id);
+                return copy;
+              });
+            return copies.length > 0 ? { ...t, clips: [...t.clips, ...copies] } : t;
+          }),
+        };
+      });
+      return newIds;
+    },
+
+    splitClip: (clipId, atBeat) => {
+      const project = get().project;
+      const found = findClip(project, clipId);
+      if (!found) return null;
+      const { clip } = found;
+      const end = clip.startBeat + clip.durationBeats;
+      if (atBeat <= clip.startBeat + MIN_CLIP_BEATS || atBeat >= end - MIN_CLIP_BEATS) return null;
+
+      const spb = 60 / project.bpm;
+      const elapsedBeats = atBeat - clip.startBeat;
+      const consumedSec = elapsedBeats * spb * clip.playbackRate;
+      let rightOffset = clip.offsetSeconds + consumedSec;
+      if (clip.loop) {
+        const asset = project.assets.find((a) => a.id === clip.assetId);
+        const unit = asset ? asset.durationSeconds - clip.offsetSeconds : 0;
+        if (unit > 0.001) rightOffset = clip.offsetSeconds + (consumedSec % unit);
+      }
+
+      const left: AudioClip = { ...clip, durationBeats: elapsedBeats, fadeOutBeats: 0 };
+      const right: AudioClip = {
+        ...clip,
+        id: createId('clp'),
+        startBeat: atBeat,
+        durationBeats: end - atBeat,
+        offsetSeconds: rightOffset,
+        fadeInBeats: 0,
+      };
+      mutate((p) => ({
+        ...p,
+        tracks: p.tracks.map((t) =>
+          t.clips.some((c) => c.id === clipId)
+            ? { ...t, clips: t.clips.flatMap((c) => (c.id === clipId ? [left, right] : [c])) }
+            : t,
+        ),
+      }));
+      return [left.id, right.id];
+    },
+
+    trimClipLeft: (clipId, newStartBeat) => {
+      const project = get().project;
+      const found = findClip(project, clipId);
+      if (!found) return;
+      const { clip } = found;
+      const spb = 60 / project.bpm;
+      const secPerBeat = spb * clip.playbackRate;
+      const end = clip.startBeat + clip.durationBeats;
+      const minStart = Math.max(0, clip.startBeat - clip.offsetSeconds / secPerBeat);
+      const start = clamp(newStartBeat, minStart, end - MIN_CLIP_BEATS);
+      const delta = start - clip.startBeat;
+      if (Math.abs(delta) < 1e-8) return;
+      let offset = clip.offsetSeconds + delta * secPerBeat;
+      if (clip.loop && delta > 0) {
+        const asset = project.assets.find((a) => a.id === clip.assetId);
+        const unit = asset ? asset.durationSeconds - clip.offsetSeconds : 0;
+        if (unit > 0.001) offset = clip.offsetSeconds + ((delta * secPerBeat) % unit);
+      }
+      mutate((p) =>
+        mapClips(p, (c) =>
+          c.id === clipId
+            ? sanitizeClip({ ...c, startBeat: start, durationBeats: end - start, offsetSeconds: offset })
+            : c,
+        ),
+        `trim-left:${clipId}`,
+      );
+    },
+
+    trimClipRight: (clipId, newEndBeat) => {
+      const project = get().project;
+      const found = findClip(project, clipId);
+      if (!found) return;
+      const { clip } = found;
+      const spb = 60 / project.bpm;
+      let maxDuration = Infinity;
+      if (!clip.loop) {
+        const asset = project.assets.find((a) => a.id === clip.assetId);
+        if (asset) maxDuration = (asset.durationSeconds - clip.offsetSeconds) / (spb * clip.playbackRate);
+      }
+      const duration = clamp(newEndBeat - clip.startBeat, MIN_CLIP_BEATS, Math.max(MIN_CLIP_BEATS, maxDuration));
+      if (Math.abs(duration - clip.durationBeats) < 1e-8) return;
+      mutate((p) => mapClips(p, (c) => (c.id === clipId ? sanitizeClip({ ...c, durationBeats: duration }) : c)),
+        `trim-right:${clipId}`);
+    },
+  };
+});
+
+export function findClipInProject(project: Project, clipId: string): { clip: AudioClip; track: Track } | null {
+  return findClip(project, clipId);
+}
