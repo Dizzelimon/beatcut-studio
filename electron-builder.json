@@ -1,0 +1,60 @@
+{
+  "$schema": "https://raw.githubusercontent.com/electron-userland/electron-builder/master/packages/app-builder-lib/scheme.json",
+  "appId": "app.beatcut.studio",
+  "productName": "BeatCut Studio",
+  "directories": {
+    "output": "release/${version}",
+    "buildResources": "build"
+  },
+  "files": [
+    "dist/**/*",
+    "dist-electron/**/*",
+    "package.json",
+    "build/icon.ico",
+    "build/icon.png"
+  ],
+  "asarUnpack": [
+    "node_modules/ffmpeg-static/**/*"
+  ],
+  "fileAssociations": [
+    {
+      "ext": "bcut",
+      "name": "Проект BeatCut",
+      "description": "Проект BeatCut Studio"
+    }
+  ],
+  "win": {
+    "target": [
+      {
+        "target": "nsis",
+        "arch": [
+          "x64"
+        ]
+      },
+      {
+        "target": "portable",
+        "arch": [
+          "x64"
+        ]
+      }
+    ],
+    "icon": "build/icon.ico"
+  },
+  "nsis": {
+    "oneClick": false,
+    "allowToChangeInstallationDirectory": true,
+    "perMachine": false,
+    "createDesktopShortcut": true,
+    "shortcutName": "BeatCut Studio",
+    "installerIcon": "build/icon.ico",
+    "uninstallerIcon": "build/icon.ico",
+    "artifactName": "BeatCut-Studio-${version}-Setup-${arch}.${ext}"
+  },
+  "portable": {
+    "artifactName": "BeatCut-Studio-${version}-Portable-${arch}.${ext}"
+  },
+  "electronLanguages": [
+    "en-US",
+    "ru"
+  ]
+}
