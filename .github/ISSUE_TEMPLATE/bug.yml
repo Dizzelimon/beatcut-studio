@@ -1,0 +1,16 @@
+name: Ошибка
+description: Сообщить о проблеме в BeatCut Studio
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Версия BeatCut и Windows
+      placeholder: BeatCut 1.1.0 Portable, Windows 11 x64
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Шаги, ожидаемый и фактический результат
+    validations:
+      required: true
