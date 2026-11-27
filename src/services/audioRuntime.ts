@@ -1,0 +1,127 @@
+import { AudioEngine } from '@audio/AudioEngine';
+import { Scheduler } from '@audio/Scheduler';
+import type { SchedulerHooks } from '@shared/types/audio';
+import { useProjectStore } from '@store/useProjectStore';
+import { useStage2Store } from '@store/useStage2Store';
+import { useTransportStore } from '@store/useTransportStore';
+import { initStage2 } from './stage2Service';
+
+let scheduler: Scheduler | null = null;
+let rafId: number | null = null;
+let initialized = false;
+
+const hookRegistry = new Map<string, SchedulerHooks>();
+
+export function getScheduler(): Scheduler {
+  if (!scheduler) {
+    scheduler = new Scheduler(AudioEngine.instance, () => useProjectStore.getState().project, {
+      onStatusChange: (status) => {
+        useTransportStore.getState().setStatus(status);
+        if (status === 'playing') startPositionLoop();
+        else stopPositionLoop();
+      },
+      keepPlaying: () => {
+        const stage = useStage2Store.getState();
+        return stage.beatMakerLive || Object.values(stage.padStates).some((state) => state !== 'idle');
+      },
+      onEnded: () => {
+        useTransportStore.getState().setPosition(0);
+      },
+    });
+
+    scheduler.setHooks({
+      onScheduleWindow: (win) => {
+        for (const h of hookRegistry.values()) h.onScheduleWindow?.(win);
+      },
+      onBar: (barIndex, time) => {
+        for (const h of hookRegistry.values()) h.onBar?.(barIndex, time);
+      },
+    });
+  }
+  return scheduler;
+}
+
+export function registerSchedulerHook(id: string, hooks: SchedulerHooks): () => void {
+  hookRegistry.set(id, hooks);
+  return () => {
+    hookRegistry.delete(id);
+  };
+}
+
+function startPositionLoop(): void {
+  if (rafId !== null) return;
+  const step = (): void => {
+    const s = getScheduler();
+    if (s.currentStatus !== 'playing') {
+      rafId = null;
+      return;
+    }
+    useTransportStore.getState().setPosition(s.getCurrentBeat());
+    rafId = requestAnimationFrame(step);
+  };
+  rafId = requestAnimationFrame(step);
+}
+
+function stopPositionLoop(): void {
+  if (rafId !== null) {
+    cancelAnimationFrame(rafId);
+    rafId = null;
+  }
+}
+
+export function initAudioRuntime(): void {
+  if (initialized) return;
+  initialized = true;
+
+  const s = getScheduler();
+  s.syncProject();
+  AudioEngine.instance.setMasterVolume(useProjectStore.getState().project.masterVolume ?? 1);
+  s.setLoop(useTransportStore.getState().loop);
+  s.setMetronomeEnabled(useTransportStore.getState().metronomeEnabled);
+
+  useProjectStore.subscribe((state, prev) => {
+    if (state.project.masterVolume !== prev.project.masterVolume) {
+      AudioEngine.instance.setMasterVolume(state.project.masterVolume ?? 1);
+    }
+    if (state.project.tracks !== prev.project.tracks || state.project.bpm !== prev.project.bpm ||
+        state.project.timeSignature !== prev.project.timeSignature) {
+      getScheduler().syncProject();
+    }
+  });
+
+  useTransportStore.subscribe((state, prev) => {
+    const sched = getScheduler();
+    if (state.loop !== prev.loop) sched.setLoop(state.loop);
+    if (state.metronomeEnabled !== prev.metronomeEnabled) sched.setMetronomeEnabled(state.metronomeEnabled);
+  });
+
+  initStage2();
+}
+
+export async function transportPlay(): Promise<void> {
+  const pos = useTransportStore.getState().positionBeat;
+  await getScheduler().play(pos);
+}
+
+export function transportPause(): void {
+  const s = getScheduler();
+  s.pause();
+  useTransportStore.getState().setPosition(s.getCurrentBeat());
+}
+
+export async function transportToggle(): Promise<void> {
+  const status = getScheduler().currentStatus;
+  if (status === 'playing') transportPause();
+  else await transportPlay();
+}
+
+export function transportStop(): void {
+  getScheduler().stop();
+  useTransportStore.getState().setPosition(0);
+}
+
+export function transportSeek(beat: number): void {
+  const clamped = Math.max(0, beat);
+  getScheduler().seek(clamped);
+  useTransportStore.getState().setPosition(clamped);
+}
