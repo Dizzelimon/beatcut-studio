@@ -1,0 +1,273 @@
+import { useRef } from 'react';
+import appIcon from '../../../build/icon.png';
+import {
+  ChevronDown,
+  Clock,
+  Download,
+  FilePlus,
+  FolderOpen,
+  Hand,
+  House,
+  Pause,
+  Play,
+  Redo2,
+  Repeat,
+  Save,
+  Square,
+  Undo2,
+} from 'lucide-react';
+import { MAX_BPM, MIN_BPM, MOOD_PRESETS } from '@shared/defaults';
+import { useProjectStore } from '@store/useProjectStore';
+import { useTransportStore } from '@store/useTransportStore';
+import { useUIStore } from '@store/useUIStore';
+import {
+  transportPause,
+  transportPlay,
+  transportStop,
+} from '../../services/audioRuntime';
+import {
+  bundleCurrentProject,
+  createNewProject,
+  exportProjectAudio,
+  openProjectFromDisk,
+  saveCurrentProject,
+} from '../../services/projectService';
+import { IconButton } from '../common/IconButton';
+import { PeakMeter } from './PeakMeter';
+import { QuickStart } from './QuickStart';
+
+function formatBarBeat(positionBeat: number, beatsPerBar: number): string {
+  const safe = Math.max(0, positionBeat);
+  const bar = Math.floor(safe / beatsPerBar) + 1;
+  const beatInBar = Math.floor(safe % beatsPerBar) + 1;
+  const sixteenth = Math.floor((safe % 1) * 4) + 1;
+  return `${bar}.${beatInBar}.${sixteenth}`;
+}
+
+function TransportPosition({ beatsPerBar }: { beatsPerBar: number }) {
+  const step = useTransportStore((s) => Math.floor(s.positionBeat * 4));
+  return (
+    <div title="Текущее место — такт, доля, шаг" className="min-w-[56px] px-1 text-center font-mono text-sm font-semibold text-ink">
+      {formatBarBeat(step / 4, beatsPerBar)}
+    </div>
+  );
+}
+
+export function TopBar() {
+  const project = useProjectStore((s) => s.project);
+  const dirty = useProjectStore((s) => s.dirty);
+  const canUndo = useProjectStore((s) => s.canUndo);
+  const canRedo = useProjectStore((s) => s.canRedo);
+  const undo = useProjectStore((s) => s.undo);
+  const redo = useProjectStore((s) => s.redo);
+  const setProjectName = useProjectStore((s) => s.setProjectName);
+  const setBpm = useProjectStore((s) => s.setBpm);
+  const setScale = useProjectStore((s) => s.setScale);
+
+  const status = useTransportStore((s) => s.status);
+  const loop = useTransportStore((s) => s.loop);
+  const metronomeEnabled = useTransportStore((s) => s.metronomeEnabled);
+  const toggleLoop = useTransportStore((s) => s.toggleLoop);
+  const toggleMetronome = useTransportStore((s) => s.toggleMetronome);
+
+  const exporting = useUIStore((s) => s.exporting);
+  const tapTimes = useRef<number[]>([]);
+  const exportMenu = useRef<HTMLDetailsElement>(null);
+
+  const handleTapTempo = (): void => {
+    const now = performance.now();
+    const list = tapTimes.current;
+    if (list.length > 0 && now - list[list.length - 1] > 2000) {
+      list.length = 0;
+    }
+    list.push(now);
+    if (list.length > 6) list.shift();
+    if (list.length >= 2) {
+      let sum = 0;
+      for (let i = 1; i < list.length; i++) sum += list[i] - list[i - 1];
+      const avgMs = sum / (list.length - 1);
+      if (avgMs > 100) setBpm(Math.round(60000 / avgMs));
+    }
+  };
+
+  const scaleKey = `${project.musicalScale.root}:${project.musicalScale.mode}`;
+
+  return (
+    <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-line bg-panel px-2 xl:px-3">
+      <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-2 pr-0.5">
+          <button
+            type="button"
+            title="Быстрый старт"
+            aria-label="Быстрый старт"
+            className="group relative h-8 w-8 shrink-0 rounded-lg"
+            onClick={() => useUIStore.getState().setWelcomeOpen(!useUIStore.getState().welcomeOpen)}
+          >
+            <img className="h-full w-full group-hover:opacity-30" src={appIcon} alt="" />
+            <House size={17} className="absolute inset-0 m-auto opacity-0 group-hover:opacity-100" />
+          </button>
+          <span className="hidden font-semibold tracking-tight 2xl:inline">BeatCut</span>
+        </div>
+
+        <div className="relative flex items-center">
+          <input
+            type="text"
+            value={project.name}
+            onChange={(e) => setProjectName(e.target.value)}
+            title="Название твоего трека"
+            aria-label="Название проекта"
+            className="w-28 rounded-lg border border-line bg-bg px-2.5 py-1.5 text-sm font-medium text-ink focus:border-accent xl:w-36"
+          />
+          {dirty && (
+            <span
+              title="Есть несохранённые изменения"
+              className="absolute right-2 h-2 w-2 rounded-full bg-track-sfx"
+            />
+          )}
+        </div>
+
+        <div className="flex items-center gap-1">
+          <IconButton tip="Новый проект" className="px-2" onClick={() => void createNewProject()}>
+            <FilePlus size={16} />
+          </IconButton>
+          <IconButton tip="Открыть проект (.bcut) — Ctrl+O" className="px-2" onClick={() => void openProjectFromDisk()}>
+            <FolderOpen size={16} />
+          </IconButton>
+          <IconButton tip="Сохранить проект — Ctrl+S" className="px-2" onClick={() => void saveCurrentProject(false)}>
+            <Save size={16} />
+          </IconButton>
+          <IconButton tip="Отменить (Ctrl+Z)" className="px-2" disabled={!canUndo} onClick={undo}>
+            <Undo2 size={16} />
+          </IconButton>
+          <IconButton tip="Повторить (Ctrl+Shift+Z / Ctrl+Y)" className="px-2" disabled={!canRedo} onClick={redo}>
+            <Redo2 size={16} />
+          </IconButton>
+        </div>
+      </div>
+
+      <div className="flex min-w-0 items-center gap-1.5 xl:gap-2">
+        <div className="flex items-center gap-1 rounded-xl bg-bg p-1">
+          <IconButton
+            tip={status === 'playing' ? 'Пауза (Пробел)' : 'Играть (Пробел)'}
+            active={status === 'playing'}
+            className="h-8 px-3"
+            onClick={() => (status === 'playing' ? transportPause() : void transportPlay())}
+          >
+            {status === 'playing' ? <Pause size={16} /> : <Play size={16} />}
+          </IconButton>
+          <IconButton tip="Стоп и в начало" className="h-8 px-2.5" onClick={transportStop}>
+            <Square size={15} />
+          </IconButton>
+          <IconButton
+            tip="Повтор участка (Loop)"
+            active={loop.enabled}
+            className="h-8 px-2.5"
+            onClick={toggleLoop}
+          >
+            <Repeat size={15} />
+          </IconButton>
+          <IconButton
+            tip="Метроном (щёлкает в ритм)"
+            active={metronomeEnabled}
+            className="h-8 px-2.5"
+            onClick={toggleMetronome}
+          >
+            <Clock size={15} />
+          </IconButton>
+          <TransportPosition beatsPerBar={project.timeSignature[0] || 4} />
+        </div>
+
+        <div className="flex items-center gap-1 rounded-xl bg-bg px-2 py-1">
+          <span className="hidden text-xs text-mute xl:inline">Темп</span>
+          <input
+            type="number"
+            min={MIN_BPM}
+            max={MAX_BPM}
+            value={project.bpm}
+            onChange={(e) => setBpm(Number(e.target.value) || 120)}
+            title="Скорость трека в ударах в минуту (BPM)"
+            aria-label="Темп BPM"
+            className="w-14 rounded bg-panel2 px-1.5 py-1 text-center font-mono text-sm font-semibold text-ink"
+          />
+          <IconButton tip="Кликай в ритм, чтобы настучать нужный темп" className="h-7 px-2 text-xs" onClick={handleTapTempo}>
+            <Hand size={14} />
+            <span className="hidden 2xl:inline">Настучать</span>
+          </IconButton>
+        </div>
+
+        <label className="flex items-center gap-1.5 rounded-xl bg-bg px-2.5 py-1" title="Общее настроение трека — автотюн подстроится под него, чтобы не фальшивить">
+          <span className="hidden text-xs text-mute 2xl:inline">Настроение</span>
+          <select
+            value={scaleKey}
+            onChange={(e) => {
+              const found = MOOD_PRESETS.find((m) => `${m.root}:${m.mode}` === e.target.value);
+              if (found) setScale(found);
+            }}
+            className="max-w-[132px] xl:max-w-[180px] rounded bg-panel2 px-2 py-1 text-xs font-medium text-ink"
+          >
+            {MOOD_PRESETS.map((m) => (
+              <option key={`${m.root}:${m.mode}`} value={`${m.root}:${m.mode}`}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      <div className="flex shrink-0 items-center gap-1.5">
+        <PeakMeter />
+        <details
+          ref={exportMenu}
+          className="relative"
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && event.currentTarget.open) {
+              event.currentTarget.open = false;
+              event.currentTarget.querySelector('summary')?.focus();
+            }
+          }}
+        >
+          <summary
+            className="flex h-9 cursor-pointer list-none items-center gap-1.5 rounded-lg bg-accent px-2.5 text-xs font-semibold text-white hover:opacity-90"
+            onClick={(event) => { if (exporting) event.preventDefault(); }}
+            aria-disabled={exporting}
+          >
+            <Download size={15} />
+            <span>{exporting ? 'Собираю…' : 'Экспорт'}</span>
+            <ChevronDown size={13} />
+          </summary>
+          <div className="absolute right-0 top-11 z-[60] grid w-48 gap-1 rounded-xl border border-line bg-panel2 p-1.5 shadow-clip">
+            {(['wav', 'mp3'] as const).map((format) => (
+              <button
+                type="button"
+                key={format}
+                disabled={exporting}
+                onClick={() => {
+                  if (exportMenu.current) exportMenu.current.open = false;
+                  void exportProjectAudio(format);
+                }}
+                className="rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-ink hover:bg-line"
+              >
+                Экспорт {format.toUpperCase()}
+              </button>
+            ))}
+            <button
+              type="button"
+              disabled={exporting}
+              onClick={() => {
+                if (exportMenu.current) exportMenu.current.open = false;
+                void bundleCurrentProject();
+              }}
+              className="rounded-lg border-t border-line px-2.5 py-2 text-left text-xs font-semibold hover:bg-line disabled:opacity-50"
+            >
+              Упаковать проект в ZIP
+            </button>
+          </div>
+        </details>
+        <QuickStart />
+      </div>
+    </header>
+  );
+}
