@@ -1,0 +1,34 @@
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import { IPC, type BeatCutApi } from '../src/shared/types/ipc';
+
+const api: BeatCutApi = {
+  pickMediaFiles: (multiple) => ipcRenderer.invoke(IPC.mediaPickFiles, multiple),
+  getPathForFile: (file: File) => {
+    try {
+      return webUtils.getPathForFile(file);
+    } catch {
+      return (file as File & { path?: string }).path ?? '';
+    }
+  },
+  prepareMedia: (filePath: string) => ipcRenderer.invoke(IPC.mediaPrepare, filePath),
+  readFile: (filePath: string) => ipcRenderer.invoke(IPC.mediaReadFile, filePath),
+  saveProject: (project, existingPath, generated, saveAs) =>
+    ipcRenderer.invoke(IPC.projectSave, project, existingPath, generated, saveAs),
+  openProject: () => ipcRenderer.invoke(IPC.projectOpen),
+  bundleProject: (project, previousPath, generated) => ipcRenderer.invoke(IPC.projectBundle, project, previousPath, generated),
+  saveRecovery: (project, generated) => ipcRenderer.invoke(IPC.recoverySave, project, generated),
+  readRecovery: () => ipcRenderer.invoke(IPC.recoveryRead),
+  clearRecovery: () => ipcRenderer.invoke(IPC.recoveryClear),
+  exportWav: (bytes, suggestedName) => ipcRenderer.invoke(IPC.exportWav, bytes, suggestedName),
+  exportMp3: (bytes, suggestedName) => ipcRenderer.invoke(IPC.exportMp3, bytes, suggestedName),
+  confirmUnsaved: () => ipcRenderer.invoke(IPC.projectConfirmUnsaved),
+  onCloseRequested: (listener) => {
+    const handler = (): void => listener();
+    ipcRenderer.on(IPC.windowCloseRequested, handler);
+    ipcRenderer.send(IPC.windowCloseReady);
+    return () => { ipcRenderer.removeListener(IPC.windowCloseRequested, handler); };
+  },
+  respondToClose: (allow) => ipcRenderer.send(IPC.windowCloseResponse, allow),
+};
+
+contextBridge.exposeInMainWorld('bcut', api);

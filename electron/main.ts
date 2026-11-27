@@ -1,0 +1,94 @@
+import { app, BrowserWindow, ipcMain, Menu } from 'electron';
+import path from 'node:path';
+import { IPC } from '../src/shared/types/ipc';
+import { registerProjectTransferHandlers } from './ipc/projectTransferHandlers';
+import { cleanupTempAudio, registerMediaHandlers } from './ipc/mediaHandlers';
+
+function createWindow(): void {
+  Menu.setApplicationMenu(null);
+
+  const window = new BrowserWindow({
+    width: 1400,
+    height: 860,
+    minWidth: 1080,
+    minHeight: 680,
+    icon: path.join(app.getAppPath(), 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
+    backgroundColor: '#121216',
+    title: 'BeatCut Studio',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+
+  const devUrl = process.env.VITE_DEV_SERVER_URL;
+  const editorFile = path.join(__dirname, '../dist/index.html');
+  const isEditor = (contents: Electron.WebContents | null): boolean => {
+    if (contents !== window.webContents) return false;
+    const url = contents.getURL();
+    return devUrl ? url.startsWith(devUrl) : url.startsWith('file:') && new URL(url).pathname.endsWith('/dist/index.html');
+  };
+  window.webContents.session.setPermissionCheckHandler((contents, permission, _origin, details) =>
+    isEditor(contents) && permission === 'media' && details.mediaType !== 'video');
+  window.webContents.session.setPermissionRequestHandler((contents, permission, callback, details) => {
+    const types = 'mediaTypes' in details ? details.mediaTypes : undefined;
+    callback(isEditor(contents) && permission === 'media' && !!types?.includes('audio') && !types.includes('video'));
+  });
+
+  let loaded = false;
+  let awaitingClose = false;
+  let allowClose = false;
+  const onCloseReady = (event: Electron.IpcMainEvent): void => {
+    if (event.sender === window.webContents) loaded = true;
+  };
+  ipcMain.on(IPC.windowCloseReady, onCloseReady);
+  window.webContents.on('render-process-gone', () => {
+    loaded = false;
+    awaitingClose = false;
+  });
+  window.on('close', (event) => {
+    if (!loaded || allowClose) return;
+    event.preventDefault();
+    if (awaitingClose) return;
+    awaitingClose = true;
+    window.webContents.send(IPC.windowCloseRequested);
+  });
+
+  const onCloseResponse = (event: Electron.IpcMainEvent, allow: boolean): void => {
+    if (event.sender !== window.webContents || !awaitingClose) return;
+    awaitingClose = false;
+    if (allow === true) {
+      allowClose = true;
+      window.close();
+    }
+  };
+  ipcMain.on(IPC.windowCloseResponse, onCloseResponse);
+  window.once('closed', () => {
+    ipcMain.removeListener(IPC.windowCloseReady, onCloseReady);
+    ipcMain.removeListener(IPC.windowCloseResponse, onCloseResponse);
+  });
+
+  if (devUrl) {
+    void window.loadURL(devUrl);
+  } else {
+    void window.loadFile(editorFile);
+  }
+}
+
+app.whenReady().then(() => {
+  registerMediaHandlers();
+  registerProjectTransferHandlers();
+  createWindow();
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') {
+    void cleanupTempAudio().finally(() => app.quit());
+  }
+});
