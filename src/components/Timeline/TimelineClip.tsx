@@ -58,13 +58,13 @@ export const TimelineClip = memo(function TimelineClip({
         <>
           <div
             onPointerDown={(e) => onDrag(e, clip, trackIndex, 'trimLeft')}
-            title="Потяни, чтобы обрезать начало"
-            className="absolute inset-y-0 left-0 w-2.5 cursor-ew-resize hover:bg-white/30"
+            title="Перетащи край, чтобы обрезать или вернуть начало"
+            className="absolute inset-y-0 left-0 border-r w-[min(10px,28%)] cursor-ew-resize border-white/50 hover:bg-white/30"
           />
           <div
             onPointerDown={(e) => onDrag(e, clip, trackIndex, 'trimRight')}
-            title={clip.loop ? 'Потяни вправо, чтобы зациклить луп' : 'Потяни, чтобы обрезать конец'}
-            className="absolute inset-y-0 right-0 w-2.5 cursor-ew-resize hover:bg-white/30"
+            title={clip.loop ? 'Потяни вправо, чтобы зациклить луп' : 'Перетащи край, чтобы обрезать или вернуть конец'}
+            className="absolute inset-y-0 right-0 border-l w-[min(10px,28%)] cursor-ew-resize border-white/50 hover:bg-white/30"
           />
         </>
       )}
