@@ -19,7 +19,7 @@ fi
 java_bin=${JAVA_HOME:+$JAVA_HOME/bin/}java
 keytool_bin=${JAVA_HOME:+$JAVA_HOME/bin/}keytool
 preview_key=${BCUT_ANDROID_KEYSTORE:-"$PWD/.beatcut-preview.keystore"}
-output="$PWD/out/beatcut-mobile-0.2.0.apk"
+output="$PWD/out/beatcut-mobile-0.3.0.apk"
 android_src="$PWD/android/app/src/main"
 temporary=$(mktemp -d)
 trap 'rm -rf "$temporary"' EXIT
