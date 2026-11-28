@@ -1,0 +1,105 @@
+import type { AudioClip } from '@shared/types/project';
+
+export interface ClipVoiceParams {
+  ctx: BaseAudioContext;
+  destination: AudioNode;
+  buffer: AudioBuffer;
+  clip: AudioClip;
+  bpm: number;
+  when: number;
+  elapsedBeats: number;
+  limitBeats?: number;
+}
+
+export interface ClipVoice {
+  source: AudioBufferSourceNode;
+  gain: GainNode;
+  stopAt: number;
+}
+
+const MIN_FADE_IN = 0.003;
+const MIN_FADE_OUT = 0.006;
+
+export function startClipVoice(p: ClipVoiceParams): ClipVoice | null {
+  const { ctx, destination, buffer, clip, bpm } = p;
+  const spb = 60 / bpm;
+  const rate = Math.min(4, Math.max(0.25, clip.playbackRate || 1));
+
+  let when = p.when;
+  let elapsedBeats = p.elapsedBeats;
+
+  const late = Math.max(0, ctx.currentTime - when);
+  if (late > 0) {
+    when += late;
+    elapsedBeats += late / spb;
+  }
+
+  const clipDur = clip.durationBeats * spb;
+  const elapsed = elapsedBeats * spb;
+  const remain = Math.min(clipDur - elapsed, (p.limitBeats ?? Infinity) * spb - late);
+  if (remain <= 0.002) return null;
+
+  const offset = Math.max(0, clip.offsetSeconds);
+  const unit = buffer.duration - offset;
+  if (unit <= 0.001) return null;
+
+  const consumed = elapsed * rate;
+  let position: number;
+  if (clip.loop) {
+    position = offset + (consumed % unit);
+  } else {
+    position = offset + consumed;
+    if (position >= buffer.duration) return null;
+  }
+
+  const source = ctx.createBufferSource();
+  source.buffer = buffer;
+  source.playbackRate.value = rate;
+  if (clip.loop) {
+    source.loop = true;
+    source.loopStart = offset;
+    source.loopEnd = buffer.duration;
+  }
+
+  let fadeIn = Math.max(MIN_FADE_IN, clip.fadeInBeats * spb);
+  let fadeOut = Math.max(MIN_FADE_OUT, clip.fadeOutBeats * spb);
+  if (fadeIn + fadeOut > clipDur) {
+    const k = clipDur / (fadeIn + fadeOut);
+    fadeIn *= k;
+    fadeOut *= k;
+  }
+  const g = Math.min(2, Math.max(0, clip.gain));
+  const voiceEnd = elapsed + remain;
+  const earlyStop = voiceEnd < clipDur;
+  const cutoffStart = voiceEnd - Math.min(MIN_FADE_OUT, remain);
+  const envAt = (t: number): number => {
+    const inK = fadeIn > 0 ? Math.min(1, t / fadeIn) : 1;
+    const outK = fadeOut > 0 ? Math.min(1, (clipDur - t) / fadeOut) : 1;
+    const cutoff = earlyStop ? (voiceEnd - t) / (voiceEnd - cutoffStart) : 1;
+    return g * Math.max(0, Math.min(inK, outK, cutoff));
+  };
+
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(envAt(elapsed), when);
+  const points: number[] = [];
+  if (elapsed < fadeIn && fadeIn < voiceEnd) points.push(fadeIn);
+  const fadeOutStart = clipDur - fadeOut;
+  if (fadeOutStart > elapsed && fadeOutStart < voiceEnd) points.push(fadeOutStart);
+  if (earlyStop && cutoffStart > elapsed) points.push(cutoffStart);
+  points.push(voiceEnd);
+  points.sort((a, b) => a - b);
+  let prev = -1;
+  for (const t of points) {
+    if (t - prev < 1e-6) continue;
+    gain.gain.linearRampToValueAtTime(envAt(t), when + (t - elapsed));
+    prev = t;
+  }
+
+  source.connect(gain);
+  gain.connect(destination);
+  const stopAt = when + remain;
+  source.start(when, position);
+  source.stop(stopAt + 0.005);
+
+  return { source, gain, stopAt };
+}
