@@ -1,3 +1,5 @@
+import type { InstrumentSequence } from './instrument';
+
 /**
  * Единый контракт данных проекта BeatCut (.bcut = JSON этого формата).
  * ВАЖНО: все позиции клипов на таймлайне хранятся в БИТАХ, не в секундах.
@@ -30,6 +32,7 @@ export interface MediaAsset {
   generatedFile?: string;
   bundledFile?: string;
   starterSample?: string;
+  instrument?: InstrumentSequence;
   durationSeconds: number;
   sampleRate: number;
   channels: number;

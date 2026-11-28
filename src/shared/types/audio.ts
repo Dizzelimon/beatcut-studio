@@ -1,11 +1,12 @@
 import type { AudioClip, Track } from './project';
 
-export type SnapMode = 'off' | 'bar' | 'quarter' | 'eighth';
+export type SnapMode = 'off' | 'bar' | 'quarter' | 'eighth' | 'sixteenth';
 
 export const SNAP_STEP_BEATS: Record<Exclude<SnapMode, 'off'>, number> = {
   bar: 4,
   quarter: 1,
   eighth: 0.5,
+  sixteenth: 0.25,
 };
 
 export type TransportStatus = 'stopped' | 'playing' | 'paused';
