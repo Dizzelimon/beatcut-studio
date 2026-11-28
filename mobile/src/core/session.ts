@@ -1,17 +1,19 @@
 import { AudioEngine } from '@audio/AudioEngine';
-import { makeCatalogPattern, type BeatPreset } from '@audio/BeatCatalog';
+import { BEAT_PRESETS, makeCatalogPattern, type BeatGenre, type BeatPreset } from '@audio/BeatCatalog';
 import { createDefaultBeatPattern, renderBeatPatternToBuffer, triggerLaneStep } from '@audio/BeatMakerEngine';
 import { renderStarterSample, STARTER_SAMPLES, starterSampleKey, type StarterSample } from '@audio/BuiltInSamplePack';
 import { createDefaultJamPads, JamPadsEngine, type PadRuntimeState } from '@audio/JamPadsEngine';
+import { renderInstrument } from '@audio/InstrumentEngine';
 import { Scheduler } from '@audio/Scheduler';
 import { encodeWav16, renderProjectToBuffer } from '@audio/WavExporter';
 import { computePeaks } from '@audio/WaveformGenerator';
 import { EFFECT_PRESETS, registerAllEffectPresets } from '@audio/dsp/EffectPresets';
-import { clamp, createClipDefaults, createEmptyProject, createId, createTrack, MAX_BPM, MIN_BPM, MIN_CLIP_BEATS } from '@shared/defaults';
+import { clamp, createClipDefaults, createEmptyProject, createId, createTrack, MAX_BPM, MIN_BPM } from '@shared/defaults';
 import type { AudioClip, BeatPattern, JamPadSlot, MediaAsset, MusicalScale, Project, Track, TrackType } from '@shared/types/project';
 import { measureSilence } from '@audio/SilenceTrimmer';
+import { isInstrumentSequence, type InstrumentSequence } from '@shared/types/instrument';
 import type { LoopRegion } from '@shared/types/audio';
-import { endBeat, findClip, fitClip, MAX_TRACK_BEATS, nextClip } from './projectEdits';
+import { endBeat, findClip, fitClip, MAX_TRACK_BEATS, minimumClipBeats, nextClip, offsetClip, resizeClip, type ClipGesture } from './projectEdits';
 import { MAX_AUDIO_BYTES, MAX_AUDIO_SECONDS, MAX_PROJECT_BYTES, type ProjectBundle } from './projectArchive';
 
 type Mode = 'beat' | 'pads' | 'project' | 'jam';
@@ -44,6 +46,7 @@ export interface SessionSnapshot {
   loop: LoopRegion;
   metronome: boolean;
   beatLive: boolean;
+  jamIsolated: boolean;
 }
 
 const STARTER_PADS = [
@@ -75,7 +78,7 @@ export class MobileSession {
       project: newProject(),
       mode: null, pads: {}, recording: false, recordedCount: 0, unavailable: 0,
       canUndo: false, canRedo: false, soloPadId: null, previewId: null, cursor: 0,
-      loop: NO_LOOP, metronome: false, beatLive: false,
+      loop: NO_LOOP, metronome: false, beatLive: false, jamIsolated: true,
     };
     this.jam = new JamPadsEngine(
       () => {
@@ -93,6 +96,7 @@ export class MobileSession {
     );
     this.scheduler = new Scheduler(this.audio, () => this.audioProject(), {
       onEnded: () => this.publish({ mode: null }),
+      keepPlaying: () => this.snapshot.mode === 'pads',
     });
     this.scheduler.setHooks({
       onBar: (bar, time) => {
@@ -133,7 +137,7 @@ export class MobileSession {
 
   private audioProject(): Project {
     const { project, mode } = this.snapshot;
-    if (mode === 'project') return project;
+    if (mode === 'project' || (mode === 'pads' && !this.snapshot.jamIsolated && !this.snapshot.soloPadId)) return project;
     return { ...project, tracks: mode === 'jam' ? this.jamTracks() : EMPTY_TRACKS };
   }
 
@@ -204,7 +208,8 @@ export class MobileSession {
   }
 
   setMetronome(enabled: boolean): void {
-    this.scheduler.setMetronomeEnabled(enabled);
+    this.scheduler.setMetronomeEnabled(enabled && this.snapshot.mode !== 'jam'
+      && !(this.snapshot.mode === 'pads' && (this.snapshot.jamIsolated || this.snapshot.soloPadId)));
     this.publish({ metronome: enabled });
   }
 
@@ -338,6 +343,8 @@ export class MobileSession {
       if (ticket !== this.epoch) return;
       this.audio.setMasterVolume(this.snapshot.project.masterVolume ?? 1);
       this.scheduler.setLoop(mode === 'project' ? this.snapshot.loop : NO_LOOP);
+      this.scheduler.setMetronomeEnabled(this.snapshot.metronome && mode !== 'jam'
+        && !(mode === 'pads' && (this.snapshot.jamIsolated || this.snapshot.soloPadId)));
       await this.scheduler.play(mode === 'project' ? this.snapshot.cursor : 0);
       if (ticket !== this.epoch && !this.snapshot.mode) this.scheduler.stop();
     } catch {
@@ -355,6 +362,23 @@ export class MobileSession {
     }
     this.stop();
     await this.currentAudioStart(mode);
+  }
+
+  setJamIsolation(enabled: boolean): void {
+    if (this.snapshot.recording || this.snapshot.jamIsolated === enabled) return;
+    this.stop();
+    this.publish({ jamIsolated: enabled });
+  }
+
+  async listenToPads(): Promise<void> {
+    if (this.snapshot.recording) throw new Error('Сначала останови запись джема.');
+    if (this.snapshot.mode === 'pads' && this.snapshot.jamIsolated && !this.snapshot.soloPadId) {
+      this.stop();
+      return;
+    }
+    this.stop();
+    this.publish({ jamIsolated: true });
+    await this.currentAudioStart('pads');
   }
 
   async togglePad(pad: JamPadSlot): Promise<void> {
@@ -444,7 +468,7 @@ export class MobileSession {
       : -1;
   }
 
-  private storeSound(name: string, buffer: AudioBuffer, starterSample?: string): MediaAsset {
+  private storeSound(name: string, buffer: AudioBuffer, starterSample?: string, instrument?: InstrumentSequence): MediaAsset {
     const wav = encodeWav16(buffer, false);
     if (wav.byteLength > MAX_AUDIO_BYTES) throw new Error('Один звук после декодирования занимает больше 48 МБ.');
     let total = wav.byteLength;
@@ -458,7 +482,7 @@ export class MobileSession {
     const asset: MediaAsset = {
       id, name, path: `generated://${id}`, originalPath: '', sourceKind: 'generated',
       durationSeconds: buffer.duration, sampleRate: buffer.sampleRate, channels: buffer.numberOfChannels,
-      starterSample, ...computePeaks(buffer),
+      starterSample, instrument, ...computePeaks(buffer),
     };
     this.files.set(id, wav);
     this.audio.registerBuffer(id, buffer);
@@ -554,10 +578,10 @@ export class MobileSession {
     this.addClip(asset, asset.durationSeconds * this.snapshot.project.bpm / 60, false, 'meme_sfx', trackId);
   }
 
-  private addClip(asset: MediaAsset, durationBeats: number, loop: boolean, type: TrackType, trackId?: string): void {
+  private addClip(asset: MediaAsset, durationBeats: number, loop: boolean, type: TrackType, trackId?: string, cursor?: number): string {
     const project = this.snapshot.project;
     const track = project.tracks.find((item) => trackId ? item.id === trackId : item.type === type) ?? createTrack(type);
-    const startBeat = endBeat(track);
+    const startBeat = cursor ?? endBeat(track);
     if (startBeat + durationBeats > MAX_TRACK_BEATS) throw new Error('На дорожке закончились свободные такты.');
     const clip: AudioClip = { ...createClipDefaults(asset.id, asset.name, startBeat, durationBeats), loop };
     const updated = { ...track, clips: [...track.clips, clip] };
@@ -565,6 +589,7 @@ export class MobileSession {
       ? project.tracks.map((item) => item.id === track.id ? updated : item) : [...project.tracks, updated];
     const assets = project.assets.some((item) => item.id === asset.id) ? project.assets : [...project.assets, asset];
     this.change({ ...project, assets, tracks });
+    return clip.id;
   }
 
   private jamTracks(): Track[] {
@@ -609,7 +634,7 @@ export class MobileSession {
     const found = findClip(this.snapshot.project, id);
     if (!found) return;
     this.updateTrack(found.track.id, { clips: found.track.clips.map((clip) =>
-      clip.id === id ? fitClip({ ...clip, ...patch }) : clip) }, control && id + control);
+      clip.id === id ? fitClip({ ...clip, ...patch }, this.snapshot.project.bpm) : clip) }, control && id + control);
   }
 
   removeClip(id: string): void {
@@ -645,9 +670,10 @@ export class MobileSession {
     const sourceDuration = this.audio.getBuffer(clip.assetId)?.duration ?? 0;
     const parts: AudioClip[] = [];
     let tail = clip;
+    const minimum = minimumClipBeats(project.bpm);
     for (const beat of [...cuts].sort((a, b) => a - b)) {
-      if (beat < tail.startBeat + MIN_CLIP_BEATS || beat > tail.startBeat + tail.durationBeats - MIN_CLIP_BEATS) continue;
-      parts.push(fitClip({ ...tail, durationBeats: beat - tail.startBeat, fadeOutBeats: 0 }));
+      if (beat < tail.startBeat + minimum || beat > tail.startBeat + tail.durationBeats - minimum) continue;
+      parts.push(fitClip({ ...tail, durationBeats: beat - tail.startBeat, fadeOutBeats: 0 }, project.bpm));
       tail = nextClip(clip, beat, project.bpm, sourceDuration);
     }
     if (parts.length === 0) throw new Error('Внутри клипа нет подходящей точки разреза.');
@@ -667,7 +693,7 @@ export class MobileSession {
     const end = Math.min(clipEnd, buffer.duration);
     const result = measureSilence(buffer, clip.offsetSeconds, end);
     const durationBeats = (end - clip.offsetSeconds - result.startSeconds - result.endSeconds) / secondsPerBeat;
-    if (result.isSilent || durationBeats < MIN_CLIP_BEATS) throw new Error('В клипе слишком мало звука.');
+    if (result.isSilent || durationBeats < minimumClipBeats(project.bpm)) throw new Error('В клипе слишком мало звука.');
     this.updateClip(id, { offsetSeconds: clip.offsetSeconds + result.startSeconds, durationBeats, loop: false });
   }
 
@@ -684,14 +710,149 @@ export class MobileSession {
     return assets.length - project.assets.length;
   }
 
-  saveProcessedClip(id: string, name: string, buffer: AudioBuffer, patch: Partial<AudioClip> = {}): void {
+  saveProcessedClip(
+    id: string, name: string, buffer: AudioBuffer, patch: Partial<AudioClip> = {}, instrument?: InstrumentSequence,
+  ): void {
     const { project } = this.snapshot;
     const found = findClip(project, id);
     if (!found) throw new Error('Выбери клип заново.');
-    const asset = this.storeSound(name, buffer);
-    const replacement = fitClip({ ...found.clip, offsetSeconds: 0, ...patch, assetId: asset.id, name });
+    const asset = this.storeSound(name, buffer, undefined, instrument);
+    const replacement = fitClip({ ...found.clip, offsetSeconds: 0, ...patch, assetId: asset.id, name }, project.bpm);
     this.change({ ...project, assets: [...project.assets, asset], tracks: project.tracks.map((track) => track !== found.track
       ? track : { ...track, clips: track.clips.map((clip) => clip.id === id ? replacement : clip) }) });
+  }
+
+  resizeClip(id: string, gesture: ClipGesture, beat: number): void {
+    const { project } = this.snapshot;
+    const found = findClip(project, id);
+    if (!found) return;
+    const { clip } = found;
+    const asset = project.assets.find((item) => item.id === clip.assetId);
+    const next = resizeClip(clip, gesture, beat, project.bpm, asset);
+    if (next.startBeat === clip.startBeat && next.durationBeats === clip.durationBeats && next.offsetSeconds === clip.offsetSeconds) return;
+    this.updateClip(id, { startBeat: next.startBeat, durationBeats: next.durationBeats, offsetSeconds: next.offsetSeconds });
+  }
+
+  editClipMilliseconds(id: string, field: 'start' | 'length' | 'offset', milliseconds: number): void {
+    if (!Number.isFinite(milliseconds) || milliseconds < 0) return;
+    const { project } = this.snapshot;
+    const found = findClip(project, id);
+    if (!found) return;
+    const { clip } = found;
+    const seconds = Math.round(milliseconds) / 1000;
+    const beat = seconds * project.bpm / 60;
+    if (field === 'start') { this.resizeClip(id, 'move', beat); return; }
+    if (field === 'length') { this.resizeClip(id, 'trimRight', clip.startBeat + beat); return; }
+    const next = offsetClip(clip, seconds, project.bpm, project.assets.find(({ id }) => id === clip.assetId));
+    this.updateClip(clip.id, { offsetSeconds: next.offsetSeconds, durationBeats: next.durationBeats });
+  }
+
+  reverseClip(id: string): void {
+    const { project } = this.snapshot;
+    const clip = findClip(project, id)?.clip;
+    const buffer = clip && this.audio.getBuffer(clip.assetId);
+    if (!buffer || !clip) throw new Error('Звук клипа недоступен.');
+    const available = buffer.duration - clip.offsetSeconds;
+    if (available <= 0) throw new Error('В выбранном фрагменте нет звука.');
+    const frames = clip.loop ? Math.round(available * buffer.sampleRate) : buffer.length;
+    const reversed = new AudioBuffer({ length: Math.max(1, frames),
+      sampleRate: buffer.sampleRate, numberOfChannels: buffer.numberOfChannels });
+    for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+      const source = buffer.getChannelData(channel);
+      const target = reversed.getChannelData(channel);
+      for (let index = 0; index < target.length; index++) target[index] = source[source.length - index - 1];
+    }
+    const suffix = ' · реверс';
+    const name = clip.name.endsWith(suffix) ? clip.name.slice(0, -suffix.length) : clip.name + suffix;
+    const length = Math.min(available, clip.durationBeats * 60 / project.bpm * clip.playbackRate);
+    this.saveProcessedClip(id, name, reversed, {
+      offsetSeconds: clip.loop ? 0 : Math.max(0, available - length),
+      fadeInBeats: clip.fadeOutBeats, fadeOutBeats: clip.fadeInBeats, enjoykinData: undefined,
+    });
+  }
+
+  normalizeClip(id: string): void {
+    const { project } = this.snapshot;
+    const clip = findClip(project, id)?.clip;
+    const buffer = clip && this.audio.getBuffer(clip.assetId);
+    if (!buffer || !clip) throw new Error('Звук клипа недоступен.');
+    const first = Math.min(buffer.length, Math.round(clip.offsetSeconds * buffer.sampleRate));
+    const length = Math.round(clip.durationBeats * 60 / project.bpm * clip.playbackRate * buffer.sampleRate);
+    let peak = 0;
+    for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+      const source = buffer.getChannelData(channel);
+      for (let i = first; i < Math.min(buffer.length, first + length); i++) peak = Math.max(peak, Math.abs(source[i]));
+    }
+    if (peak < 0.0001) throw new Error('В выбранном фрагменте тишина.');
+    this.updateClip(id, { gain: clamp(0.9 / peak, 0, 2) });
+  }
+
+  async loadBeatPack(genre: BeatGenre): Promise<number> {
+    const { project } = this.snapshot;
+    const assets = [...project.assets];
+    try {
+      for (const preset of BEAT_PRESETS.filter((item) => item.genre === genre)) {
+        const key = `beatpack:1:${preset.id}:${project.bpm}:${project.timeSignature[0]}`;
+        if (assets.some((asset) => asset.starterSample === key && this.audio.hasBuffer(asset.id))) continue;
+        const pattern = makeCatalogPattern(preset);
+        const buffer = await renderBeatPatternToBuffer(pattern, project.bpm, 2, 44100, project.timeSignature[0]);
+        assets.push(this.storeSound(`${preset.name} · ${project.bpm} BPM`, buffer, key));
+      }
+    } catch (error) { this.rollbackStagedSounds(); throw error; }
+    if (assets.length > project.assets.length) this.change({ ...project, assets });
+    return assets.length - project.assets.length;
+  }
+
+  private renderSequence(sequence: InstrumentSequence): Promise<AudioBuffer> {
+    if (!isInstrumentSequence(sequence) || !sequence.notes.length) throw new Error('Добавь ноты в сетку синтезатора.');
+    const { project } = this.snapshot;
+    const sample = sequence.patch.sampleAssetId ? this.audio.getBuffer(sequence.patch.sampleAssetId) : undefined;
+    if (sequence.patch.sampleAssetId && !sample) throw new Error('Сэмпл инструмента не найден. Выбери другой звук или импортируй исходный.');
+    return renderInstrument(sequence, project.bpm, project.timeSignature[0], sample);
+  }
+
+  async previewInstrument(sequence: InstrumentSequence, midi?: number): Promise<void> {
+    const id = midi === undefined ? 'instrument' : 'instrument-key';
+    if (midi === undefined && this.snapshot.previewId === id) { this.stop(); return; }
+    this.stop();
+    await this.audio.resume();
+    const audition = midi === undefined ? sequence : {
+      ...sequence, bars: 1, notes: [{ midi, startStep: 0, lengthSteps: 3, velocity: .8 }],
+    };
+    const buffer = await this.renderSequence(audition);
+    await this.preview(id, buffer);
+  }
+
+  async exportInstrument(sequence: InstrumentSequence, format: AudioFormat): Promise<Uint8Array> {
+    return encode(await this.renderSequence(sequence), format);
+  }
+
+  async addInstrument(sequence: InstrumentSequence, replace?: string): Promise<string> {
+    const { project, cursor } = this.snapshot;
+    const target = replace ? findClip(project, replace)?.clip : undefined;
+    if (replace && !target) throw new Error('Клип изменился. Выбери его заново.');
+    const rendered = await this.renderSequence(sequence);
+    const latest = this.snapshot.project;
+    if (latest.id !== project.id || latest.bpm !== project.bpm) throw new Error('Проект или темп изменился. Повтори действие.');
+    const name = sequence.name.trim().slice(0, 80) || 'Синтезатор';
+    const metadata = structuredClone({ ...sequence, name });
+    const length = rendered.duration * latest.bpm / 60;
+    if (target) {
+      const original = latest.assets.find(({ id }) => id === target.assetId);
+      if (!original?.instrument || findClip(latest, target.id)?.clip !== target) throw new Error('Выбери инструментальный клип заново.');
+      const offsetSeconds = Math.min(Math.max(0, rendered.duration - 0.001), target.offsetSeconds);
+      const rate = 60 / latest.bpm * target.playbackRate;
+      const fullSource = offsetSeconds === 0 && Math.abs(target.durationBeats - original.durationSeconds / rate) < .01;
+      const available = (rendered.duration - offsetSeconds) / rate;
+      this.saveProcessedClip(target.id, name, rendered, {
+        offsetSeconds, durationBeats: target.loop ? target.durationBeats : fullSource ? available : Math.min(available, target.durationBeats),
+        enjoykinData: undefined,
+      }, metadata);
+      return target.id;
+    }
+    const generated = this.storeSound(name, rendered, undefined, metadata);
+    try { return this.addClip(generated, length, false, 'melody', undefined, cursor); }
+    catch (error) { this.rollbackStagedSounds(); throw error; }
   }
 
   async load(bundle: ProjectBundle): Promise<number> {
@@ -720,7 +881,24 @@ export class MobileSession {
     this.future = [];
     this.coalesce = null;
     this.publish({ pads: {}, recordedCount: 0, cursor: 0, loop: NO_LOOP, beatLive: false });
-    this.setProject(bundle.project);
+    const defaults = new Map([
+      ['Мемы и звуки', 'Звуковые эффекты'], ['Клэп / Мем', 'Клэп / Эффект'],
+      ['Мем / Крик', 'Звуковой акцент'], ['Мемный бас-дроп', 'Бас-дроп'],
+    ]);
+    const name = (label: string) => defaults.get(label) ?? label;
+    const { project } = bundle;
+    this.setProject({ ...project,
+      tracks: project.tracks.map((track) => ({
+        ...track, name: name(track.name), clips: track.clips.map((clip) => ({ ...clip, name: name(clip.name) })),
+      })),
+      assets: project.assets.map((asset) => ({
+        ...asset, name: name(asset.name), instrument: isInstrumentSequence(asset.instrument) ? asset.instrument : undefined,
+      })),
+      jamPads: project.jamPads.map((pad) => ({ ...pad, label: name(pad.label) })),
+      beatPatterns: project.beatPatterns.map((pattern) => ({
+        ...pattern, lanes: pattern.lanes.map((lane) => ({ ...lane, name: name(lane.name) })),
+      })),
+    });
     return unavailable;
   }
 

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { createDefaultBeatPattern } from '@audio/BeatMakerEngine';
 import { createDefaultJamPads } from '@audio/JamPadsEngine';
 import { NOTE_NAMES } from '@audio/dsp/MusicTheory';
+import { isInstrumentSequence, type InstrumentSequence } from '@shared/types/instrument';
 import type { Project } from '@shared/types/project';
 
 export const MAX_PROJECT_BYTES = 96 * 1024 * 1024;
@@ -42,6 +43,7 @@ const asset = z.object({
   id: key, name: z.string(), path: z.string(), originalPath: z.string(),
   sourceKind: z.enum(['audio', 'video', 'generated']),
   generatedFile: z.string().optional(), bundledFile: z.string().optional(), starterSample: z.string().optional(),
+  instrument: z.custom<InstrumentSequence>(isInstrumentSequence).optional().catch(undefined),
   durationSeconds: seconds, sampleRate: z.number().int().min(8000).max(192000),
   channels: z.number().int().min(1).max(32), peaks: z.array(scalar).max(120_000), peaksPerSecond: scalar.positive(),
 });
