@@ -5,13 +5,19 @@ import { midiToFreq, scaleDegreeToMidi } from './dsp/MusicTheory';
 const SAMPLE_RATE = 44100;
 
 export const STARTER_SAMPLES = {
-  bass808: { name: '808 Бас', bars: 0 },
+  bass808: { name: '808 · классический', bars: 0 },
+  bass808Long: { name: '808 · глубокий хвост', bars: 0 },
+  bass808Drive: { name: '808 · насыщенный', bars: 0 },
+  bassSub: { name: 'Саб-бас', bars: 0 },
+  bassReese: { name: 'Reese-бас', bars: 0 },
+  bassAcid: { name: 'Кислотный бас', bars: 0 },
+  bassPluck: { name: 'Щипковый бас', bars: 0 },
   kick: { name: 'Сочная бочка', bars: 0 },
   snare: { name: 'Чёткий снейр', bars: 0 },
   hihat: { name: 'Трэп хай-хэт', bars: 0 },
   clap: { name: 'Клэп', bars: 0 },
   cowbell: { name: 'Фонк-ковбелл', bars: 0 },
-  impact: { name: 'Мемный бас-дроп', bars: 0 },
+  impact: { name: 'Бас-дроп', bars: 0 },
   shaker: { name: 'Шейкер', bars: 0 },
   rim: { name: 'Щелчок обода', bars: 0 },
   tom: { name: 'Низкий том', bars: 0 },
@@ -29,7 +35,7 @@ export type PackSettings = Pick<Project, 'bpm' | 'timeSignature' | 'musicalScale
 export function starterSampleKey(sample: StarterSample, settings: PackSettings): string {
   const { bpm, musicalScale, timeSignature } = settings;
   const timing = STARTER_SAMPLES[sample].bars ? `:${bpm}:${timeSignature.join('/')}` : '';
-  const root = sample === 'bass808' || sample === 'cowbell' ? `:${musicalScale.root}` : '';
+  const root = (sample.startsWith('bass') && sample !== 'bassLoop') || sample === 'cowbell' ? `:${musicalScale.root}` : '';
   const scale = ['bassLoop', 'chords', 'pluckLoop', 'cowbellLoop'].includes(sample) ? `:${musicalScale.root}:${musicalScale.mode}` : '';
   return `starter:1:${sample}${timing}${root}${scale}`;
 }
@@ -95,7 +101,7 @@ export function renderStarterSample(sample: StarterSample, settings: PackSetting
   const beatsPerBar = timeSignature[0];
   const barSeconds = beatsPerBar * 60 / bpm;
   const bars = STARTER_SAMPLES[sample].bars;
-  const oneShotLength = { bass808: 1.1, kick: 0.28, snare: 0.21, hihat: 0.085, clap: 0.25, cowbell: 0.39, impact: 1.35, shaker: 0.13, rim: 0.09, tom: 0.45, openHat: 0.42 };
+  const oneShotLength = { bass808: 1.1, bass808Long: 2.65, bass808Drive: 1.55, bassSub: 1.8, bassReese: 1.8, bassAcid: 0.63, bassPluck: 0.47, kick: 0.28, snare: 0.21, hihat: 0.085, clap: 0.25, cowbell: 0.39, impact: 1.35, shaker: 0.13, rim: 0.09, tom: 0.45, openHat: 0.42 };
   const seconds = bars ? bars * barSeconds : oneShotLength[sample as keyof typeof oneShotLength];
   const stereo = sample === 'chords' || sample === 'pluckLoop';
   const ctx = new OfflineAudioContext(stereo ? 2 : 1, Math.round(seconds * SAMPLE_RATE), SAMPLE_RATE);
@@ -105,6 +111,38 @@ export function renderStarterSample(sample: StarterSample, settings: PackSetting
     case 'bass808':
       bass(ctx, 0, seconds, rootFrequency, 0.91);
       break;
+    case 'bass808Long':
+      bass(ctx, 0, seconds, rootFrequency, 0.95);
+      break;
+    case 'bass808Drive': {
+      const clipper = ctx.createWaveShaper();
+      clipper.curve = Float32Array.from({ length: 1025 }, (_, i) => Math.tanh(4.8 * (i / 512 - 1)) * .83);
+      clipper.oversample = '2x';
+      clipper.connect(ctx.destination);
+      tone(ctx, clipper, { start: 0, duration: seconds, frequency: rootFrequency * 2.6,
+        endFrequency: rootFrequency, glide: .086, level: .58, sustain: .15 });
+      tone(ctx, clipper, { start: 0, duration: .9, frequency: rootFrequency * 2, type: 'triangle', level: .12 });
+      break;
+    }
+    case 'bassSub':
+      tone(ctx, ctx.destination, { start: 0, duration: seconds, frequency: rootFrequency, attack: .024, level: .81, sustain: .67 });
+      break;
+    case 'bassReese':
+    case 'bassAcid':
+    case 'bassPluck': {
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(sample === 'bassAcid' ? 2300 : 1200, 0);
+      filter.frequency.exponentialRampToValueAtTime(sample === 'bassReese' ? 560 : 110, seconds * .89);
+      filter.Q.value = sample === 'bassAcid' ? 8 : .6;
+      filter.connect(ctx.destination);
+      const reese = sample === 'bassReese';
+      tone(ctx, filter, { start: 0, duration: seconds, frequency: rootFrequency * (reese ? .99 : 2),
+        type: sample === 'bassPluck' ? 'triangle' : 'sawtooth', level: .35, attack: reese ? .018 : .004, sustain: reese ? .7 : .2 });
+      tone(ctx, filter, { start: 0, duration: seconds, frequency: rootFrequency * (reese ? 1.011 : 1),
+        type: reese ? 'sawtooth' : 'sine', level: .32, sustain: reese ? .68 : .2 });
+      break;
+    }
     case 'kick':
     case 'snare':
     case 'hihat':
