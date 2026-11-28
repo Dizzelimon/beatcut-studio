@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Mic, RotateCcw, Scissors, Wand2 } from 'lucide-react';
+import { ArrowLeftRight, Copy, Drum, Film, Mic, Piano, RotateCcw, Scissors, Trash2, Wand2 } from 'lucide-react';
 import { findClipInProject, useProjectStore } from '@store/useProjectStore';
 import { useTransportStore } from '@store/useTransportStore';
 import { editClipTime, normalizeClip, reverseClip } from '../../services/clipEditingService';
@@ -10,24 +10,67 @@ import { LabeledSlider } from '../common/LabeledSlider';
 export function ClipInspector() {
   const project = useProjectStore((s) => s.project);
   const updateClip = useProjectStore((s) => s.updateClip);
+  const removeClips = useProjectStore((s) => s.removeClips);
+  const duplicateClips = useProjectStore((s) => s.duplicateClips);
   const selectedClipIds = useUIStore((s) => s.selectedClipIds);
+  const setSelection = useUIStore((s) => s.setSelection);
   const setDrawerTab = useUIStore((s) => s.setDrawerTab);
 
-  const found =
-    selectedClipIds.length === 1 ? findClipInProject(project, selectedClipIds[0]) : null;
+  if (selectedClipIds.length > 1) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
+        <div className="text-sm font-bold text-ink">Выбрано клипов: {selectedClipIds.length}</div>
+        <p className="max-w-md text-xs text-mute">
+          Ты можешь перетащить их мышкой сразу группой, сдвигать стрелками ←/→, дублировать или удалить.
+        </p>
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <button
+            type="button"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-panel2 px-3 py-2 text-xs font-semibold hover:bg-line"
+            onClick={() => {
+              const copies = duplicateClips(selectedClipIds);
+              if (copies.length) setSelection(copies);
+            }}
+          >
+            <Copy size={14} /> Дублировать все
+          </button>
+          <button
+            type="button"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-red-500/20 px-3 py-2 text-xs font-semibold text-red-400 hover:bg-red-500/30"
+            onClick={() => {
+              removeClips(selectedClipIds);
+              setSelection([]);
+            }}
+          >
+            <Trash2 size={14} /> Удалить выбранные
+          </button>
+          <button
+            type="button"
+            className="rounded-lg bg-bg px-3 py-2 text-xs text-mute hover:text-ink"
+            onClick={() => setSelection([])}
+          >
+            Снять выделение
+          </button>
+        </div>
+      </div>
+    );
+  }
 
+  const found = selectedClipIds.length === 1 ? findClipInProject(project, selectedClipIds[0]) : null;
   if (!found) {
     return (
       <div className="flex h-full items-center justify-center text-sm text-mute">
-        Кликни по любому клипу на таймлайне, чтобы настроить его громкость, скорость, зацикливание или убрать паузы.
+        Кликни по любому клипу на таймлайне (или выдели несколько рамкой мышкой), чтобы настроить громкость, питч, скорость и видео.
       </div>
     );
   }
 
   const { clip } = found;
+  const asset = project.assets.find(({ id }) => id === clip.assetId);
+  const isVideo = asset?.sourceKind === 'video';
 
   return (
-    <div className="grid h-full grid-cols-1 gap-3 overflow-y-auto md:grid-cols-[1.1fr_1fr_1fr_1fr_1.1fr]">
+    <div className="grid h-full grid-cols-1 gap-3 overflow-y-auto md:grid-cols-[1.05fr_1fr_1.15fr_1fr_1.1fr]">
       <div className="flex flex-col justify-between rounded-xl bg-bg p-3">
         <div>
           <div className="text-xs text-mute">Выбранный клип</div>
@@ -39,7 +82,7 @@ export function ClipInspector() {
           />
         </div>
 
-        <label className="mt-3 flex cursor-pointer items-center justify-between rounded-lg bg-panel2 px-3 py-2 text-xs font-medium">
+        <label className="mt-2 flex cursor-pointer items-center justify-between rounded-lg bg-panel2 px-3 py-2 text-xs font-medium">
           <span>Зациклить (Луп ↻)</span>
           <input
             type="checkbox"
@@ -48,6 +91,16 @@ export function ClipInspector() {
             className="h-4 w-4 accent-accent"
           />
         </label>
+
+        {isVideo && (
+          <button
+            type="button"
+            onClick={() => useUIStore.getState().setVideoPanelOpen(true)}
+            className="mt-2 flex items-center justify-center gap-1.5 rounded-lg bg-track-sfx/20 px-2 py-1.5 text-xs font-semibold text-track-sfx hover:bg-track-sfx/30"
+          >
+            <Film size={13} /> Открыть видео-монитор
+          </button>
+        )}
       </div>
 
       <div className="grid gap-1.5 rounded-xl bg-bg p-2.5">
@@ -58,17 +111,20 @@ export function ClipInspector() {
           update={(value) => editClipTime(clip.id, 'length', value)} />
         <TimeField label="Начало в источнике · мс" value={clip.offsetSeconds * 1000}
           update={(value) => editClipTime(clip.id, 'offset', value)} />
-        <button className="rounded-lg bg-panel2 px-2 py-1 text-xs hover:bg-line" onClick={() => {
-          const parts = useProjectStore.getState().splitClip(clip.id, useTransportStore.getState().positionBeat);
-          if (parts) useUIStore.getState().setSelection([parts[1]]);
-          else toast.info('Поставь курсор внутри клипа.');
-        }}>Разрезать по курсору</button>
-        <button className="flex items-center justify-center gap-1 rounded-lg bg-panel2 px-2 py-1.5 text-xs hover:bg-line"
-          onClick={() => reverseClip(clip.id)}><ArrowLeftRight size={14} /> Развернуть звук</button>
-        <button className="rounded-lg bg-panel2 px-2 py-1.5 text-xs hover:bg-line"
+        <div className="grid grid-cols-2 gap-1">
+          <button className="rounded-lg bg-panel2 px-2 py-1 text-[11px] hover:bg-line" onClick={() => {
+            const parts = useProjectStore.getState().splitClip(clip.id, useTransportStore.getState().positionBeat);
+            if (parts) setSelection([parts[1]]);
+            else toast.info('Поставь курсор внутри клипа.');
+          }}>Разрезать</button>
+          <button className="flex items-center justify-center gap-1 rounded-lg bg-panel2 px-2 py-1 text-[11px] hover:bg-line"
+            onClick={() => reverseClip(clip.id)}><ArrowLeftRight size={12} /> Реверс</button>
+        </div>
+        <button className="rounded-lg bg-panel2 px-2 py-1 text-[11px] hover:bg-line"
           onClick={() => normalizeClip(clip.id)}>Выровнять громкость</button>
       </div>
-      <div className="flex flex-col justify-center gap-3 rounded-xl bg-bg p-3">
+
+      <div className="flex flex-col justify-center gap-2 rounded-xl bg-bg p-3">
         <LabeledSlider
           label="Громкость клипа"
           tip="Сделать конкретный кусок тише или громче"
@@ -89,6 +145,25 @@ export function ClipInspector() {
           format={(v) => `${v.toFixed(2)}×`}
           onChange={(playbackRate) => updateClip(clip.id, { playbackRate })}
         />
+        <LabeledSlider
+          label="Высота тона (Питч)"
+          tip="Сдвинуть ноту клипа вверх или вниз в полутонах"
+          value={clip.pitchSemitones}
+          min={-12}
+          max={12}
+          step={1}
+          format={(v) => `${v > 0 ? `+${v}` : v} п/т`}
+          onChange={(pitchSemitones) => updateClip(clip.id, { pitchSemitones })}
+        />
+        <label className="flex cursor-pointer items-center gap-2 text-[11px] text-mute">
+          <input
+            type="checkbox"
+            checked={clip.preservePitch}
+            onChange={(e) => updateClip(clip.id, { preservePitch: e.target.checked })}
+            className="accent-accent"
+          />
+          <span>Сохранять тон при смене скорости</span>
+        </label>
       </div>
 
       <div className="flex flex-col justify-center gap-3 rounded-xl bg-bg p-3">
@@ -114,38 +189,55 @@ export function ClipInspector() {
         />
       </div>
 
-      <div className="flex flex-col justify-center gap-2 rounded-xl bg-bg p-3">
+      <div className="flex flex-col justify-center gap-1.5 rounded-xl bg-bg p-3">
         <button
           type="button"
           onClick={() => trimSilenceOnClip(clip.id)}
-          className="flex items-center justify-center gap-2 rounded-lg bg-panel2 py-2 text-xs font-semibold text-ink hover:bg-line"
+          className="flex items-center justify-center gap-2 rounded-lg bg-panel2 py-1.5 text-xs font-semibold text-ink hover:bg-line"
         >
-          <Wand2 size={14} className="text-track-sfx" />
-          <span>Убрать паузы по краям</span>
+          <Wand2 size={13} className="text-track-sfx" />
+          <span>Убрать паузы</span>
         </button>
         <button
           type="button"
           onClick={() => void sliceClipBySyllablesOnTimeline(clip.id)}
-          className="flex items-center justify-center gap-2 rounded-lg bg-panel2 py-2 text-xs font-semibold text-ink hover:bg-line"
+          className="flex items-center justify-center gap-2 rounded-lg bg-panel2 py-1.5 text-xs font-semibold text-ink hover:bg-line"
         >
-          <Scissors size={14} className="text-track-melody" />
+          <Scissors size={13} className="text-track-melody" />
           <span>Нарезать по слогам</span>
         </button>
         <button
           type="button"
           onClick={() => setDrawerTab('enjoykin')}
-          className="flex items-center justify-center gap-2 rounded-lg bg-track-vocal/20 py-2 text-xs font-semibold text-track-vocal hover:bg-track-vocal/30"
+          className="flex items-center justify-center gap-2 rounded-lg bg-track-vocal/20 py-1.5 text-xs font-semibold text-track-vocal hover:bg-track-vocal/30"
         >
-          <Mic size={14} />
+          <Mic size={13} />
           <span>Спеть фразу →</span>
         </button>
-        {project.assets.some(({ id, instrument }) => id === clip.assetId && instrument) &&
-          <button type="button" className="rounded-lg bg-accent/25 px-2 py-1.5 text-xs hover:bg-accent/45"
-            onClick={() => setDrawerTab('instrument')}>Синтезатор →</button>}
+        {asset?.instrument && (
+          <button
+            type="button"
+            className="flex items-center justify-center gap-1.5 rounded-lg bg-accent/25 px-2 py-1.5 text-xs font-semibold hover:bg-accent/45"
+            onClick={() => setDrawerTab('instrument')}
+          >
+            <Piano size={13} /> Открыть в синтезаторе →
+          </button>
+        )}
+        {asset?.beatPattern && (
+          <button
+            type="button"
+            className="flex items-center justify-center gap-1.5 rounded-lg bg-track-beat/25 px-2 py-1.5 text-xs font-semibold text-track-beat hover:bg-track-beat/35"
+            onClick={() => setDrawerTab('beat')}
+          >
+            <Drum size={13} /> Открыть в бит-машине →
+          </button>
+        )}
         <button
           type="button"
           onClick={() =>
-            updateClip(clip.id, { gain: 1, playbackRate: 1, fadeInBeats: 0, fadeOutBeats: 0 })
+            updateClip(clip.id, {
+              gain: 1, playbackRate: 1, pitchSemitones: 0, preservePitch: true, fadeInBeats: 0, fadeOutBeats: 0,
+            })
           }
           className="flex items-center justify-center gap-1.5 text-[11px] text-mute hover:text-ink"
         >

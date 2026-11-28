@@ -23,6 +23,35 @@ export type TrackType = 'beat' | 'melody' | 'vocal_enjoykin' | 'meme_sfx' | 'jam
 
 export type AssetSourceKind = 'audio' | 'video' | 'generated';
 
+export type SynthDrumKind = 'kick' | 'snare' | 'hihat' | 'clap';
+
+export type VideoFilterPreset = 'none' | 'bw' | 'warm' | 'cool' | 'contrast' | 'vivid' | 'vignette';
+
+export interface ClipVideoSettings {
+  enabled: boolean;
+  muted?: boolean;
+  opacity?: number;
+  filter?: VideoFilterPreset;
+  fit?: 'contain' | 'cover';
+  pulseToBeat?: boolean;
+  zoom?: number;
+}
+
+export interface TrackEqSettings {
+  enabled: boolean;
+  highPassHz: number;
+  lowDb: number;
+  lowMidDb: number;
+  midDb: number;
+  highMidDb: number;
+  highDb: number;
+}
+
+export interface TrackCompressorSettings {
+  enabled: boolean;
+  amount: number; // 0..1
+}
+
 export interface MediaAsset {
   id: string;
   name: string;
@@ -33,6 +62,7 @@ export interface MediaAsset {
   bundledFile?: string;
   starterSample?: string;
   instrument?: InstrumentSequence;
+  beatPattern?: BeatPattern;
   durationSeconds: number;
   sampleRate: number;
   channels: number;
@@ -73,6 +103,7 @@ export interface AudioClip {
   pitchSemitones: number;
   preservePitch: boolean;
   enjoykinData?: EnjoykinData;
+  video?: ClipVideoSettings;
 }
 
 export interface Track {
@@ -84,6 +115,8 @@ export interface Track {
   muted: boolean;
   solo: boolean;
   effects: TrackEffect[];
+  eq?: TrackEqSettings;
+  compressor?: TrackCompressorSettings;
   clips: AudioClip[];
 }
 
@@ -94,6 +127,7 @@ export interface JamPadSlot {
   color: string;
   loopBars: number;
   group: string | null;
+  volume?: number;
 }
 
 export interface BeatStep {
@@ -104,6 +138,7 @@ export interface BeatStep {
 export interface BeatLane {
   id: string;
   name: string;
+  kind?: SynthDrumKind;
   assetId: string | null;
   steps: BeatStep[];
   gain: number;
@@ -114,6 +149,7 @@ export interface BeatPattern {
   id: string;
   name: string;
   stepCount: number;
+  swing?: number;
   lanes: BeatLane[];
 }
 

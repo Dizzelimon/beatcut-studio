@@ -12,6 +12,7 @@ const api: BeatCutApi = {
   },
   prepareMedia: (filePath: string) => ipcRenderer.invoke(IPC.mediaPrepare, filePath),
   readFile: (filePath: string) => ipcRenderer.invoke(IPC.mediaReadFile, filePath),
+  getMediaUrl: (filePath: string) => `bcut-media://local/media?path=${encodeURIComponent(filePath)}`,
   saveProject: (project, existingPath, generated, saveAs) =>
     ipcRenderer.invoke(IPC.projectSave, project, existingPath, generated, saveAs),
   openProject: () => ipcRenderer.invoke(IPC.projectOpen),
@@ -21,6 +22,7 @@ const api: BeatCutApi = {
   clearRecovery: () => ipcRenderer.invoke(IPC.recoveryClear),
   exportWav: (bytes, suggestedName) => ipcRenderer.invoke(IPC.exportWav, bytes, suggestedName),
   exportMp3: (bytes, suggestedName) => ipcRenderer.invoke(IPC.exportMp3, bytes, suggestedName),
+  exportMp4: (options) => ipcRenderer.invoke(IPC.exportMp4, options),
   confirmUnsaved: () => ipcRenderer.invoke(IPC.projectConfirmUnsaved),
   onCloseRequested: (listener) => {
     const handler = (): void => listener();

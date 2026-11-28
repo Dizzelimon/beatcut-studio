@@ -4,12 +4,18 @@ import { computePeaks } from '@audio/WaveformGenerator';
 import { createClipDefaults, createId } from '@shared/defaults';
 import type { InstrumentSequence } from '@shared/types/instrument';
 import type { ProjectOpenResult } from '@shared/types/ipc';
-import type { MediaAsset, Project } from '@shared/types/project';
+import type { BeatPattern, MediaAsset, Project } from '@shared/types/project';
 import { clipMinimumBeats, findClipInProject, useProjectStore } from '@store/useProjectStore';
 import { useTransportStore } from '@store/useTransportStore';
 import { toast, useUIStore } from '@store/useUIStore';
 
-export function registerGeneratedBuffer(name: string, buffer: AudioBuffer, starterSample?: string, instrument?: InstrumentSequence): MediaAsset {
+export function registerGeneratedBuffer(
+  name: string,
+  buffer: AudioBuffer,
+  starterSample?: string,
+  instrument?: InstrumentSequence,
+  beatPattern?: BeatPattern,
+): MediaAsset {
   const id = createId('ast');
   const { peaks, peaksPerSecond } = computePeaks(buffer);
   const asset: MediaAsset = {
@@ -20,6 +26,7 @@ export function registerGeneratedBuffer(name: string, buffer: AudioBuffer, start
     sourceKind: 'generated',
     starterSample,
     instrument,
+    beatPattern,
     durationSeconds: buffer.duration,
     sampleRate: buffer.sampleRate,
     channels: buffer.numberOfChannels,
@@ -122,9 +129,10 @@ export function addAssetToTimeline(assetId: string, trackId?: string, startBeat?
   const asset = store.project.assets.find((a) => a.id === assetId);
   if (!asset) return null;
 
+  const ui = useUIStore.getState();
   const targetTrackId =
     trackId ??
-    store.project.tracks.find(({ id }) => id === useUIStore.getState().selectedTrackId)?.id ??
+    store.project.tracks.find(({ id }) => id === ui.selectedTrackId)?.id ??
     store.project.tracks[0]?.id ??
     store.addTrack('meme_sfx');
 
@@ -133,9 +141,22 @@ export function addAssetToTimeline(assetId: string, trackId?: string, startBeat?
   const pos = startBeat ?? useTransportStore.getState().positionBeat;
   const clip = createClipDefaults(asset.id, asset.name, Math.max(0, pos), durationBeats);
 
+  if (asset.sourceKind === 'video') {
+    clip.video = {
+      enabled: true,
+      muted: false,
+      opacity: 1,
+      filter: 'none',
+      fit: 'contain',
+      pulseToBeat: false,
+      zoom: 1,
+    };
+    ui.setVideoPanelOpen(true);
+  }
+
   store.addClip(targetTrackId, clip);
-  useUIStore.getState().setWelcomeOpen(false);
-  useUIStore.getState().setSelection([clip.id]);
+  ui.setWelcomeOpen(false);
+  ui.setSelection([clip.id]);
   return clip.id;
 }
 

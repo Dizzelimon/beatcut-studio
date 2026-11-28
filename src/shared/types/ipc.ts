@@ -1,4 +1,4 @@
-import type { Project } from './project';
+import type { Project, VideoFilterPreset } from './project';
 
 export type IpcErrorCode =
   | 'CANCELLED'
@@ -30,6 +30,7 @@ export const IPC = {
   recoveryClear: 'recovery:clear',
   exportWav: 'export:wav',
   exportMp3: 'export:mp3',
+  exportMp4: 'export:mp4',
   projectConfirmUnsaved: 'project:confirm-unsaved',
   windowCloseReady: 'window:close-ready',
   windowCloseRequested: 'window:close-requested',
@@ -64,11 +65,32 @@ export interface ExportAudioResult {
   filePath: string;
 }
 
+export interface VideoExportSegment {
+  filePath: string;
+  startSeconds: number;
+  durationSeconds: number;
+  offsetSeconds: number;
+  playbackRate: number;
+  filter: VideoFilterPreset;
+  fit: 'contain' | 'cover';
+  opacity: number;
+  zoom: number;
+}
+
+export interface ExportVideoOptions {
+  audioWav: Uint8Array;
+  suggestedName: string;
+  aspect: '16:9' | '9:16' | '1:1';
+  segments: VideoExportSegment[];
+  totalDurationSeconds: number;
+}
+
 export interface BeatCutApi {
   pickMediaFiles(multiple?: boolean): Promise<IpcResult<string[]>>;
   getPathForFile(file: File): string;
   prepareMedia(filePath: string): Promise<IpcResult<PreparedMedia>>;
   readFile(filePath: string): Promise<IpcResult<Uint8Array>>;
+  getMediaUrl(filePath: string): string;
   saveProject(project: Project, existingPath: string | null, generated: GeneratedAudio[], saveAs: boolean): Promise<IpcResult<ProjectSaveResult>>;
   openProject(): Promise<IpcResult<ProjectOpenResult>>;
   bundleProject(project: Project, previousPath: string | null, generated: GeneratedAudio[]): Promise<IpcResult<ProjectSaveResult>>;
@@ -77,6 +99,7 @@ export interface BeatCutApi {
   clearRecovery(): Promise<void>;
   exportWav(bytes: Uint8Array, suggestedName: string): Promise<IpcResult<ExportAudioResult>>;
   exportMp3(bytes: Uint8Array, suggestedName: string): Promise<IpcResult<ExportAudioResult>>;
+  exportMp4(options: ExportVideoOptions): Promise<IpcResult<ExportAudioResult>>;
   confirmUnsaved(): Promise<UnsavedChoice>;
   onCloseRequested(listener: () => void): () => void;
   respondToClose(allow: boolean): void;

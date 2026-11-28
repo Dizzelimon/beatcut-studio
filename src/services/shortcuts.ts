@@ -1,4 +1,6 @@
+import { SNAP_STEP_BEATS } from '@shared/types/audio';
 import { useProjectStore } from '@store/useProjectStore';
+import { useTransportStore } from '@store/useTransportStore';
 import { useUIStore } from '@store/useUIStore';
 import { transportSeek, transportToggle } from './audioRuntime';
 import { exportProjectAudio, openProjectFromDisk, saveCurrentProject } from './projectService';
@@ -28,6 +30,15 @@ export function installShortcuts(): () => void {
     }
 
     if (isTypingTarget(e.target) || e.altKey) return;
+    const ui = useUIStore.getState();
+
+    if (ctrl && key === 'a') {
+      e.preventDefault();
+      const allIds = useProjectStore.getState().project.tracks.flatMap((t) => t.clips.map((c) => c.id));
+      ui.setSelection(allIds);
+      return;
+    }
+
     if (ctrl && (key === 'z' || key === 'y')) {
       e.preventDefault();
       const store = useProjectStore.getState();
@@ -43,20 +54,42 @@ export function installShortcuts(): () => void {
       return;
     }
 
-    const ui = useUIStore.getState();
     const selected = ui.selectedClipIds;
     if (ctrl && key === 'd' && selected.length > 0) {
       e.preventDefault();
       const created = useProjectStore.getState().duplicateClips(selected);
       if (created.length > 0) ui.setSelection(created);
+    } else if ((ctrl && key === 'b') || (!ctrl && key === 's')) {
+      if (selected.length === 1) {
+        e.preventDefault();
+        const res = useProjectStore.getState().splitClip(selected[0], useTransportStore.getState().positionBeat);
+        if (res) ui.setSelection([res[1]]);
+      }
     } else if (!ctrl && (key === 'delete' || key === 'backspace') && selected.length > 0) {
       e.preventDefault();
       useProjectStore.getState().removeClips(selected);
       ui.setSelection([]);
+    } else if (!ctrl && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && selected.length > 0) {
+      e.preventDefault();
+      const store = useProjectStore.getState();
+      const beatsPerBar = store.project.timeSignature[0] || 4;
+      const step = ui.snapMode === 'off' ? 0.25 : ui.snapMode === 'bar' ? beatsPerBar : SNAP_STEP_BEATS[ui.snapMode];
+      const delta = (e.key === 'ArrowLeft' ? -1 : 1) * step;
+      const moves = [];
+      for (const track of store.project.tracks) {
+        for (const clip of track.clips) {
+          if (selected.includes(clip.id)) {
+            moves.push({ clipId: clip.id, trackId: track.id, startBeat: Math.max(0, clip.startBeat + delta) });
+          }
+        }
+      }
+      if (moves.length > 0) store.moveClips(moves);
     } else if (!ctrl && (key === 'b' || key === 'c')) {
       ui.setTool('scissors');
     } else if (!ctrl && key === 'v') {
       ui.setTool('select');
+    } else if (!ctrl && key === 'escape' && selected.length > 0) {
+      ui.setSelection([]);
     } else if (!ctrl && key === 'home') {
       e.preventDefault();
       transportSeek(0);

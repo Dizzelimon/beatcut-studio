@@ -7,6 +7,7 @@ import { pipeline } from 'node:stream/promises';
 import { ZipFile } from 'yazl';
 import { IPC, type GeneratedAudio, type IpcResult, type ProjectOpenResult } from '../../src/shared/types/ipc';
 import type { Project } from '../../src/shared/types/project';
+import { ensureVideoAudioCached } from './mediaHandlers';
 import { assetsDirectory, isWavAssetFilename, readProjectFiles, writeProjectFiles } from './projectFiles';
 
 const recoveryFile = (): string => path.join(app.getPath('userData'), 'recovery', 'Последний проект.bcut');
@@ -29,13 +30,30 @@ async function writeArchive(
   const document = `${basename}.bcut`;
   const directory = `${basename}_assets`;
   const waves = new Map(generated.map(({ assetId, wav }) => [assetId, wav]));
-  const archived = project.assets.map((asset, index) => {
+  const archived = await Promise.all(project.assets.map(async (asset, index) => {
     if (asset.sourceKind === 'generated') {
       const file = `rendered_${index + 1}.wav`;
       const wav = waves.get(asset.id);
       const original = previousPath && isWavAssetFilename(asset.generatedFile)
         ? path.join(assetsDirectory(previousPath), asset.generatedFile) : null;
       return { asset: { ...asset, generatedFile: file }, file, wav, original };
+    }
+
+    // Для видео кладём извлечённый WAV, чтобы проект открывался на Android и не раздувал ZIP
+    if (asset.sourceKind === 'video') {
+      let wavPath: string | null = asset.path && asset.path.toLowerCase().endsWith('.wav') ? asset.path : null;
+      const wavOk = wavPath ? await fs.stat(wavPath).then((s) => s.isFile()).catch(() => false) : false;
+      if (!wavOk && asset.originalPath) {
+        wavPath = await ensureVideoAudioCached(asset.originalPath);
+      }
+      if (wavPath) {
+        const file = `imported_${index + 1}.wav`;
+        return {
+          asset: { ...asset, sourceKind: 'audio' as const, path: '', originalPath: '', bundledFile: file },
+          file,
+          original: wavPath,
+        };
+      }
     }
 
     const ext = path.extname(asset.originalPath).toLowerCase();
@@ -45,7 +63,7 @@ async function writeArchive(
       file,
       original: asset.originalPath,
     };
-  });
+  }));
 
   try {
     for (const item of archived) {

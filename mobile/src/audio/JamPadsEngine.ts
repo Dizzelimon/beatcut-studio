@@ -15,14 +15,14 @@ export interface RecordedJamEvent {
 
 export function createDefaultJamPads(): JamPadSlot[] {
   return [
-    { id: createId('pad'), label: 'Бит 1', assetId: null, color: '#FF7A3D', loopBars: 1, group: 'Бит' },
-    { id: createId('pad'), label: 'Бит 2', assetId: null, color: '#FF9248', loopBars: 1, group: 'Бит' },
-    { id: createId('pad'), label: 'Бас 1', assetId: null, color: '#3DDC97', loopBars: 1, group: 'Бас' },
-    { id: createId('pad'), label: 'Бас 2', assetId: null, color: '#2AC784', loopBars: 2, group: 'Бас' },
-    { id: createId('pad'), label: 'Мелодия 1', assetId: null, color: '#3D9BFF', loopBars: 2, group: 'Мелодия' },
-    { id: createId('pad'), label: 'Мелодия 2', assetId: null, color: '#7C5CFF', loopBars: 2, group: 'Мелодия' },
-    { id: createId('pad'), label: 'Звуковой акцент', assetId: null, color: '#FFC93D', loopBars: 1, group: null },
-    { id: createId('pad'), label: 'Голос / Фишка', assetId: null, color: '#FF4FA3', loopBars: 1, group: null },
+    { id: createId('pad'), label: 'Бит 1', assetId: null, color: '#FF7A3D', loopBars: 1, group: 'Бит', volume: 0.9 },
+    { id: createId('pad'), label: 'Бит 2', assetId: null, color: '#FF9248', loopBars: 1, group: 'Бит', volume: 0.9 },
+    { id: createId('pad'), label: 'Бас 1', assetId: null, color: '#3DDC97', loopBars: 1, group: 'Бас', volume: 0.9 },
+    { id: createId('pad'), label: 'Бас 2', assetId: null, color: '#2AC784', loopBars: 2, group: 'Бас', volume: 0.9 },
+    { id: createId('pad'), label: 'Мелодия 1', assetId: null, color: '#3D9BFF', loopBars: 2, group: 'Мелодия', volume: 0.9 },
+    { id: createId('pad'), label: 'Мелодия 2', assetId: null, color: '#7C5CFF', loopBars: 2, group: 'Мелодия', volume: 0.9 },
+    { id: createId('pad'), label: 'Звуковой акцент', assetId: null, color: '#FFC93D', loopBars: 1, group: null, volume: 0.9 },
+    { id: createId('pad'), label: 'Голос / Фишка', assetId: null, color: '#FF4FA3', loopBars: 1, group: null, volume: 0.9 },
   ];
 }
 
@@ -40,6 +40,7 @@ export class JamPadsEngine {
     private readonly getTempo: () => Pick<Project, 'bpm' | 'timeSignature'>,
     private readonly onStateChange: (snapshot: Record<string, PadRuntimeState>, recordedCount: number) => void,
     private readonly fitLoop: (pad: JamPadSlot) => boolean = () => false,
+    private readonly getDestination: () => AudioNode = () => AudioEngine.instance.masterInput,
   ) {}
 
   get isRecording(): boolean {
@@ -90,7 +91,7 @@ export class JamPadsEngine {
   onBar(barIndex: number, time: number): void {
     const pads = this.getPads();
     const { bpm, timeSignature } = this.getTempo();
-    const beatsPerBar = timeSignature[0];
+    const beatsPerBar = timeSignature[0] || 4;
     const barDurationSec = (beatsPerBar * 60) / bpm;
     if (barIndex < this.lastBar) this.nextTriggerBar.clear();
     this.lastBar = barIndex;
@@ -139,17 +140,18 @@ export class JamPadsEngine {
     const playbackRate = this.fitLoop(pad) ? clamp(buffer.duration / maxDurSec, 0.25, 4) : 1;
     src.playbackRate.value = playbackRate;
 
+    const padLevel = clamp(pad.volume ?? 0.9, 0, 1.5);
     const gain = ctx.createGain();
     const t = Math.max(when, ctx.currentTime);
     gain.gain.setValueAtTime(0.001, t);
-    gain.gain.linearRampToValueAtTime(0.9, t + 0.005);
+    gain.gain.linearRampToValueAtTime(padLevel, t + 0.005);
 
     src.connect(gain);
-    gain.connect(AudioEngine.instance.masterInput);
+    gain.connect(this.getDestination());
     src.start(t);
 
     const stopTime = t + Math.min(buffer.duration / playbackRate, maxDurSec);
-    gain.gain.setValueAtTime(0.9, Math.max(t + 0.006, stopTime - 0.01));
+    gain.gain.setValueAtTime(padLevel, Math.max(t + 0.006, stopTime - 0.01));
     gain.gain.linearRampToValueAtTime(0.0001, stopTime);
     src.stop(stopTime + 0.01);
 

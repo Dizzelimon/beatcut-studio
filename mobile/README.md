@@ -1,6 +1,6 @@
-# BeatCut Mobile 0.3.0
+# BeatCut Mobile 0.4.0
 
-Мобильный редактор звука для Android. Работает офлайн. [Релиз и APK](https://github.com/Dizzelimon/beatcut-studio/releases/tag/mobile-v0.3.0). Проекты совместимы с форматом BeatCut Studio 1.2.0 через ZIP с аудиофайлами.
+Мобильный редактор звука для Android. Работает офлайн. Последний опубликованный APK — [0.3.0](https://github.com/Dizzelimon/beatcut-studio/releases/tag/mobile-v0.3.0), в этой папке находятся исходники **0.4.0**. Проекты совместимы с форматом BeatCut Studio 1.3.0 через ZIP с аудиофайлами.
 
 ## Быстрый старт
 

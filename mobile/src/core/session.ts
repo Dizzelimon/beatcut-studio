@@ -1,6 +1,6 @@
 import { AudioEngine } from '@audio/AudioEngine';
 import { BEAT_PRESETS, makeCatalogPattern, type BeatGenre, type BeatPreset } from '@audio/BeatCatalog';
-import { createDefaultBeatPattern, renderBeatPatternToBuffer, triggerLaneStep } from '@audio/BeatMakerEngine';
+import { createDefaultBeatPattern, renderBeatPatternToBuffer, stepSwingOffsetBeats, triggerLaneStep } from '@audio/BeatMakerEngine';
 import { renderStarterSample, STARTER_SAMPLES, starterSampleKey, type StarterSample } from '@audio/BuiltInSamplePack';
 import { createDefaultJamPads, JamPadsEngine, type PadRuntimeState } from '@audio/JamPadsEngine';
 import { renderInstrument } from '@audio/InstrumentEngine';
@@ -8,8 +8,8 @@ import { Scheduler } from '@audio/Scheduler';
 import { encodeWav16, renderProjectToBuffer } from '@audio/WavExporter';
 import { computePeaks } from '@audio/WaveformGenerator';
 import { EFFECT_PRESETS, registerAllEffectPresets } from '@audio/dsp/EffectPresets';
-import { clamp, createClipDefaults, createEmptyProject, createId, createTrack, MAX_BPM, MIN_BPM } from '@shared/defaults';
-import type { AudioClip, BeatPattern, JamPadSlot, MediaAsset, MusicalScale, Project, Track, TrackType } from '@shared/types/project';
+import { clamp, createClipDefaults, createEmptyProject, createId, createTrack, DEFAULT_TRACK_COMPRESSOR, DEFAULT_TRACK_EQ, MAX_BPM, MIN_BPM } from '@shared/defaults';
+import type { AudioClip, BeatPattern, JamPadSlot, MediaAsset, MusicalScale, Project, Track, TrackCompressorSettings, TrackEqSettings, TrackType } from '@shared/types/project';
 import { measureSilence } from '@audio/SilenceTrimmer';
 import { isInstrumentSequence, type InstrumentSequence } from '@shared/types/instrument';
 import type { LoopRegion } from '@shared/types/audio';
@@ -93,6 +93,7 @@ export class MobileSession {
         return !!sample && Object.hasOwn(STARTER_SAMPLES, sample) &&
           STARTER_SAMPLES[sample as StarterSample].bars > 0;
       },
+      () => this.scheduler.getTrackDestination('jam'),
     );
     this.scheduler = new Scheduler(this.audio, () => this.audioProject(), {
       onEnded: () => this.publish({ mode: null }),
@@ -105,11 +106,12 @@ export class MobileSession {
       onScheduleWindow: ({ fromBeat, toBeat, beatToTime, ctx, destination }) => {
         if (this.snapshot.mode !== 'beat' && !(this.snapshot.mode === 'project' && this.snapshot.beatLive)) return;
         const pattern = this.pattern;
-        const width = this.snapshot.project.timeSignature[0] / pattern.stepCount;
+        const width = (this.snapshot.project.timeSignature[0] || 4) / pattern.stepCount;
+        const swing = pattern.swing ?? 0;
         const first = Math.ceil((fromBeat - 1e-6) / width);
         for (let i = first; i * width < toBeat - 1e-6; i++) {
-          const step = i % pattern.stepCount;
-          const when = beatToTime(i * width);
+          const step = ((i % pattern.stepCount) + pattern.stepCount) % pattern.stepCount;
+          const when = beatToTime(i * width + stepSwingOffsetBeats(step, width, swing));
           pattern.lanes.forEach((lane, index) => {
             const value = lane.steps[step];
             if (!lane.muted && value?.active) triggerLaneStep(ctx, destination, lane, index, when, value.velocity);
@@ -298,6 +300,13 @@ export class MobileSession {
     this.change({ ...project, beatPatterns: [next, ...project.beatPatterns.slice(1)] }, 'gain' in patch ? laneId + 'gain' : undefined);
   }
 
+  setPatternSwing(swing: number): void {
+    const current = this.pattern;
+    const { project } = this.snapshot;
+    const next = { ...current, swing: clamp(swing, 0, 0.6) };
+    this.change({ ...project, beatPatterns: [next, ...project.beatPatterns.slice(1)] }, 'swing');
+  }
+
   async previewBeatLane(index: number): Promise<void> {
     const lane = this.pattern.lanes[index];
     if (!lane || this.snapshot.recording) return;
@@ -468,7 +477,13 @@ export class MobileSession {
       : -1;
   }
 
-  private storeSound(name: string, buffer: AudioBuffer, starterSample?: string, instrument?: InstrumentSequence): MediaAsset {
+  private storeSound(
+    name: string,
+    buffer: AudioBuffer,
+    starterSample?: string,
+    instrument?: InstrumentSequence,
+    beatPattern?: BeatPattern,
+  ): MediaAsset {
     const wav = encodeWav16(buffer, false);
     if (wav.byteLength > MAX_AUDIO_BYTES) throw new Error('Один звук после декодирования занимает больше 48 МБ.');
     let total = wav.byteLength;
@@ -482,7 +497,7 @@ export class MobileSession {
     const asset: MediaAsset = {
       id, name, path: `generated://${id}`, originalPath: '', sourceKind: 'generated',
       durationSeconds: buffer.duration, sampleRate: buffer.sampleRate, channels: buffer.numberOfChannels,
-      starterSample, instrument, ...computePeaks(buffer),
+      starterSample, instrument, beatPattern, ...computePeaks(buffer),
     };
     this.files.set(id, wav);
     this.audio.registerBuffer(id, buffer);
@@ -569,7 +584,7 @@ export class MobileSession {
   async addBeatToProject(): Promise<void> {
     const project = this.snapshot.project;
     const rendered = await this.renderBeat();
-    const asset = this.storeSound(`${this.pattern.name} (2 такта)`, rendered);
+    const asset = this.storeSound(`${this.pattern.name} (2 такта)`, rendered, undefined, undefined, structuredClone(this.pattern));
     try { this.addClip(asset, project.timeSignature[0] * 2, true, 'beat'); }
     catch (error) { this.rollbackStagedSounds(); throw error; }
   }
@@ -640,6 +655,79 @@ export class MobileSession {
   removeClip(id: string): void {
     const found = findClip(this.snapshot.project, id);
     if (found) this.updateTrack(found.track.id, { clips: found.track.clips.filter((clip) => clip.id !== id) });
+  }
+
+  removeClips(ids: string[]): void {
+    if (!ids.length) return;
+    const idSet = new Set(ids);
+    const { project } = this.snapshot;
+    this.change({
+      ...project,
+      tracks: project.tracks.map((track) => ({ ...track, clips: track.clips.filter((clip) => !idSet.has(clip.id)) })),
+    });
+  }
+
+  duplicateClips(ids: string[]): string[] {
+    if (!ids.length) return [];
+    const idSet = new Set(ids);
+    const { project } = this.snapshot;
+    const picked: AudioClip[] = [];
+    for (const track of project.tracks) {
+      for (const clip of track.clips) if (idSet.has(clip.id)) picked.push(clip);
+    }
+    if (!picked.length) return [];
+    const minStart = Math.min(...picked.map((c) => c.startBeat));
+    const maxEnd = Math.max(...picked.map((c) => c.startBeat + c.durationBeats));
+    const span = maxEnd - minStart;
+    if (maxEnd + span > MAX_TRACK_BEATS) throw new Error('Копии не помещаются на таймлайне.');
+    const created: string[] = [];
+    this.change({
+      ...project,
+      tracks: project.tracks.map((track) => {
+        const copies = track.clips.filter((c) => idSet.has(c.id)).map((c) => {
+          const copy = { ...c, id: createId('clp'), startBeat: c.startBeat + span };
+          created.push(copy.id);
+          return copy;
+        });
+        return copies.length ? { ...track, clips: [...track.clips, ...copies] } : track;
+      }),
+    });
+    return created;
+  }
+
+  moveClipsByDelta(ids: string[], deltaBeats: number, key?: string): void {
+    if (!ids.length || Math.abs(deltaBeats) < 1e-6) return;
+    const idSet = new Set(ids);
+    const { project } = this.snapshot;
+    const selected: AudioClip[] = [];
+    for (const track of project.tracks) {
+      for (const clip of track.clips) if (idSet.has(clip.id)) selected.push(clip);
+    }
+    if (!selected.length) return;
+    const minStart = Math.min(...selected.map((c) => c.startBeat));
+    const maxEnd = Math.max(...selected.map((c) => c.startBeat + c.durationBeats));
+    const clampedDelta = clamp(deltaBeats, -minStart, MAX_TRACK_BEATS - maxEnd);
+    if (Math.abs(clampedDelta) < 1e-6) return;
+    this.change({
+      ...project,
+      tracks: project.tracks.map((track) =>
+        track.clips.some((c) => idSet.has(c.id))
+          ? { ...track, clips: track.clips.map((c) => (idSet.has(c.id) ? { ...c, startBeat: c.startBeat + clampedDelta } : c)) }
+          : track,
+      ),
+    }, key);
+  }
+
+  updateTrackEq(id: string, patch: Partial<TrackEqSettings>): void {
+    const found = this.snapshot.project.tracks.find((t) => t.id === id);
+    if (!found) return;
+    this.updateTrack(id, { eq: { ...(found.eq ?? DEFAULT_TRACK_EQ), ...patch } }, 'eq');
+  }
+
+  updateTrackCompressor(id: string, patch: Partial<TrackCompressorSettings>): void {
+    const found = this.snapshot.project.tracks.find((t) => t.id === id);
+    if (!found) return;
+    this.updateTrack(id, { compressor: { ...(found.compressor ?? DEFAULT_TRACK_COMPRESSOR), ...patch } }, 'comp');
   }
 
   duplicateClip(id: string): void {

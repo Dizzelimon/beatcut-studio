@@ -1,3 +1,4 @@
+import { clamp } from '@shared/defaults';
 import type { AudioClip } from '@shared/types/project';
 
 export interface ClipVoiceParams {
@@ -9,6 +10,8 @@ export interface ClipVoiceParams {
   when: number;
   elapsedBeats: number;
   limitBeats?: number;
+  /** Если передан предварительно растянутый буфер (preservePitch), playbackRate в нём уже применён. */
+  preStretched?: boolean;
 }
 
 export interface ClipVoice {
@@ -20,10 +23,23 @@ export interface ClipVoice {
 const MIN_FADE_IN = 0.003;
 const MIN_FADE_OUT = 0.006;
 
+export function effectiveClipPlaybackRate(clip: AudioClip, preStretched = false): number {
+  if (preStretched) return 1;
+  const baseRate = clamp(clip.playbackRate || 1, 0.25, 4);
+  const pitchSemitones = clamp(clip.pitchSemitones || 0, -24, 24);
+  if (clip.preservePitch || Math.abs(pitchSemitones) < 0.01) {
+    return baseRate;
+  }
+  return clamp(baseRate * Math.pow(2, pitchSemitones / 12), 0.25, 4);
+}
+
 export function startClipVoice(p: ClipVoiceParams): ClipVoice | null {
   const { ctx, destination, buffer, clip, bpm } = p;
+  if (clip.video?.muted) return null;
+
   const spb = 60 / bpm;
-  const rate = Math.min(4, Math.max(0.25, clip.playbackRate || 1));
+  const userRate = clamp(clip.playbackRate || 1, 0.25, 4);
+  const rate = effectiveClipPlaybackRate(clip, p.preStretched);
 
   let when = p.when;
   let elapsedBeats = p.elapsedBeats;
@@ -39,7 +55,9 @@ export function startClipVoice(p: ClipVoiceParams): ClipVoice | null {
   const remain = Math.min(clipDur - elapsed, (p.limitBeats ?? Infinity) * spb - late);
   if (remain < 1 / ctx.sampleRate) return null;
 
-  const offset = Math.max(0, clip.offsetSeconds);
+  // Offset inside buffer scales by 1/userRate if preStretched already compressed/expanded timeline duration
+  const offsetScale = p.preStretched ? 1 / userRate : 1;
+  const offset = Math.max(0, clip.offsetSeconds * offsetScale);
   const unit = buffer.duration - offset;
   if (unit <= 0.001) return null;
 
@@ -68,7 +86,7 @@ export function startClipVoice(p: ClipVoiceParams): ClipVoice | null {
     fadeIn *= k;
     fadeOut *= k;
   }
-  const g = Math.min(2, Math.max(0, clip.gain));
+  const g = clamp(clip.gain, 0, 2);
   const voiceEnd = elapsed + remain;
   const earlyStop = voiceEnd < clipDur;
   const cutoffStart = voiceEnd - Math.min(MIN_FADE_OUT, remain);

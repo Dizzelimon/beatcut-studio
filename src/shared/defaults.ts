@@ -4,6 +4,8 @@ import {
   type MusicalScale,
   type Project,
   type Track,
+  type TrackCompressorSettings,
+  type TrackEqSettings,
   type TrackType,
 } from './types/project';
 
@@ -11,6 +13,21 @@ export const MIN_BPM = 60;
 export const MAX_BPM = 200;
 export const DEFAULT_BPM = 120;
 export const MIN_CLIP_BEATS = 0.25;
+
+export const DEFAULT_TRACK_EQ: TrackEqSettings = {
+  enabled: false,
+  highPassHz: 20,
+  lowDb: 0,
+  lowMidDb: 0,
+  midDb: 0,
+  highMidDb: 0,
+  highDb: 0,
+};
+
+export const DEFAULT_TRACK_COMPRESSOR: TrackCompressorSettings = {
+  enabled: false,
+  amount: 0.35,
+};
 
 export function createId(prefix = 'id'): string {
   const rnd =
@@ -56,6 +73,8 @@ export function createTrack(type: TrackType, name?: string): Track {
     muted: false,
     solo: false,
     effects: [],
+    eq: { ...DEFAULT_TRACK_EQ },
+    compressor: { ...DEFAULT_TRACK_COMPRESSOR },
     clips: [],
   };
 }

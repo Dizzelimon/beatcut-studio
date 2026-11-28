@@ -1,8 +1,21 @@
-import { app, BrowserWindow, ipcMain, Menu } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, net, protocol } from 'electron';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { IPC } from '../src/shared/types/ipc';
 import { registerProjectTransferHandlers } from './ipc/projectTransferHandlers';
-import { cleanupTempAudio, registerMediaHandlers } from './ipc/mediaHandlers';
+import { cleanupTempAudio, isAuthorizedMediaPath, registerMediaHandlers } from './ipc/mediaHandlers';
+
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'bcut-media',
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      stream: true,
+    },
+  },
+]);
 
 function createWindow(): void {
   Menu.setApplicationMenu(null);
@@ -90,6 +103,19 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   void app.whenReady().then(() => {
+    protocol.handle('bcut-media', (request) => {
+      try {
+        const parsed = new URL(request.url);
+        const rawPath = parsed.searchParams.get('path') ?? '';
+        if (!rawPath || !isAuthorizedMediaPath(rawPath)) {
+          return new Response('Forbidden', { status: 403 });
+        }
+        return net.fetch(pathToFileURL(path.resolve(rawPath)).href, { headers: request.headers });
+      } catch {
+        return new Response('Bad Request', { status: 400 });
+      }
+    });
+
     registerMediaHandlers();
     registerProjectTransferHandlers();
     createWindow();

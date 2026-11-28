@@ -4,13 +4,13 @@ module.exports = {
   theme: {
     extend: {
       colors: {
-        bg: '#121216',
-        panel: '#1B1B22',
-        panel2: '#23232C',
-        line: '#2E2E3A',
-        ink: '#ECECF3',
-        mute: '#8B8B9C',
-        accent: '#7C5CFF',
+        bg: 'rgb(var(--bc-bg, 18 18 22) / <alpha-value>)',
+        panel: 'rgb(var(--bc-panel, 27 27 34) / <alpha-value>)',
+        panel2: 'rgb(var(--bc-panel2, 35 35 44) / <alpha-value>)',
+        line: 'rgb(var(--bc-line, 46 46 58) / <alpha-value>)',
+        ink: 'rgb(var(--bc-ink, 236 236 243) / <alpha-value>)',
+        mute: 'rgb(var(--bc-mute, 139 139 156) / <alpha-value>)',
+        accent: 'rgb(var(--bc-accent, 124 92 255) / <alpha-value>)',
         track: {
           beat: '#FF7A3D',
           melody: '#3D9BFF',

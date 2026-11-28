@@ -1,5 +1,6 @@
 export type SnapGrid = 'sixteenth' | 'eighth' | 'beat' | 'bar';
 export type Format = 'wav' | 'mp3';
+export type MobileTheme = 'studio' | 'midnight' | 'light';
 
 export interface EditorPreferences {
   snap: boolean;
@@ -9,10 +10,20 @@ export interface EditorPreferences {
   zoom: number;
   format: Format;
   startupGuide: boolean;
+  theme: MobileTheme;
+  accent: string;
 }
 
 export const EDITOR_DEFAULTS: EditorPreferences = {
-  snap: true, grid: 'sixteenth', clipEdges: true, ruler: 'beats', zoom: 36, format: 'wav', startupGuide: false,
+  snap: true,
+  grid: 'sixteenth',
+  clipEdges: true,
+  ruler: 'beats',
+  zoom: 36,
+  format: 'wav',
+  startupGuide: false,
+  theme: 'studio',
+  accent: '#8a70ff',
 };
 
 export const MAX_TIMELINE_ZOOM = 1200;
@@ -30,6 +41,8 @@ export function readPreferences(): EditorPreferences {
       zoom: typeof saved.zoom === 'number' && saved.zoom >= 16 && saved.zoom <= MAX_TIMELINE_ZOOM ? saved.zoom : EDITOR_DEFAULTS.zoom,
       format: saved.format === 'mp3' ? 'mp3' : 'wav',
       startupGuide: saved.startupGuide === true,
+      theme: saved.theme === 'midnight' || saved.theme === 'light' ? saved.theme : 'studio',
+      accent: typeof saved.accent === 'string' && /^#[0-9a-f]{6}$/i.test(saved.accent) ? saved.accent : EDITOR_DEFAULTS.accent,
     };
   } catch {
     return EDITOR_DEFAULTS;

@@ -5,16 +5,18 @@ import { IconButton } from '../common/IconButton';
 
 const HOTKEYS = [
   ['Пробел', 'Играть или поставить на паузу'],
+  ['Рамка мышкой / Ctrl+A', 'Выделить несколько или все клипы'],
+  ['Shift / Ctrl + клик', 'Добавить или убрать клип из выделения'],
+  ['← / →', 'Сдвинуть выбранные клипы по сетке'],
   ['V / B', 'Выбор клипов / ножницы'],
-  ['Ctrl+Z', 'Отменить правку'],
-  ['Ctrl+Shift+Z / Ctrl+Y', 'Повторить правку'],
-  ['Ctrl+D', 'Дублировать выбранные клипы'],
-  ['Del', 'Удалить выбранные клипы'],
-  ['Alt + тянуть клип', 'Двигать или обрезать клип без привязки к ритму'],
-  ['Ctrl + колесо', 'Изменить масштаб таймлайна'],
-  ['Shift + тянуть по линейке', 'Выделить участок для повтора'],
-  ['Ctrl+S / Ctrl+Shift+S', 'Сохранить / сохранить как'],
-  ['Ctrl+O / Ctrl+E', 'Открыть проект / быстрый экспорт'],
+  ['S (или Ctrl+B)', 'Разрезать выбранный клип по курсору'],
+  ['Правый клик по клипу', 'Быстрое меню действий с клипом'],
+  ['Ctrl+Z / Ctrl+Y', 'Отменить / повторить правку'],
+  ['Ctrl+D / Del', 'Дублировать / удалить выбранные клипы'],
+  ['Alt + тянуть клип', 'Двигать или обрезать без магнита'],
+  ['Ctrl + колесо / Shift + колесо', 'Масштаб / горизонтальная прокрутка'],
+  ['Z–M / Q–U (в Синтезаторе)', 'Играть ноты с клавиатуры ПК'],
+  ['Ctrl+S / Ctrl+O / Ctrl+E', 'Сохранить / открыть / быстрый экспорт'],
 ];
 
 export function QuickStart() {
@@ -34,7 +36,7 @@ export function QuickStart() {
       <dialog
         ref={helpDialog}
         aria-labelledby="help-title"
-        className="w-[540px] max-w-[90vw] rounded-xl2 border border-line bg-panel p-5 text-ink shadow-clip backdrop:bg-black/60"
+        className="w-[580px] max-w-[92vw] rounded-xl2 border border-line bg-panel p-5 text-ink shadow-clip backdrop:bg-black/60"
       >
         <div className="mb-3 flex items-center justify-between gap-3">
           <h2 id="help-title" className="text-lg font-semibold">Справка и горячие клавиши</h2>
@@ -55,14 +57,14 @@ export function QuickStart() {
           className="mr-2 mt-5 rounded-lg bg-panel2 px-3 py-2 text-sm font-semibold hover:bg-line"
           onClick={() => { helpDialog.current?.close(); useUIStore.getState().setWelcomeOpen(true); }}
         >
-          Быстрый старт
+          Быстрый старт и шаблоны
         </button>
         <button
           type="button"
           className="mt-5 rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-white hover:opacity-90"
           onClick={() => { helpDialog.current?.close(); setShowGuide(true); }}
         >
-          Показать краткое обучение
+          Показать подсказку новичка
         </button>
       </dialog>
 
@@ -76,9 +78,10 @@ export function QuickStart() {
             <IconButton tip="Скрыть обучение" className="h-7 px-1.5" onClick={dismiss}><X size={14} /></IconButton>
           </div>
           <ol className="ml-5 list-decimal space-y-2 text-sm leading-5 text-mute marker:font-semibold marker:text-accent">
-            <li>Добавь видео, чтобы извлечь звук, или нажми «Загрузить стартовый набор звуков».</li>
-            <li>Собери бит квадратиками в «Бит-машине» или включи лупы на плитках Jam Pads.</li>
-            <li>Выбери клип с фразой. В режиме Enjoykin нажми «Найти слоги», затем «Спеть фразу!».</li>
+            <li>Перетащи аудио/видео или загрузи «Стартовый набор звуков» слева.</li>
+            <li>Собери бит в «Бит-машине», аккорды в «Синтезаторе» или джеми на Jam Pads.</li>
+            <li>Выбери клип с голосом → «Режим Enjoykin» → «Спеть фразу»!</li>
+            <li>Подкрути баланс в «Микшер и EQ» и нажми «Экспорт» (WAV / MP3 / MP4).</li>
           </ol>
           <button
             type="button"

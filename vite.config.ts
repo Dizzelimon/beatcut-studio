@@ -5,7 +5,7 @@ import path from 'node:path';
 
 /** CSP вставляется только в production-сборку (в dev Vite использует inline-скрипты HMR). */
 const CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; worker-src 'self' blob:";
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: bcut-media:; connect-src 'self'; worker-src 'self' blob:";
 
 function injectCsp(): Plugin {
   return {

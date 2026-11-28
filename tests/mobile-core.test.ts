@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { strToU8 } from 'fflate';
+import { decodeProject, readBundle, writeBundle } from '../mobile/src/core/projectArchive';
+import { nextClip, resizeClip } from '../mobile/src/core/projectEdits';
+import { createDefaultBeatPattern } from '../mobile/src/audio/BeatMakerEngine';
+import { createDefaultJamPads } from '../mobile/src/audio/JamPadsEngine';
+import { createClipDefaults, createEmptyProject, createTrack } from '../mobile/src/shared/defaults';
+
+test('mobile nextClip and resizeClip preserve split fade-in and clamp left edge', () => {
+  const clip = {
+    ...createClipDefaults('ast_1', 'Vocal', 2, 8),
+    fadeInBeats: 4,
+    fadeOutBeats: 1,
+    playbackRate: 1,
+  };
+  const tail = nextClip(clip, 3.5, 120, 12);
+  assert.equal(tail.startBeat, 3.5);
+  assert.equal(tail.durationBeats, 6.5);
+  assert.equal(tail.fadeInBeats, 2.5);
+
+  const pastZero = resizeClip(clip, 'move', -10, 120);
+  assert.equal(pastZero.startBeat, 0);
+});
+
+test('mobile archive ZIP round-trip preserves new EQ, compressor, video, swing, pad volume, and pattern metadata', () => {
+  const project = createEmptyProject('RoundTrip');
+  const beatPattern = { ...createDefaultBeatPattern(), swing: 0.28 };
+  const track = {
+    ...createTrack('vocal_enjoykin', 'Вокал'),
+    eq: { enabled: true, highPassHz: 110, lowDb: -1, lowMidDb: -2, midDb: 2, highMidDb: 3, highDb: 1.5 },
+    compressor: { enabled: true, amount: 0.55 },
+  };
+  const clip = {
+    ...createClipDefaults('ast_beat', 'Бит-паттерн', 0, 8),
+    video: {
+      enabled: true,
+      muted: false,
+      opacity: 0.9,
+      filter: 'warm' as const,
+      fit: 'cover' as const,
+      pulseToBeat: true,
+      zoom: 1.1,
+    },
+  };
+  track.clips.push(clip);
+  project.tracks = [track];
+  project.beatPatterns = [beatPattern];
+  project.jamPads = createDefaultJamPads().map((pad, idx) => (idx === 0 ? { ...pad, volume: 0.72 } : pad));
+  project.assets = [
+    {
+      id: 'ast_beat',
+      name: 'Бит-паттерн',
+      path: 'generated://ast_beat',
+      originalPath: '',
+      sourceKind: 'generated',
+      beatPattern,
+      durationSeconds: 4,
+      sampleRate: 44100,
+      channels: 2,
+      peaks: [0.5, 0.8],
+      peaksPerSecond: 10,
+    },
+  ];
+
+  const files = new Map<string, Uint8Array>([['ast_beat', new Uint8Array([82, 73, 70, 70, 0, 0, 0, 0])]]);
+  const zipped = writeBundle({ project, files });
+  const unpacked = readBundle(zipped, true);
+
+  assert.equal(unpacked.project.tracks[0].eq?.highPassHz, 110);
+  assert.equal(unpacked.project.tracks[0].compressor?.amount, 0.55);
+  assert.equal(unpacked.project.tracks[0].clips[0].video?.filter, 'warm');
+  assert.equal(unpacked.project.tracks[0].clips[0].video?.pulseToBeat, true);
+  assert.equal(unpacked.project.beatPatterns[0].swing, 0.28);
+  assert.equal(unpacked.project.jamPads[0].volume, 0.72);
+  assert.equal(unpacked.project.assets[0].beatPattern?.swing, 0.28);
+  assert.deepEqual(unpacked.files.get('ast_beat'), files.get('ast_beat'));
+});
+
+test('decodeProject accepts legacy v1 project JSON without optional new fields', () => {
+  const legacy = {
+    id: 'prj_legacy',
+    name: 'Legacy Beat',
+    version: 1,
+    bpm: 120,
+    timeSignature: [4, 4],
+    musicalScale: { root: 'A', mode: 'minor', label: 'Минор' },
+    tracks: [
+      {
+        id: 'trk_1',
+        name: 'Биты',
+        type: 'beat',
+        volume: 1,
+        pan: 0,
+        muted: false,
+        solo: false,
+        effects: [],
+        clips: [],
+      },
+    ],
+    assets: [],
+  };
+  const decoded = decodeProject(strToU8(JSON.stringify(legacy)));
+  assert.equal(decoded.id, 'prj_legacy');
+  assert.ok(decoded.jamPads.length > 0);
+  assert.ok(decoded.beatPatterns.length > 0);
+});
