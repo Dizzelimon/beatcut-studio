@@ -1,0 +1,99 @@
+import {
+  PROJECT_FORMAT_VERSION,
+  type AudioClip,
+  type MusicalScale,
+  type Project,
+  type Track,
+  type TrackType,
+} from './types/project';
+
+export const MIN_BPM = 60;
+export const MAX_BPM = 200;
+export const DEFAULT_BPM = 120;
+export const MIN_CLIP_BEATS = 0.25;
+
+export function createId(prefix = 'id'): string {
+  const rnd =
+    typeof crypto !== 'undefined' && 'randomUUID' in crypto
+      ? crypto.randomUUID().slice(0, 8)
+      : Math.random().toString(36).slice(2, 10);
+  return `${prefix}_${rnd}`;
+}
+
+export const clamp = (v: number, min: number, max: number): number =>
+  Math.min(max, Math.max(min, v));
+
+export const MOOD_PRESETS: MusicalScale[] = [
+  { root: 'C', mode: 'minor', label: 'Грустный / До минор' },
+  { root: 'C', mode: 'major', label: 'Весёлый / До мажор' },
+  { root: 'A', mode: 'minor', label: 'Лирика / Ля минор' },
+  { root: 'E', mode: 'phrygian', label: 'Тёмный / Ми фригийский' },
+  { root: 'D', mode: 'pentatonic_minor', label: 'Простой хит / Ре пентатоника' },
+  { root: 'G', mode: 'major', label: 'Светлый / Соль мажор' },
+];
+
+export interface TrackTypeMeta {
+  label: string;
+  icon: 'Drum' | 'Piano' | 'Mic' | 'Laugh' | 'Grid3x3';
+  color: string;
+}
+
+export const TRACK_TYPE_META: Record<TrackType, TrackTypeMeta> = {
+  beat: { label: 'Бит', icon: 'Drum', color: '#FF7A3D' },
+  melody: { label: 'Мелодия', icon: 'Piano', color: '#3D9BFF' },
+  vocal_enjoykin: { label: 'Голос', icon: 'Mic', color: '#FF4FA3' },
+  meme_sfx: { label: 'Мемы и звуки', icon: 'Laugh', color: '#FFC93D' },
+  jam: { label: 'Джем', icon: 'Grid3x3', color: '#3DDC97' },
+};
+
+export function createTrack(type: TrackType, name?: string): Track {
+  return {
+    id: createId('trk'),
+    name: name ?? TRACK_TYPE_META[type].label,
+    type,
+    volume: 1,
+    pan: 0,
+    muted: false,
+    solo: false,
+    effects: [],
+    clips: [],
+  };
+}
+
+export function createClipDefaults(
+  assetId: string,
+  name: string,
+  startBeat: number,
+  durationBeats: number,
+): AudioClip {
+  return {
+    id: createId('clp'),
+    assetId,
+    name,
+    startBeat,
+    durationBeats,
+    offsetSeconds: 0,
+    gain: 1,
+    fadeInBeats: 0,
+    fadeOutBeats: 0,
+    loop: false,
+    playbackRate: 1,
+    pitchSemitones: 0,
+    preservePitch: true,
+  };
+}
+
+export function createEmptyProject(name = 'Мой первый бит'): Project {
+  return {
+    id: createId('prj'),
+    name,
+    version: PROJECT_FORMAT_VERSION,
+    bpm: DEFAULT_BPM,
+    timeSignature: [4, 4],
+    musicalScale: MOOD_PRESETS[0],
+    tracks: [createTrack('beat'), createTrack('meme_sfx')],
+    assets: [],
+    jamPads: [],
+    beatPatterns: [],
+  };
+}

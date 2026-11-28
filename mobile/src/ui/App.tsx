@@ -1,0 +1,496 @@
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { AudioLines, Circle, Download, Drum, FolderOpen, Grid3X3, Headphones, HelpCircle, Library, Music2, Play, Plus, Redo2, Save, Square, Undo2, Upload } from 'lucide-react';
+import { BEAT_GENRES, BEAT_PRESETS, type BeatGenre } from '@audio/BeatCatalog';
+import { AudioEngine } from '@audio/AudioEngine';
+import { NOTE_NAMES } from '@audio/dsp/MusicTheory';
+import { MAX_BPM, MIN_BPM, MOOD_PRESETS } from '@shared/defaults';
+import type { MediaAsset, NoteName, Project, ScaleMode } from '@shared/types/project';
+import { MAX_PROJECT_BYTES, readBundle, safeName, writeBundle } from '../core/projectArchive';
+import { MobileSession, type AudioFormat } from '../core/session';
+import { Slider, TimelineEditor } from './TimelineEditor';
+import { SoundLibrary } from './SoundLibrary';
+import { readLocal, saveFile, saveLocal } from '../core/storage';
+
+const session = new MobileSession();
+
+type Page = 'beat' | 'pads' | 'project' | 'sounds';
+type Operation = () => Promise<string | void>;
+
+const PAD_STATUS = {
+  idle: 'Нажми для запуска',
+  queued_on: 'Старт со следующего такта',
+  playing: 'Играет',
+  queued_off: 'Стоп со следующего такта',
+};
+
+const PAGES = [
+  { id: 'beat', label: 'Биты', icon: Drum },
+  { id: 'pads', label: 'Пэды', icon: Grid3X3 },
+  { id: 'project', label: 'Проект', icon: FolderOpen },
+  { id: 'sounds', label: 'Звуки', icon: Library },
+] as const;
+
+function PeakMeter() {
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    let frame = 0;
+    let level = 0;
+    const draw = () => {
+      level = Math.max(level * 0.92, AudioEngine.instance.readMasterPeak());
+      if (ref.current) ref.current.style.transform = `scaleX(${Math.min(1, level)})`;
+      frame = requestAnimationFrame(draw);
+    };
+    frame = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  return <div className="meter" aria-hidden="true"><span ref={ref} /></div>;
+}
+
+const SCALES: Record<ScaleMode, string> = { major: 'Мажор', minor: 'Минор', phrygian: 'Фригийский', pentatonic_minor: 'Минорная пентатоника' };
+
+function SoundPicker({ value, assets, label, onChange, disabled }: {
+  value: string | null;
+  assets: MediaAsset[];
+  label: string;
+  onChange: (id: string | null) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <select aria-label={label} value={value ?? ''} disabled={disabled} onChange={(event) => onChange(event.target.value || null)}>
+      <option value="">{label}</option>
+      {assets.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+    </select>
+  );
+}
+
+function SectionHeading({ title, children }: { title: string; children?: ReactNode }) {
+  return <header className="section-heading"><h1>{title}</h1>{children}</header>;
+}
+
+export function App() {
+  const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
+  const { project, mode, pads, recording } = state;
+  const pattern = project.beatPatterns[0];
+  const [page, setPage] = useState<Page>('beat');
+  const [genre, setGenre] = useState<BeatGenre | 'all'>('all');
+  const [presetId, setPresetId] = useState('');
+  const [step, setStep] = useState(-1);
+  const [selected, setSelected] = useState('');
+  const [format, setFormat] = useState<AudioFormat>('wav');
+  const [details, setDetails] = useState(false);
+  const [help, setHelp] = useState(() => !localStorage.getItem('beatcut-tutorial'));
+  const [wasSaved, setWasSaved] = useState<Project | null>(project);
+  const [working, setBusy] = useState(true);
+  const [videoProcessing, setVideoProcessing] = useState(false);
+  const busy = working || videoProcessing;
+  const [notice, setNotice] = useState('');
+  const [failure, setFailure] = useState('');
+  const busyRef = useRef(true);
+  const audioFile = useRef<HTMLInputElement>(null);
+  const projectFile = useRef<HTMLInputElement>(null);
+  const pendingSave = useRef(false);
+
+  const report = async (action: Operation): Promise<void> => {
+    try {
+      setFailure('');
+      const message = await action();
+      if (message) setNotice(message);
+    } catch (error) {
+      setFailure(error instanceof Error ? error.message : 'Действие не удалось.');
+    }
+  };
+
+  const run = async (action: Operation): Promise<void> => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    setNotice('');
+    try { await report(action); }
+    finally { busyRef.current = false; setBusy(false); }
+  };
+
+  useEffect(() => {
+    let mounted = true;
+    const initialize = async () => {
+      try {
+        const bytes = await readLocal();
+        if (!mounted || !bytes) return;
+        const missing = await session.load(bytes instanceof Uint8Array ? readBundle(bytes, true) : bytes);
+        if (mounted) setWasSaved(session.getSnapshot().project);
+        if (mounted) setNotice(missing ? `Локальный проект открыт. Недоступных звуков: ${missing}.` : 'Локальный проект открыт.');
+      } catch {
+        if (mounted) setFailure('Локальную копию прочитать не удалось. Можно открыть ZIP проекта.');
+      } finally {
+        if (mounted) { busyRef.current = false; setBusy(false); }
+      }
+    };
+    void initialize();
+    const background = () => {
+      const persist = () => {
+        if (!pendingSave.current) return;
+        const copy = session.bundle();
+        void saveLocal(copy).then(() => {
+          if (!mounted || session.getSnapshot().project !== copy.project) return;
+          pendingSave.current = false;
+          setWasSaved(copy.project);
+        }).catch(() => {});
+      };
+      if (session.getSnapshot().recording) {
+        void session.toggleJamRecording().catch(() => session.stop()).finally(persist);
+      } else {
+        session.stop();
+        persist();
+      }
+    };
+    const visibility = () => { if (document.hidden) background(); };
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!pendingSave.current) return;
+      event.preventDefault();
+    };
+    const onExport = (event: Event) => {
+      const result = (event as CustomEvent<'saved' | 'cancelled' | 'failed'>).detail;
+      if (result === 'failed') setFailure('Не удалось записать файл в выбранную папку.');
+      else setNotice(result === 'saved' ? 'Файл сохранён.' : 'Сохранение отменено.');
+    };
+    document.addEventListener('visibilitychange', visibility);
+    window.addEventListener('beatcut-background', background);
+    window.addEventListener('beatcut-export', onExport);
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      mounted = false;
+      document.removeEventListener('visibilitychange', visibility);
+      window.removeEventListener('beatcut-background', background);
+      window.removeEventListener('beatcut-export', onExport);
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      session.stop();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (mode !== 'beat' || page !== 'beat') { setStep(-1); return; }
+    const timer = window.setInterval(() => setStep(session.getStep()), 35);
+    return () => window.clearInterval(timer);
+  }, [mode, page]);
+
+  useEffect(() => {
+    if (busy || wasSaved === project) return;
+    pendingSave.current = true;
+    const timer = window.setTimeout(() => {
+      const copy = session.bundle();
+      void saveLocal(copy).then(() => { if (session.getSnapshot().project === copy.project) {
+        setWasSaved(copy.project); pendingSave.current = false;
+      } }).catch(() => setFailure('Автосохранение не сработало. Сохрани ZIP проекта.'));
+    }, 950);
+    return () => window.clearTimeout(timer);
+  }, [busy, project, wasSaved]);
+
+  useEffect(() => {
+    const handleVideo = (event: Event) => {
+      const { url, name, error, processing } = (event as CustomEvent<{ url?: string; name?: string; error?: string; processing?: boolean }>).detail;
+      setVideoProcessing(!!processing);
+      if (processing) return;
+      if (error) { setFailure(error); return; }
+      if (!url || !name) return;
+      void run(async () => {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error('Не удалось получить звук из видео.');
+        const asset = await session.importSound(new File([await response.blob()], name, { type: 'audio/wav' }));
+        return `«${asset.name}» добавлен в звуки.`;
+      });
+    };
+    window.addEventListener('beatcut-video', handleVideo);
+    return () => window.removeEventListener('beatcut-video', handleVideo);
+  }, []);
+
+  const exportAudio = (kind: 'beat' | 'project' | 'jam') => run(async () => {
+    const name = kind === 'beat' ? pattern.name : kind === 'jam' ? `${project.name} — джем` : project.name;
+    const bytes = kind === 'beat' ? await session.exportBeat(format) : await session.exportProject(format, kind === 'jam');
+    return saveFile(`${safeName(name)}.${format}`, format === 'mp3' ? 'audio/mpeg' : 'audio/wav', bytes);
+  });
+  const hasClips = project.tracks.some(({ clips }) => clips.length > 0);
+  const hasJam = project.tracks.some(({ type, clips }) => type === 'jam' && clips.length > 0);
+  const formatPicker = <label className="format-picker">Формат<select value={format} onChange={(event) => setFormat(event.target.value as AudioFormat)}>
+    <option value="wav">WAV</option><option value="mp3">MP3 · 320 кбит/с</option>
+  </select></label>;
+  const hideHelp = () => { setHelp(false); localStorage.setItem('beatcut-tutorial', '1'); };
+  const changeScale = (root: NoteName, mode: ScaleMode) => session.setScale({ root, mode, label: `${root} · ${SCALES[mode]}` });
+  const mayReplace = () => {
+    if (wasSaved === project) return true;
+    return window.confirm('Последние изменения ещё сохраняются. Заменить текущий проект?');
+  };
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <div className="brand"><span className="brand-icon"><AudioLines size={20} /></span><div><strong>BeatCut</strong><small>Mobile</small></div></div>
+        <label className="tempo">
+          <span>BPM</span>
+          <input
+            aria-label="Темп BPM" type="number" min={MIN_BPM} max={MAX_BPM}
+            disabled={busy || recording} key={project.bpm} defaultValue={project.bpm}
+            onBlur={(event) => {
+              const input = event.currentTarget;
+              if (input.valueAsNumber !== project.bpm) session.setTempo(input.valueAsNumber);
+              input.value = String(session.getSnapshot().project.bpm);
+            }}
+            onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+          />
+        </label>
+        <button className="icon-button" aria-label="Настройки проекта" aria-expanded={details} onClick={() => setDetails(!details)}>☷</button>
+        <button className="icon-button" aria-label="Как пользоваться" onClick={() => setHelp(!help)}><HelpCircle size={19} /></button>
+      </header>
+
+      <main className="page">
+        {help && <section className="panel project-panel guide" aria-label="Быстрый старт">
+          <h2>Собери первый трек</h2>
+          <ol><li>Открой <b>Звуки</b> и загрузи стартовый набор или свой аудио- или видеофайл.</li>
+            <li>В <b>Битах</b> включай шаги. В <b>Пэдах</b> запускай лупы, а кнопкой «Соло» слушай один пэд.</li>
+            <li>В <b>Проекте</b> выбери клип, открой <b>Режим Enjoykin</b> и нажми «Спеть фразу!».</li></ol>
+          <button className="primary" onClick={hideHelp}>Поехали!</button>
+        </section>}
+        {details && <section className="panel project-panel">
+          <div className="toolbar">
+            <button className="secondary" disabled={busy || recording || !state.canUndo} onClick={() => session.undo()}><Undo2 size={17} /> Отменить</button>
+            <button className="secondary" disabled={busy || recording || !state.canRedo} onClick={() => session.redo()}><Redo2 size={17} /> Повторить</button>
+            <button className="secondary" disabled={busy || recording} onClick={() => session.tapTempo()}>Натапать BPM</button>
+          </div>
+          <div className="fields">
+            <label>Основная нота<select value={project.musicalScale.root} disabled={busy || recording}
+              onChange={(event) => changeScale(event.target.value as NoteName, project.musicalScale.mode)}>
+              {NOTE_NAMES.map((note) => <option key={note}>{note}</option>)}</select></label>
+            <label>Лад<select value={project.musicalScale.mode} disabled={busy || recording}
+              onChange={(event) => changeScale(project.musicalScale.root, event.target.value as ScaleMode)}>
+              {Object.entries(SCALES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
+          </div>
+          <label>Готовая тональность<select value={project.musicalScale.label} disabled={busy || recording} onChange={(event) => {
+            const mood = MOOD_PRESETS.find(({ label }) => label === event.target.value);
+            if (mood) session.setScale(mood);
+          }}><option value={project.musicalScale.label}>{project.musicalScale.label}</option>
+            {MOOD_PRESETS.filter(({ label }) => label !== project.musicalScale.label).map(({ label }) => <option key={label}>{label}</option>)}
+          </select></label>
+          <fieldset disabled={busy}><Slider label="Общая громкость" value={project.masterVolume ?? 1} max={1.5}
+            onValue={(value) => session.setMasterVolume(value)} /></fieldset>
+          <PeakMeter />
+        </section>}
+        {notice && <div role="status" className="notice">{notice}<button className="dismiss" aria-label="Скрыть сообщение" onClick={() => setNotice('')}>×</button></div>}
+        {failure && <div role="alert" className="notice failure">{failure}<button className="dismiss" aria-label="Скрыть ошибку" onClick={() => setFailure('')}>×</button></div>}
+
+        {page === 'beat' && (
+          <>
+            <SectionHeading title="Бит-машина">{pattern.name !== 'Основной бит' && <span className="current-pattern">{pattern.name}</span>}</SectionHeading>
+            <section className="panel presets" aria-label="Готовые ритмы">
+              <div className="fields">
+                <label>Жанр<select value={genre} onChange={(event) => {setGenre(event.target.value as BeatGenre | 'all'); setPresetId('');}}>
+                  <option value="all">Все жанры</option>{BEAT_GENRES.map((name) => <option key={name}>{name}</option>)}
+                </select></label>
+                <label>Готовый бит<select value={presetId} onChange={(event) => setPresetId(event.target.value)}>
+                  <option value="">Выбери ритм</option>
+                  {BEAT_PRESETS.filter((item) => genre === 'all' || item.genre === genre).map((item) =>
+                    <option value={item.id} key={item.id}>{item.name} · {item.bpm} BPM</option>)}
+                </select></label>
+              </div>
+              <button className="secondary fill" disabled={!presetId || recording || busy} onClick={() => {
+                const preset = BEAT_PRESETS.find(({ id }) => id === presetId);
+                if (preset) session.usePreset(preset);
+              }}>Загрузить ритм</button>
+              {presetId && <button className="secondary fill" disabled={busy || recording} onClick={() => {
+                const preset = BEAT_PRESETS.find(({ id }) => id === presetId);
+                if (preset) void run(() => session.previewPreset(preset));
+              }}>{state.previewId === 'beat-preset-' + presetId ? 'Стоп превью' : 'Послушать готовый ритм'}</button>}
+            </section>
+
+            <div className="toolbar">
+              <button className="primary" aria-pressed={mode === 'beat'} disabled={busy || recording} onClick={() => void report(() => session.togglePlayback('beat'))}>
+                {mode === 'beat' ? <Square size={17} /> : <Play size={17} />}{mode === 'beat' ? 'Остановить' : 'Слушать бит'}
+              </button>
+              <button className="secondary" disabled={busy} onClick={() => audioFile.current?.click()}><Upload size={17} /> Свой звук</button>
+            </div>
+
+            <div className="toolbar">
+              <button className="secondary" disabled={busy} onClick={() => session.addBeatLane()}>Добавить звук</button>
+              <button className="secondary" disabled={busy} onClick={() => session.clearSteps()}>Очистить шаги</button>
+              <button className="secondary" disabled={busy} aria-pressed={state.beatLive} onClick={() => session.setBeatLive(!state.beatLive)}>Играть бит вместе с проектом</button>
+            </div>
+            <section aria-label="Шаги бит-машины" className="lanes">
+              {pattern.lanes.map((lane, laneIndex) => (
+                <article className={`panel lane lane-${laneIndex % 4}`} key={lane.id}>
+                  <header className="lane-header">
+                    <h2>{lane.name}</h2>
+                    <SoundPicker label="Звук дорожки" value={lane.assetId} assets={project.assets} disabled={busy} onChange={(id) => session.assignLane(lane.id, id)} />
+                  </header>
+                  <div className="steps" role="group" aria-label={lane.name}>
+                    {lane.steps.map((value, index) => (
+                      <button
+                        key={index} type="button" aria-label={`${lane.name}, шаг ${index + 1}`}
+                        aria-pressed={value.active} disabled={busy}
+                        className={`step ${value.active ? 'enabled' : ''} ${step === index ? 'playing' : ''}`}
+                        onClick={() => session.toggleStep(lane.id, index)}
+                      >{index + 1}</button>
+                    ))}
+                  </div>
+                  <details><summary>Настройки звука</summary>
+                    <div className="toolbar">
+                      <button className="secondary" disabled={busy || recording} onClick={() => void report(() => session.previewBeatLane(laneIndex))}>Послушать звук</button>
+                      <button className="secondary" disabled={busy} aria-pressed={lane.muted} onClick={() => session.updateBeatLane(lane.id, { muted: !lane.muted })}>Приглушить</button>
+                      <button className="secondary" disabled={busy} onClick={() => session.removeBeatLane(lane.id)}>Убрать звук</button>
+                    </div>
+                    <fieldset disabled={busy}><Slider label="Громкость звука" value={lane.gain} max={1.5}
+                      onValue={(gain) => session.updateBeatLane(lane.id, { gain })} /></fieldset>
+                  </details>
+                </article>
+              ))}
+            </section>
+            <div className="toolbar">
+              <button className="secondary" disabled={busy} onClick={() => void run(async () => {
+                await session.addBeatToProject();
+                setPage('project');
+                return 'Два такта добавлены в проект.';
+              })}><Plus size={18} /> В проект</button>
+              <button className="secondary" disabled={busy} onClick={() => void exportAudio('beat')}><Download size={18} /> Скачать бит</button>
+              {formatPicker}
+            </div>
+          </>
+        )}
+
+        {page === 'pads' && (
+          <>
+            <SectionHeading title="Джем-пэды" />
+            <div className="toolbar">
+              <button className="primary" disabled={busy || recording} onClick={() => void run(async () => {
+                const count = await session.fillStarterPads();
+                return count ? `Добавлено лупов: ${count}.` : 'Свободные пэды уже заполнены или набор назначен.';
+              })}><Plus size={17} /> Стартовые лупы</button>
+              <button className="secondary" disabled={busy} onClick={() => audioFile.current?.click()}><Upload size={17} /> Свой звук</button>
+            </div>
+            <p className="muted">Плитка запускает луп в джеме. «Послушать» проигрывает звук один раз, «Соло» зацикливает один пэд без остальных.</p>
+            <div className="pad-grid">
+              {project.jamPads.map((pad, index) => {
+                const phase = pads[pad.id] ?? 'idle';
+                const status = pad.assetId ? PAD_STATUS[phase] : 'Выбери звук ниже';
+                return (
+                  <article key={pad.id} className={`pad-card lane-${index % 4} ${phase !== 'idle' ? 'active' : ''}`}>
+                    <button
+                      type="button" className="pad-trigger" aria-pressed={phase !== 'idle'}
+                      disabled={!pad.assetId || busy} onClick={() => void report(() => session.togglePad(pad))}
+                    ><span>{pad.label}</span><small>{status}</small></button>
+                    <div className="pad-actions">
+                      <button className="secondary" aria-label={`Послушать пэд ${pad.label}`}
+                        disabled={!pad.assetId || busy || recording} aria-pressed={state.previewId === pad.assetId && !!pad.assetId}
+                        onClick={() => { if (pad.assetId) void report(() => session.preview(pad.assetId!)); }}><Headphones size={16} /></button>
+                      <button className="secondary" aria-pressed={state.soloPadId === pad.id}
+                        disabled={!pad.assetId || busy || recording} onClick={() => void report(() => session.soloPad(pad))}>
+                        {state.soloPadId === pad.id ? 'Стоп соло' : 'Соло'}</button>
+                    </div>
+                    <SoundPicker label="Звук пэда"  value={pad.assetId} assets={project.assets} disabled={busy || recording} onChange={(id) => session.assignPad(pad.id, id)} />
+                    {pad.assetId && <details>
+                      <summary>Настройки пэда</summary>
+                      <label>Длина лупа<select value={pad.loopBars} disabled={busy || recording} onChange={(event) =>
+                        session.updatePad(pad.id, { loopBars: Number(event.target.value) })}>
+                        {Array.from({ length: 16 }, (_, index) => <option key={index} value={index + 1}>{index + 1} такт.</option>)}
+                      </select></label>
+                      <label>Играть по очереди<select value={pad.group ?? ''} disabled={busy || recording} onChange={(event) =>
+                        session.updatePad(pad.id, { group: event.target.value || null })}>
+                        <option value="">Без группы</option>
+                        {[...new Set(['Бит', 'Бас', 'Мелодия', ...project.jamPads.flatMap((item) => item.group ? [item.group] : [])])]
+                          .map((group) => <option key={group}>{group}</option>)}
+                      </select></label>
+                    </details>}
+                  </article>
+                );
+              })}
+            </div>
+            <div className="toolbar">
+              <button className={recording ? 'danger' : 'secondary'} disabled={busy} onClick={() => void report(async () => {
+                const count = await session.toggleJamRecording();
+                return count === null ? 'Запись началась. Запусти пэды.' : count > 0 ? `Джем добавлен в проект. Блоков: ${count}.` : 'Пэды не успели сыграть.';
+              })}>{recording ? <Square size={16} /> : <Circle size={16} />}{recording ? `Завершить запись · ${state.recordedCount}` : 'Записать джем'}</button>
+              <button className="secondary" disabled={busy || mode !== 'pads' || recording} onClick={session.stop}><Square size={17} /> Стоп</button>
+            </div>
+            {hasJam && <section className="panel project-panel">
+              <h2>Последняя запись джема</h2>
+              <div className="toolbar">
+                <button className="primary" disabled={busy || recording} onClick={() => void report(() => session.togglePlayback('jam'))}>
+                  {mode === 'jam' ? 'Стоп' : 'Слушать только джем'}</button>
+                <button className="secondary" disabled={busy || recording} onClick={() => void exportAudio('jam')}>Скачать джем</button>
+                {formatPicker}
+              </div>
+            </section>}
+          </>
+        )}
+
+        {page === 'sounds' && <>
+          <SectionHeading title="Звуки" />
+          <SoundLibrary session={session} state={state} disabled={busy || recording} run={run}
+            onImport={() => audioFile.current?.click()} onProject={() => setPage('project')} />
+        </>}
+
+        {page === 'project' && (
+          <>
+            <SectionHeading title="Проект">
+              <div className="toolbar">
+                <button className="icon-button" disabled={busy || recording || !state.canUndo} aria-label="Отменить" onClick={() => session.undo()}><Undo2 size={18} /></button>
+                <button className="icon-button" disabled={busy || recording || !state.canRedo} aria-label="Повторить" onClick={() => session.redo()}><Redo2 size={18} /></button>
+              </div>
+            </SectionHeading>
+            <section className="panel project-panel">
+              <label>Название<input value={project.name} disabled={busy} onChange={(event) => session.rename(event.target.value)} /></label>
+              {state.unavailable > 0 && <p className="muted">Недоступных звуков: {state.unavailable}. Для переноса с ПК используй упакованный ZIP.</p>}
+              <div className="toolbar">
+                <button type="button" className="primary" disabled={busy || recording} onClick={() => { if (mayReplace()) projectFile.current?.click(); }}><FolderOpen size={17} /> Открыть проект</button>
+                <button type="button" className="secondary" disabled={busy} onClick={() => void run(async () => {
+                  await saveLocal(session.bundle());
+                  pendingSave.current = false;
+                  setWasSaved(session.getSnapshot().project);
+                  return 'Проект сохранён на этом устройстве.';
+                })}><Save size={17} /> Сохранить</button>
+                <button className="secondary" disabled={busy || recording} onClick={() => {
+                  if (mayReplace()) void run(async () => { await session.reset(); setSelected(''); return 'Новый проект открыт.'; });
+                }}><Plus size={17} /> Новый</button>
+              </div>
+              <button className="secondary fill" disabled={busy} onClick={() => void run(async () => saveFile(
+                `${safeName(project.name)}.zip`, 'application/zip', writeBundle(session.bundle()),
+              ))}><Download size={17} /> ZIP для переноса на ПК</button>
+            </section>
+
+            <div className="toolbar">
+              <button className="primary" disabled={busy || !hasClips || recording} aria-pressed={mode === 'project'}
+                onClick={() => void report(() => session.togglePlayback('project'))}>
+                {mode === 'project' ? <Square size={17} /> : <Play size={17} />}{mode === 'project' ? 'Стоп' : 'Слушать проект'}
+              </button>
+              <button className="secondary" disabled={busy || !hasClips || recording} onClick={() => void exportAudio('project')}>
+                <Download size={17} /> Экспорт звука</button>
+              {formatPicker}
+            </div>
+            <TimelineEditor session={session} state={state} disabled={busy || recording} run={run} selected={selected} setSelected={setSelected} />
+          </>
+        )}
+      </main>
+
+      <nav className="bottom-nav" aria-label="Разделы">
+        {PAGES.map(({ id, label, icon: Icon }) => (
+          <button key={id} type="button" aria-current={page === id ? 'page' : undefined} onClick={() => setPage(id)}><Icon size={21} />{label}</button>
+        ))}
+      </nav>
+      <input ref={audioFile} aria-label="Выбрать аудио или видео" type="file" accept="audio/*,video/*,.wav,.mp3,.ogg,.flac,.m4a,.aac,.opus,.aiff,.mp4,.mov,.webm,.mkv" hidden onChange={(event) => {
+        const file = event.currentTarget.files?.[0];
+        event.currentTarget.value = '';
+        if (file) void run(async () => {
+          const asset = await session.importSound(file);
+          return `«${asset.name}» добавлен. Выбери его в звуках пэда или дорожки.`;
+        });
+      }} />
+      <input ref={projectFile} aria-label="Выбрать файл проекта" type="file" accept=".bcut,.zip,application/zip,application/octet-stream" hidden onChange={(event) => {
+        const file = event.currentTarget.files?.[0];
+        event.currentTarget.value = '';
+        if (file) void run(async () => {
+          if (file.size > MAX_PROJECT_BYTES) throw new Error('Файл проекта превышает 96 МБ.');
+          const bundle = readBundle(new Uint8Array(await file.arrayBuffer()), /\.zip$/i.test(file.name));
+          const missing = await session.load(bundle);
+          setSelected('');
+          return missing ? `Проект открыт. Недоступных звуков: ${missing}.` : `«${bundle.project.name}» открыт.`;
+        });
+      }} />
+      {busy && <div className="busy" role="status" aria-label="Обработка"><Music2 size={15} /> Готовлю…</div>}
+    </div>
+  );
+}

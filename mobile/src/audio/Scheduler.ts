@@ -1,0 +1,378 @@
+import type { LoopRegion, SchedulerHooks, TransportStatus } from '@shared/types/audio';
+import type { AudioClip, Project, Track } from '@shared/types/project';
+import { AudioEngine } from './AudioEngine';
+import { startClipVoice, type ClipVoice } from './ClipVoice';
+import { EffectChain } from './dsp/EffectChainPlaceholder';
+
+const LOOKAHEAD_SEC = 0.15;
+const TICK_MS = 25;
+const EPS = 1e-6;
+
+interface Anchor {
+  time: number;
+  beat: number;
+}
+
+export interface SchedulerListener {
+  onStatusChange?: (status: TransportStatus) => void;
+  onEnded?: () => void;
+  keepPlaying?: () => boolean;
+}
+
+export class Scheduler {
+  private status: TransportStatus = 'stopped';
+  private anchors: Anchor[] = [];
+  private cursorBeat = 0;
+  private positionBeat = 0;
+  private bpm = 120;
+  private beatsPerBar = 4;
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private loop: LoopRegion = { enabled: false, startBeat: 0, endBeat: 8 };
+  private metronomeEnabled = false;
+  private hooks: SchedulerHooks = {};
+
+  private readonly voices = new Set<ClipVoice>();
+  private readonly clicks = new Set<OscillatorNode>();
+  private readonly chains = new Map<string, EffectChain>();
+  private readonly lastClipRefs = new Map<string, AudioClip[]>();
+  private lastTrackIds = '';
+  private metronomeGain: GainNode | null = null;
+
+  constructor(
+    private readonly engine: AudioEngine,
+    private readonly getProject: () => Project,
+    private readonly listener: SchedulerListener = {},
+  ) {}
+
+  get currentStatus(): TransportStatus {
+    return this.status;
+  }
+
+  setHooks(hooks: SchedulerHooks): void {
+    this.hooks = hooks;
+  }
+
+  setMetronomeEnabled(enabled: boolean): void {
+    this.metronomeEnabled = enabled;
+    if (this.status === 'playing') this.reschedule();
+  }
+
+  setLoop(loop: LoopRegion): void {
+    const now = this.status === 'playing' ? this.engine.context.currentTime : 0;
+    const beat = this.status === 'playing' ? this.beatAtTime(now) : this.positionBeat;
+    this.loop = { ...loop };
+    if (this.status === 'playing') this.restartFrom(this.loopStartFor(beat), now + 0.01);
+  }
+
+  getCurrentBeat(): number {
+    if (this.status !== 'playing' || this.anchors.length === 0) return this.positionBeat;
+    const ctx = this.engine.context;
+    const latency = Math.min(0.25, ctx.outputLatency || ctx.baseLatency || 0);
+    return Math.max(0, this.beatAtTime(ctx.currentTime - latency));
+  }
+
+  async play(fromBeat?: number): Promise<void> {
+    if (this.status === 'playing') return;
+    await this.engine.resume();
+    this.syncProject();
+    const ctx = this.engine.context;
+    const start = this.loopStartFor(Math.max(0, fromBeat ?? this.positionBeat));
+    const t0 = ctx.currentTime + 0.06;
+    this.anchors = [{ time: t0, beat: start }];
+    this.cursorBeat = start;
+    this.setStatus('playing');
+    this.schedulePartialsAt(start, t0);
+    this.timer = setInterval(this.tick, TICK_MS);
+    this.tick();
+  }
+
+  pause(): void {
+    if (this.status !== 'playing') return;
+    this.positionBeat = Math.max(0, this.beatAtTime(this.engine.context.currentTime));
+    this.halt();
+    this.setStatus('paused');
+  }
+
+  stop(): void {
+    if (this.status === 'stopped' && this.positionBeat === 0) return;
+    if (this.status === 'playing') this.halt();
+    this.positionBeat = 0;
+    this.setStatus('stopped');
+  }
+
+  seek(beat: number): void {
+    const b = Math.max(0, beat);
+    if (this.status === 'playing') {
+      const t = this.engine.context.currentTime + 0.01;
+      this.restartFrom(this.loopStartFor(b), t);
+    } else {
+      this.positionBeat = b;
+    }
+  }
+
+  syncProject(): void {
+    const project = this.getProject();
+    this.beatsPerBar = project.timeSignature[0] || 4;
+    this.syncTrackChains(project.tracks);
+
+    const trackIds = project.tracks.map((t) => t.id).join('|');
+    let structural = trackIds !== this.lastTrackIds;
+    this.lastTrackIds = trackIds;
+    for (const track of project.tracks) {
+      if (this.lastClipRefs.get(track.id) !== track.clips) structural = true;
+      this.lastClipRefs.set(track.id, track.clips);
+    }
+    const bpmChanged = Math.abs(project.bpm - this.bpm) > 1e-6;
+
+    if (this.status === 'playing' && (structural || bpmChanged)) {
+      const now = this.engine.context.currentTime;
+      const t = now + 0.01;
+      const beat = this.beatAtTime(t);
+      this.bpm = project.bpm;
+      this.restartFrom(beat, t);
+    } else {
+      this.bpm = project.bpm;
+    }
+  }
+
+  dispose(): void {
+    if (this.status === 'playing') this.halt();
+    for (const chain of this.chains.values()) chain.dispose();
+    this.chains.clear();
+  }
+
+  private setStatus(status: TransportStatus): void {
+    this.status = status;
+    this.listener.onStatusChange?.(status);
+  }
+
+  private halt(): void {
+    if (this.timer !== null) {
+      clearInterval(this.timer);
+      this.timer = null;
+    }
+    this.stopAllVoices();
+    this.anchors = [];
+  }
+
+  private restartFrom(beat: number, time: number): void {
+    this.stopAllVoices();
+    this.anchors = [{ time, beat }];
+    this.cursorBeat = beat;
+    this.schedulePartialsAt(beat, time);
+    this.tick();
+  }
+
+  private reschedule(): void {
+    const t = this.engine.context.currentTime + 0.01;
+    this.restartFrom(this.beatAtTime(t), t);
+  }
+
+  private beatAtTime(t: number): number {
+    if (this.anchors.length === 0) return this.positionBeat;
+    for (let i = this.anchors.length - 1; i >= 0; i--) {
+      const a = this.anchors[i];
+      if (a.time <= t) return a.beat + ((t - a.time) * this.bpm) / 60;
+    }
+    return this.anchors[0].beat;
+  }
+
+  private timeOfBeat(beat: number, anchor: Anchor): number {
+    return anchor.time + ((beat - anchor.beat) * 60) / this.bpm;
+  }
+
+  private loopStartFor(beat: number): number {
+    return this.isLoopValid() && beat >= this.loop.endBeat ? this.loop.startBeat : beat;
+  }
+
+  private isLoopValid(): boolean {
+    return this.loop.enabled && this.loop.endBeat - this.loop.startBeat >= 0.5;
+  }
+
+  private tick = (): void => {
+    if (this.status !== 'playing' || this.anchors.length === 0) return;
+    const ctx = this.engine.context;
+    const now = ctx.currentTime;
+    const horizon = now + LOOKAHEAD_SEC;
+
+    for (let guard = 0; guard < 16; guard++) {
+      const last = this.anchors[this.anchors.length - 1];
+      const horizonBeat = last.beat + ((horizon - last.time) * this.bpm) / 60;
+      const loopOn = this.isLoopValid();
+      const segEnd = loopOn && this.cursorBeat < this.loop.endBeat - EPS ? this.loop.endBeat : Infinity;
+      const to = Math.min(horizonBeat, segEnd);
+      const hitLoopEnd = segEnd !== Infinity && to >= segEnd - EPS;
+
+      if (to > this.cursorBeat + EPS) {
+        this.scheduleRange(this.cursorBeat, to, last);
+        this.cursorBeat = to;
+      }
+
+      if (hitLoopEnd) {
+        const wrapTime = this.timeOfBeat(this.loop.endBeat, last);
+        this.anchors.push({ time: wrapTime, beat: this.loop.startBeat });
+        this.cursorBeat = this.loop.startBeat;
+        this.schedulePartialsAt(this.loop.startBeat, wrapTime);
+        continue;
+      }
+      break;
+    }
+
+    while (this.anchors.length > 1 && this.anchors[1].time <= now - 0.4) this.anchors.shift();
+    this.checkAutoStop(now);
+  };
+
+  private checkAutoStop(now: number): void {
+    if (this.isLoopValid() || this.listener.keepPlaying?.()) return;
+    const end = this.contentEnd();
+    if (end <= 0) return;
+    if (this.beatAtTime(now) > end + 0.25) {
+      this.halt();
+      this.positionBeat = 0;
+      this.setStatus('stopped');
+      this.listener.onEnded?.();
+    }
+  }
+
+  private contentEnd(): number {
+    let end = 0;
+    for (const track of this.getProject().tracks) {
+      for (const clip of track.clips) end = Math.max(end, clip.startBeat + clip.durationBeats);
+    }
+    return end;
+  }
+
+  private scheduleRange(from: number, to: number, anchor: Anchor): void {
+    const project = this.getProject();
+    for (const track of project.tracks) {
+      for (const clip of track.clips) {
+        if (clip.startBeat >= from - EPS && clip.startBeat < to - EPS) {
+          this.startClip(track, clip, 0, this.timeOfBeat(clip.startBeat, anchor));
+        }
+      }
+    }
+
+    const firstBeat = Math.ceil(from - EPS);
+    for (let b = firstBeat; b < to - EPS; b++) {
+      const time = this.timeOfBeat(b, anchor);
+      if (this.metronomeEnabled) this.scheduleClick(b % this.beatsPerBar === 0, time);
+      if (b % this.beatsPerBar === 0) this.hooks.onBar?.(b / this.beatsPerBar, time);
+    }
+
+    this.hooks.onScheduleWindow?.({
+      fromBeat: from,
+      toBeat: to,
+      bpm: this.bpm,
+      beatToTime: (beat) => this.timeOfBeat(beat, anchor),
+      ctx: this.engine.context,
+      destination: this.engine.masterInput,
+    });
+  }
+
+  private schedulePartialsAt(beat: number, time: number): void {
+    for (const track of this.getProject().tracks) {
+      for (const clip of track.clips) {
+        const end = clip.startBeat + clip.durationBeats;
+        if (clip.startBeat < beat - EPS && end > beat + EPS) {
+          this.startClip(track, clip, beat - clip.startBeat, time);
+        }
+      }
+    }
+  }
+
+  private startClip(track: Track, clip: AudioClip, elapsedBeats: number, when: number): void {
+    const buffer = this.engine.getBuffer(clip.assetId);
+    const chain = this.chains.get(track.id);
+    if (!buffer || !chain) return;
+    const voice = startClipVoice({
+      ctx: this.engine.context,
+      destination: chain.input,
+      buffer,
+      clip,
+      bpm: this.bpm,
+      when,
+      elapsedBeats,
+      limitBeats: this.isLoopValid() ? this.loop.endBeat - clip.startBeat - elapsedBeats : undefined,
+    });
+    if (!voice) return;
+    this.voices.add(voice);
+    voice.source.onended = () => {
+      this.voices.delete(voice);
+      voice.gain.disconnect();
+    };
+  }
+
+  private scheduleClick(accent: boolean, time: number): void {
+    const ctx = this.engine.context;
+    if (!this.metronomeGain) {
+      this.metronomeGain = ctx.createGain();
+      this.metronomeGain.gain.value = 0.5;
+      this.metronomeGain.connect(this.engine.masterInput);
+    }
+    const osc = ctx.createOscillator();
+    const env = ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.value = accent ? 1600 : 1000;
+    const t = Math.max(time, ctx.currentTime);
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.exponentialRampToValueAtTime(accent ? 0.5 : 0.32, t + 0.002);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + 0.045);
+    osc.connect(env);
+    env.connect(this.metronomeGain);
+    osc.start(t);
+    osc.stop(t + 0.06);
+    this.clicks.add(osc);
+    osc.onended = () => {
+      this.clicks.delete(osc);
+      env.disconnect();
+    };
+  }
+
+  private stopAllVoices(): void {
+    const ctx = this.engine.context;
+    const now = ctx.currentTime;
+    for (const voice of this.voices) {
+      try {
+        voice.gain.gain.cancelScheduledValues(now);
+        voice.gain.gain.setTargetAtTime(0, now, 0.003);
+        voice.source.stop(now + 0.02);
+      } catch {
+        /* голос уже закончился */
+      }
+    }
+    this.voices.clear();
+    for (const osc of this.clicks) {
+      try {
+        osc.stop(now);
+      } catch {
+        /* уже остановлен */
+      }
+    }
+    this.clicks.clear();
+  }
+
+  private syncTrackChains(tracks: Track[]): void {
+    const ctx = this.engine.context;
+    const anySolo = tracks.some((t) => t.solo);
+    const alive = new Set<string>();
+    for (const track of tracks) {
+      alive.add(track.id);
+      let chain = this.chains.get(track.id);
+      if (!chain) {
+        chain = new EffectChain(ctx, this.engine.masterInput);
+        this.chains.set(track.id, chain);
+      }
+      chain.setVolume(track.volume);
+      chain.setPan(track.pan);
+      chain.setAudible(anySolo ? track.solo : !track.muted);
+      chain.setEffects(track.effects);
+    }
+    for (const [id, chain] of this.chains) {
+      if (!alive.has(id)) {
+        chain.dispose();
+        this.chains.delete(id);
+        this.lastClipRefs.delete(id);
+      }
+    }
+  }
+}
