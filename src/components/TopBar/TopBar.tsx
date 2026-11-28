@@ -35,6 +35,7 @@ import {
 import { IconButton } from '../common/IconButton';
 import { PeakMeter } from './PeakMeter';
 import { QuickStart } from './QuickStart';
+import { SettingsMenu } from './SettingsMenu';
 
 function formatBarBeat(positionBeat: number, beatsPerBar: number): string {
   const safe = Math.max(0, positionBeat);
@@ -266,6 +267,7 @@ export function TopBar() {
             </button>
           </div>
         </details>
+        <SettingsMenu />
         <QuickStart />
       </div>
     </header>
