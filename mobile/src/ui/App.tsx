@@ -1,19 +1,21 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { AudioLines, Circle, Download, Drum, FolderOpen, Grid3X3, Headphones, HelpCircle, Library, Music2, Play, Plus, Redo2, Save, Square, Undo2, Upload } from 'lucide-react';
+import { AudioLines, Circle, Download, Drum, FolderOpen, Grid3X3, Headphones, HelpCircle, Library, Music2, Piano, Play, Plus, Redo2, Save, Settings, Square, Undo2, Upload } from 'lucide-react';
 import { BEAT_GENRES, BEAT_PRESETS, type BeatGenre } from '@audio/BeatCatalog';
 import { AudioEngine } from '@audio/AudioEngine';
 import { NOTE_NAMES } from '@audio/dsp/MusicTheory';
 import { MAX_BPM, MIN_BPM, MOOD_PRESETS } from '@shared/defaults';
 import type { MediaAsset, NoteName, Project, ScaleMode } from '@shared/types/project';
+import { EDITOR_DEFAULTS, readPreferences, savePreferences, type EditorPreferences, type SnapGrid } from '../core/editorPreferences';
 import { MAX_PROJECT_BYTES, readBundle, safeName, writeBundle } from '../core/projectArchive';
 import { MobileSession, type AudioFormat } from '../core/session';
 import { Slider, TimelineEditor } from './TimelineEditor';
+import { InstrumentPanel } from './InstrumentPanel';
 import { SoundLibrary } from './SoundLibrary';
 import { readLocal, saveFile, saveLocal } from '../core/storage';
 
 const session = new MobileSession();
 
-type Page = 'beat' | 'pads' | 'project' | 'sounds';
+type Page = 'beat' | 'pads' | 'project' | 'sounds' | 'instrument';
 type Operation = () => Promise<string | void>;
 
 const PAD_STATUS = {
@@ -25,6 +27,7 @@ const PAD_STATUS = {
 
 const PAGES = [
   { id: 'beat', label: 'Биты', icon: Drum },
+  { id: 'instrument', label: 'Синтезатор', icon: Piano },
   { id: 'pads', label: 'Пэды', icon: Grid3X3 },
   { id: 'project', label: 'Проект', icon: FolderOpen },
   { id: 'sounds', label: 'Звуки', icon: Library },
@@ -76,9 +79,13 @@ export function App() {
   const [presetId, setPresetId] = useState('');
   const [step, setStep] = useState(-1);
   const [selected, setSelected] = useState('');
-  const [format, setFormat] = useState<AudioFormat>('wav');
+  const [preferences, setPreferences] = useState(readPreferences);
+  const format = preferences.format;
+  const [instrumentRequest, setInstrumentRequest] = useState<{ id: string } | null>(null);
+  const [instrumentSample, setInstrumentSample] = useState<string | null>(null);
+  const importTarget = useRef<'library' | 'instrument'>('library');
   const [details, setDetails] = useState(false);
-  const [help, setHelp] = useState(() => !localStorage.getItem('beatcut-tutorial'));
+  const [help, setHelp] = useState(() => preferences.startupGuide || !localStorage.getItem('beatcut-tutorial'));
   const [wasSaved, setWasSaved] = useState<Project | null>(project);
   const [working, setBusy] = useState(true);
   const [videoProcessing, setVideoProcessing] = useState(false);
@@ -89,6 +96,23 @@ export function App() {
   const audioFile = useRef<HTMLInputElement>(null);
   const projectFile = useRef<HTMLInputElement>(null);
   const pendingSave = useRef(false);
+  const updatePreferences = (patch: Partial<EditorPreferences>) => setPreferences((current) => ({ ...current, ...patch }));
+  const openAudioPicker = (target: 'library' | 'instrument' = 'library') => {
+    importTarget.current = target;
+    audioFile.current?.click();
+  };
+  const afterImport = (asset: MediaAsset) => {
+    const isInstrument = importTarget.current === 'instrument';
+    importTarget.current = 'library';
+    if (isInstrument) setInstrumentSample(asset.id);
+    return isInstrument ? `«${asset.name}» подключён к синтезатору.`
+      : `«${asset.name}» добавлен в звуки.`;
+  };
+  useEffect(() => savePreferences(preferences), [preferences]);
+  useEffect(() => {
+    setInstrumentRequest(null);
+    setInstrumentSample(null);
+  }, [project.id]);
 
   const report = async (action: Operation): Promise<void> => {
     try {
@@ -195,7 +219,7 @@ export function App() {
         const response = await fetch(url);
         if (!response.ok) throw new Error('Не удалось получить звук из видео.');
         const asset = await session.importSound(new File([await response.blob()], name, { type: 'audio/wav' }));
-        return `«${asset.name}» добавлен в звуки.`;
+        return afterImport(asset);
       });
     };
     window.addEventListener('beatcut-video', handleVideo);
@@ -209,7 +233,7 @@ export function App() {
   });
   const hasClips = project.tracks.some(({ clips }) => clips.length > 0);
   const hasJam = project.tracks.some(({ type, clips }) => type === 'jam' && clips.length > 0);
-  const formatPicker = <label className="format-picker">Формат<select value={format} onChange={(event) => setFormat(event.target.value as AudioFormat)}>
+  const formatPicker = <label className="format-picker">Формат<select value={format} onChange={(event) => updatePreferences({ format: event.target.value as AudioFormat })}>
     <option value="wav">WAV</option><option value="mp3">MP3 · 320 кбит/с</option>
   </select></label>;
   const hideHelp = () => { setHelp(false); localStorage.setItem('beatcut-tutorial', '1'); };
@@ -236,7 +260,7 @@ export function App() {
             onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
           />
         </label>
-        <button className="icon-button" aria-label="Настройки проекта" aria-expanded={details} onClick={() => setDetails(!details)}>☷</button>
+        <button className="icon-button" aria-label="Настройки проекта" aria-expanded={details} onClick={() => setDetails(!details)}><Settings size={19} /></button>
         <button className="icon-button" aria-label="Как пользоваться" onClick={() => setHelp(!help)}><HelpCircle size={19} /></button>
       </header>
 
@@ -244,7 +268,7 @@ export function App() {
         {help && <section className="panel project-panel guide" aria-label="Быстрый старт">
           <h2>Собери первый трек</h2>
           <ol><li>Открой <b>Звуки</b> и загрузи стартовый набор или свой аудио- или видеофайл.</li>
-            <li>В <b>Битах</b> включай шаги. В <b>Пэдах</b> запускай лупы, а кнопкой «Соло» слушай один пэд.</li>
+            <li>В <b>Битах</b> выбери ритм. В <b>Синтезаторе</b> нажми «Пример» или расставь свои ноты.</li>
             <li>В <b>Проекте</b> выбери клип, открой <b>Режим Enjoykin</b> и нажми «Спеть фразу!».</li></ol>
           <button className="primary" onClick={hideHelp}>Поехали!</button>
         </section>}
@@ -271,6 +295,29 @@ export function App() {
           <fieldset disabled={busy}><Slider label="Общая громкость" value={project.masterVolume ?? 1} max={1.5}
             onValue={(value) => session.setMasterVolume(value)} /></fieldset>
           <PeakMeter />
+          <details>
+            <summary>Настройки редактора</summary>
+            <fieldset disabled={busy}>
+              <div className="fields">
+                <label>Шаг привязки<select value={preferences.grid}
+                  onChange={(e) => updatePreferences({ grid: e.target.value as SnapGrid })}>
+                  <option value="sixteenth">¼ доли</option><option value="eighth">½ доли</option>
+                  <option value="beat">Доля</option><option value="bar">Такт</option>
+                </select></label>
+                <label>Линейка<select value={preferences.ruler} onChange={(e) => updatePreferences({ ruler: e.target.value as EditorPreferences['ruler'] })}>
+                  <option value="beats">Такты</option><option value="time">Время</option>
+                </select></label>
+              </div>
+              <label className="check-line"><input type="checkbox" checked={preferences.snap}
+                onChange={(e) => updatePreferences({ snap: e.target.checked })} /> Магнит</label>
+              <label className="check-line"><input type="checkbox" checked={preferences.clipEdges} disabled={!preferences.snap}
+                onChange={(e) => updatePreferences({ clipEdges: e.target.checked })} /> Привязка к клипам и курсору</label>
+              <label className="check-line"><input type="checkbox" checked={preferences.startupGuide}
+                onChange={(e) => updatePreferences({ startupGuide: e.target.checked })} /> Подсказки при запуске</label>
+              {formatPicker}
+              <button className="secondary" onClick={() => setPreferences(EDITOR_DEFAULTS)}>Сбросить настройки</button>
+            </fieldset>
+          </details>
         </section>}
         {notice && <div role="status" className="notice">{notice}<button className="dismiss" aria-label="Скрыть сообщение" onClick={() => setNotice('')}>×</button></div>}
         {failure && <div role="alert" className="notice failure">{failure}<button className="dismiss" aria-label="Скрыть ошибку" onClick={() => setFailure('')}>×</button></div>}
@@ -293,6 +340,11 @@ export function App() {
                 const preset = BEAT_PRESETS.find(({ id }) => id === presetId);
                 if (preset) session.usePreset(preset);
               }}>Загрузить ритм</button>
+              {genre !== 'all' && <button className="secondary fill" disabled={busy || recording} onClick={() => void run(async () => {
+                const count = await session.loadBeatPack(genre);
+                if (count) setPage('sounds');
+                return count ? `Пак «${genre}» добавлен. Лупов: ${count}.` : 'Этот пак уже в звуках.';
+              })}>Загрузить пак «{genre}»</button>}
               {presetId && <button className="secondary fill" disabled={busy || recording} onClick={() => {
                 const preset = BEAT_PRESETS.find(({ id }) => id === presetId);
                 if (preset) void run(() => session.previewPreset(preset));
@@ -303,7 +355,7 @@ export function App() {
               <button className="primary" aria-pressed={mode === 'beat'} disabled={busy || recording} onClick={() => void report(() => session.togglePlayback('beat'))}>
                 {mode === 'beat' ? <Square size={17} /> : <Play size={17} />}{mode === 'beat' ? 'Остановить' : 'Слушать бит'}
               </button>
-              <button className="secondary" disabled={busy} onClick={() => audioFile.current?.click()}><Upload size={17} /> Свой звук</button>
+              <button className="secondary" disabled={busy} onClick={() => openAudioPicker()}><Upload size={17} /> Свой звук</button>
             </div>
 
             <div className="toolbar">
@@ -360,7 +412,16 @@ export function App() {
                 const count = await session.fillStarterPads();
                 return count ? `Добавлено лупов: ${count}.` : 'Свободные пэды уже заполнены или набор назначен.';
               })}><Plus size={17} /> Стартовые лупы</button>
-              <button className="secondary" disabled={busy} onClick={() => audioFile.current?.click()}><Upload size={17} /> Свой звук</button>
+              <button className="secondary" disabled={busy} onClick={() => openAudioPicker()}><Upload size={17} /> Свой звук</button>
+            </div>
+            <div className="toolbar">
+              <button className="secondary" disabled={busy || recording}
+                aria-pressed={mode === 'pads' && state.jamIsolated && !state.soloPadId}
+                onClick={() => void report(() => session.listenToPads())}><Headphones size={16} />
+                {mode === 'pads' && state.jamIsolated && !state.soloPadId ? 'Стоп · только пэды' : 'Слушать только пэды'}
+              </button>
+              <button className="secondary" disabled={busy || recording} aria-pressed={!state.jamIsolated}
+                onClick={() => session.setJamIsolation(!state.jamIsolated)}>Пэды вместе с проектом</button>
             </div>
             <p className="muted">Плитка запускает луп в джеме. «Послушать» проигрывает звук один раз, «Соло» зацикливает один пэд без остальных.</p>
             <div className="pad-grid">
@@ -421,8 +482,15 @@ export function App() {
         {page === 'sounds' && <>
           <SectionHeading title="Звуки" />
           <SoundLibrary session={session} state={state} disabled={busy || recording} run={run}
-            onImport={() => audioFile.current?.click()} onProject={() => setPage('project')} />
+            onImport={() => openAudioPicker()} onProject={() => setPage('project')} />
         </>}
+
+        <div hidden={page !== 'instrument'} className="instrument-page">
+          <SectionHeading title="Синтезатор" />
+          <InstrumentPanel key={project.id} session={session} state={state} disabled={busy || recording}
+            selected={selected} openRequest={instrumentRequest} importedId={instrumentSample} format={format}
+            onImport={() => openAudioPicker('instrument')} onProject={(id) => { setSelected(id); setPage('project'); }} run={run} />
+        </div>
 
         {page === 'project' && (
           <>
@@ -461,7 +529,8 @@ export function App() {
                 <Download size={17} /> Экспорт звука</button>
               {formatPicker}
             </div>
-            <TimelineEditor session={session} state={state} disabled={busy || recording} run={run} selected={selected} setSelected={setSelected} />
+            <TimelineEditor session={session} state={state} disabled={busy || recording} run={run} selected={selected} setSelected={setSelected}
+              preferences={preferences} onPreferences={updatePreferences} onInstrument={(id) => { setInstrumentRequest({ id }); setPage('instrument'); }} />
           </>
         )}
       </main>
@@ -476,7 +545,7 @@ export function App() {
         event.currentTarget.value = '';
         if (file) void run(async () => {
           const asset = await session.importSound(file);
-          return `«${asset.name}» добавлен. Выбери его в звуках пэда или дорожки.`;
+          return afterImport(asset);
         });
       }} />
       <input ref={projectFile} aria-label="Выбрать файл проекта" type="file" accept=".bcut,.zip,application/zip,application/octet-stream" hidden onChange={(event) => {
