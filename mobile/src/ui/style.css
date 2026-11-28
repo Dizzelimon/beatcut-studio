@@ -115,7 +115,7 @@ h2 { font-size: .95rem; }
   .steps { grid-template-columns: repeat(16, minmax(0, 1fr)); }
   .pad-grid { grid-template-columns: repeat(4,minmax(0,1fr)); }
 }
-.bottom-nav { grid-template-columns: repeat(4,minmax(0,1fr)); }
+.bottom-nav { grid-template-columns: repeat(5,minmax(0,1fr)); }
 .icon-button { display: inline-grid; place-items: center; min-width: 44px; background: #242334; font-weight: 800; }
 .topbar { gap: .35rem; }
 .topbar .tempo { margin-left: auto; }
@@ -141,9 +141,11 @@ fieldset:disabled { opacity: .65; }
 .loop-strip button { background: #8a70ff; padding: 0 .22rem; min-height: 26px; border-radius: .2rem; touch-action: none; }
 .clip-row { position: relative; min-height: 66px; border-bottom: 1px solid #383449; }
 .track-label { position: sticky; top: 0; left: .35rem; display: inline-block; color: #d3cbdc; font-size: .7rem; }
-.clip-tile { position: absolute; top: 20px; height: 44px; display: grid; grid-template-rows: auto 16px; align-content: center; gap: 2px; min-height: 44px;
+.clip-tile-frame { position: absolute; top: 20px; height: 44px; }
+.clip-tile-frame[data-selected="true"] { z-index: 1; }
+.clip-tile { position: absolute; inset: 0; width: 100%; height: 44px; display: grid; grid-template-rows: auto 16px; align-content: center; gap: 2px; min-height: 44px;
   background: #3a2c63; border: 1px solid var(--track-color); border-radius: .35rem; padding: .2rem; text-align: left; overflow: hidden; }
-.clip-tile[aria-pressed="true"] { background: #6044a8; outline: 2px solid #eee2ff; outline-offset: -2px; z-index: 1; }
+.clip-tile[aria-pressed="true"] { touch-action: none; background: #6044a8; outline: 2px solid #eee2ff; outline-offset: -2px; z-index: 1; }
 .clip-tile span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: .69rem; }
 .clip-tile canvas { width: 100%; height: 16px; min-width: 0; opacity: .75; }
 .clip-editor, .mixer, .enjoykin { padding: .5rem .65rem; border: 1px solid var(--line); border-radius: .65rem; background: #201d2d; display: grid; gap: .55rem; }
@@ -156,3 +158,24 @@ fieldset:disabled { opacity: .65; }
 .sound-row small { color: var(--muted); }
 .sound-row button { padding: .2rem; }
 audio { width: 100%; }
+
+.clip-edge { position: absolute; top: 0; bottom: 0; width: min(22px, 28%); min-height: 0; border: 1px solid #bfa7ff;
+  border-radius: .35rem; color: white; background: #7a5bcc; padding: 0; touch-action: none; cursor: ew-resize; z-index: 2; }
+.clip-edge.trimLeft { left: 0; } .clip-edge.trimRight { right: 0; }
+.clip-tile-frame:has(.clip-edge) .clip-tile { padding-inline: min(22px, 27%); }
+.instrument-page:not([hidden]) { display: grid; min-width: 0; gap: .85rem; }
+.piano-scroll { min-width: 0; overflow-x: auto; border: 1px solid var(--line); border-radius: .65rem; }
+.piano-board { width: max-content; min-width: 100%; }
+.piano-row { display: grid; grid-template-columns: 49px repeat(16, minmax(32px, 1fr)); }
+.piano-row button { min-height: 34px; }
+.piano-header { height: 26px; align-items: center; text-align: center; font-size: .68rem; color: var(--muted); }
+.piano-key { position: sticky; left: 0; z-index: 1; border: 0; border-bottom: 1px solid #484358; border-radius: 0; color: #d3cae9; font-size: .72rem; }
+.piano-key.in-scale { color: white; background: #45365c; }
+.piano-cell { border: 0; border-left: 1px solid #3e374e; border-bottom: 1px solid #3e374e; border-radius: 0; background: #221e2b; }
+.piano-cell:nth-child(8n+2), .piano-cell:nth-child(8n+3), .piano-cell:nth-child(8n+4), .piano-cell:nth-child(8n+5) { background: #2d263a; }
+.piano-cell:nth-child(4n+2) { border-left-color: #756688; }
+.piano-cell.placed { background: var(--accent); }
+.piano-cell.chosen { background: #aa8eff; outline: 1px solid #efe3ff; outline-offset: -1px; }
+.check-line { display: flex; align-items: center; gap: .55rem; min-height: 35px; }
+.check-line input { width: 19px; height: 19px; min-height: 0; padding: 0; accent-color: var(--accent); }
+@media (max-width: 360px) { .bottom-nav button { font-size: .66rem; } .bottom-nav { padding-inline: .3rem; gap: .1rem; } }

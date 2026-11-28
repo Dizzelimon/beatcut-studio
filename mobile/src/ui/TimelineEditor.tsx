@@ -1,41 +1,65 @@
 import { memo, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { AudioEngine } from '@audio/AudioEngine';
 import { EFFECT_PRESETS } from '@audio/dsp/EffectPresets';
-import { clamp, MIN_CLIP_BEATS, TRACK_TYPE_META } from '@shared/defaults';
+import { clamp, TRACK_TYPE_META } from '@shared/defaults';
 import type { AudioClip, MediaAsset, Track, TrackType } from '@shared/types/project';
-import { endBeat, findClip } from '../core/projectEdits';
+import { gridSize, MAX_TIMELINE_ZOOM, type EditorPreferences } from '../core/editorPreferences';
+import { endBeat, findClip, resizeClip, type ClipGesture } from '../core/projectEdits';
 import type { MobileSession, SessionSnapshot } from '../core/session';
 import { Enjoykin } from './Enjoykin';
 
 export type Operation = (action: () => Promise<string | void>) => Promise<void>;
 
-const Wave = memo(function Wave({ asset }: { asset?: MediaAsset }) {
+const Wave = memo(function Wave({ asset, clip, bpm }: { asset?: MediaAsset; clip: AudioClip; bpm: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = ref.current;
     const ctx = canvas?.getContext('2d');
-    if (!canvas || !ctx || !asset?.peaks.length) return;
+    if (!canvas || !ctx) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (!asset?.peaks.length) return;
     ctx.fillStyle = '#ede3ff';
+    const length = clip.durationBeats * 60 / bpm * clip.playbackRate;
+    const unit = Math.max(0.001, asset.durationSeconds - clip.offsetSeconds);
     for (let x = 0; x < canvas.width; x++) {
-      const first = Math.floor(x * asset.peaks.length / canvas.width);
-      const last = Math.max(first + 1, Math.ceil((x + 1) * asset.peaks.length / canvas.width));
+      const elapsed = x * length / canvas.width;
+      const time = clip.offsetSeconds + (clip.loop ? elapsed % unit : elapsed);
+      if (time >= asset.durationSeconds) break;
+      const first = Math.floor(time * asset.peaksPerSecond);
+      const last = Math.min(asset.peaks.length, Math.max(first + 1, Math.ceil((time + length / canvas.width) * asset.peaksPerSecond)));
       let peak = 0;
       for (let i = first; i < last; i++) peak = Math.max(peak, asset.peaks[i]);
       const height = Math.min(canvas.height, Math.max(1, peak * canvas.height));
       ctx.fillRect(x, (canvas.height - height) / 2, 1, height);
     }
-  }, [asset]);
+  }, [asset, clip.durationBeats, clip.offsetSeconds, clip.playbackRate, clip.loop, bpm]);
   return <canvas aria-hidden="true" ref={ref} width={192} height={22} />;
 });
 
-const ClipTile = memo(function ClipTile({ clip, asset, zoom, selected, onSelect }: {
-  clip: AudioClip; asset?: MediaAsset; zoom: number; selected: boolean; onSelect: (id: string) => void;
+interface DragControls {
+  begin: (event: PointerEvent<HTMLButtonElement>, clip: AudioClip, kind: ClipGesture) => void;
+  move: (event: PointerEvent<HTMLButtonElement>) => void;
+  end: (event: PointerEvent<HTMLButtonElement>, commit: boolean) => void;
+}
+
+const ClipTile = memo(function ClipTile({ clip, asset, zoom, bpm, selected, onSelect, controls }: {
+  clip: AudioClip; asset?: MediaAsset; zoom: number; bpm: number; selected: boolean;
+  onSelect: (id: string) => void; controls?: DragControls;
 }) {
-  return <button className="clip-tile" data-clip={clip.id} type="button" aria-label={clip.name} aria-pressed={selected}
-    style={{ left: clip.startBeat * zoom, width: Math.max(17, clip.durationBeats * zoom) }} onClick={() => onSelect(clip.id)}>
-    <span>{clip.name}</span><Wave asset={asset} />
-  </button>;
+  return <div className="clip-tile-frame" data-clip={clip.id} data-selected={selected ? 'true' : undefined}
+    style={{ left: clip.startBeat * zoom, width: Math.max(selected ? 48 : 17, clip.durationBeats * zoom) }}>
+    <button className="clip-tile" type="button" aria-label={clip.name} aria-pressed={selected}
+      onClick={() => onSelect(clip.id)} onPointerDown={(event) => controls?.begin(event, clip, 'move')}
+      onPointerMove={controls?.move} onPointerUp={(event) => controls?.end(event, true)}
+      onPointerCancel={(event) => controls?.end(event, false)}>
+      <span>{clip.name}</span><Wave asset={asset} clip={clip} bpm={bpm} />
+    </button>
+    {controls && (['trimLeft', 'trimRight'] as const).map((kind) =>
+      <button type="button" className={`clip-edge ${kind}`} key={kind}
+        aria-label={kind === 'trimLeft' ? 'Перетащить левый край клипа' : 'Перетащить правый край клипа'}
+        onPointerDown={(event) => controls.begin(event, clip, kind)} onPointerMove={controls.move}
+        onPointerUp={(event) => controls.end(event, true)} onPointerCancel={(event) => controls.end(event, false)}>⋮</button>)}
+  </div>;
 });
 
 function TimelinePlayhead({ session, playing, cursor, zoom }: {
@@ -74,15 +98,15 @@ export function Slider({ label, value, min = 0, max = 1, onValue }: {
     onChange={(event) => onValue(event.currentTarget.valueAsNumber)} /></label>;
 }
 
-export function TimelineEditor({ session, state, disabled, run, selected, setSelected }: {
+export function TimelineEditor({ session, state, disabled, run, selected, setSelected, preferences, onPreferences, onInstrument }: {
   session: MobileSession; state: SessionSnapshot; disabled: boolean; run: Operation;
-  selected: string; setSelected: (id: string) => void;
+  selected: string; setSelected: (id: string) => void; preferences: EditorPreferences;
+  onPreferences: (patch: Partial<EditorPreferences>) => void; onInstrument: (id: string) => void;
 }) {
   const { project, cursor, loop, mode } = state;
-  const [zoom, setZoom] = useState(36);
-  const [snap, setSnap] = useState(0.25);
+  const { zoom } = preferences;
   const [addType, setAddType] = useState<TrackType>('melody');
-  const drag = useRef<{ x: number; width: number; id: string; start: number; duration: number; kind: 'move' | 'trim' } | null>(null);
+  const drag = useRef<{ pointerId: number; x: number; clip: AudioClip; tile: HTMLDivElement; kind: ClipGesture } | null>(null);
   const ruler = useRef<HTMLDivElement>(null);
   const selection = findClip(project, selected);
   const assets = useMemo(() => new Map(project.assets.map((asset) => [asset.id, asset])), [project.assets]);
@@ -90,44 +114,73 @@ export function TimelineEditor({ session, state, disabled, run, selected, setSel
   const maxEnd = Math.max(0, ...project.tracks.map(endBeat), cursor, loop.enabled ? loop.endBeat : 0);
   const bars = Math.ceil(maxEnd / bar) + 4;
   const gridWidth = bars * bar * zoom;
-  const quantize = (value: number) => snap ? Math.round(value / snap) * snap : value;
+  const snapStep = gridSize(preferences.grid, bar);
+  const quantize = (value: number) => preferences.snap ? Math.round(value / snapStep) * snapStep : value;
   const atPointer = (clientX: number) => Math.max(0, quantize((clientX - (ruler.current?.getBoundingClientRect().left ?? 0)) / zoom));
   const handleLoop = (event: PointerEvent<HTMLButtonElement>, edge: 'startBeat' | 'endBeat') => {
     event.stopPropagation();
     const beat = atPointer(event.clientX);
-    const next = edge === 'startBeat' ? Math.min(beat, loop.endBeat - MIN_CLIP_BEATS) : Math.max(beat, loop.startBeat + MIN_CLIP_BEATS);
+    const next = edge === 'startBeat' ? Math.min(beat, loop.endBeat - 0.5) : Math.max(beat, loop.startBeat + 0.5);
     session.setLoop({ ...loop, [edge]: next });
   };
-  const startDrag = (event: PointerEvent<HTMLButtonElement>, kind: 'move' | 'trim') => {
-    if (!selection || disabled) return;
-    const tile = [...(ruler.current?.parentElement?.querySelectorAll<HTMLButtonElement>('[data-clip]') ?? [])]
-      .find((element) => element.dataset.clip === selected);
-    if (!tile) return;
-    const { clip } = selection;
-    drag.current = { x: event.clientX, id: clip.id, width: clip.durationBeats * zoom, start: clip.startBeat, duration: clip.durationBeats, kind };
-    event.currentTarget.setPointerCapture(event.pointerId);
+
+  const candidate = (event: PointerEvent<HTMLButtonElement>, active: NonNullable<typeof drag.current>) => {
+    const { clip, kind, x } = active;
+    const anchor = kind === 'trimRight' ? clip.startBeat + clip.durationBeats : clip.startBeat;
+    const raw = anchor + (event.clientX - x) / zoom;
+    if (!preferences.snap || event.altKey) return raw;
+    let next = quantize(raw);
+    if (preferences.clipEdges) {
+      const points = project.tracks.flatMap((track) => track.clips.flatMap((item) =>
+        item.id === clip.id ? [] : [item.startBeat, item.startBeat + item.durationBeats]));
+      points.push(cursor);
+      let threshold = 9 / zoom;
+      for (const point of points) {
+        for (const edge of kind === 'move' ? [point, point - clip.durationBeats] : [point]) {
+          const distance = Math.abs(edge - raw);
+          if (edge >= 0 && distance < threshold) { threshold = distance; next = edge; }
+        }
+      }
+    }
+    return next;
   };
-  const settleDrag = (event: PointerEvent<HTMLButtonElement>, commit: boolean) => {
-    const active = drag.current;
-    drag.current = null;
-    if (!active) return;
-    const tile = [...(ruler.current?.parentElement?.querySelectorAll<HTMLButtonElement>('[data-clip]') ?? [])]
-      .find((element) => element.dataset.clip === active.id);
-    if (tile) { tile.style.transform = ''; tile.style.width = `${Math.max(17, active.width)}px`; }
-    if (!commit || disabled || Math.abs(event.clientX - active.x) < 3) return;
-    const delta = (event.clientX - active.x) / zoom;
-    if (active.kind === 'move') session.updateClip(active.id, { startBeat: quantize(active.start + delta) });
-    else session.updateClip(active.id, { durationBeats: quantize(active.duration + delta) });
+  const controls: DragControls = {
+    begin(event, clip, kind) {
+      if (disabled || !event.isPrimary || event.button !== 0) return;
+      const tile = event.currentTarget.closest<HTMLDivElement>('.clip-tile-frame');
+      if (!tile) return;
+      drag.current = { pointerId: event.pointerId, x: event.clientX, clip, tile, kind };
+      event.currentTarget.setPointerCapture(event.pointerId);
+    },
+    move(event) {
+      const active = drag.current;
+      if (!active || active.pointerId !== event.pointerId || Math.abs(event.clientX - active.x) < 3) return;
+      const { clip, kind, tile } = active;
+      const next = resizeClip(clip, kind, candidate(event, active), project.bpm, assets.get(clip.assetId));
+      tile.style.transform = `translateX(${(next.startBeat - clip.startBeat) * zoom}px)`;
+      tile.style.width = `${Math.max(48, next.durationBeats * zoom)}px`;
+    },
+    end(event, commit) {
+      const active = drag.current;
+      if (!active || active.pointerId !== event.pointerId) return;
+      drag.current = null;
+      active.tile.style.transform = '';
+      active.tile.style.width = `${Math.max(48, active.clip.durationBeats * zoom)}px`;
+      if (commit && !disabled && Math.abs(event.clientX - active.x) >= 3) {
+        session.resizeClip(active.clip.id, active.kind, candidate(event, active));
+      }
+    },
   };
   return <section className="panel project-panel">
-    <div className="section-heading"><h2>Таймлайн</h2><span className="muted">Доля {cursor.toFixed(2)}</span></div>
-    <p className="muted">Коснись линейки, чтобы поставить курсор. Выбери клип, чтобы сдвинуть, обрезать или разрезать его.</p>
+    <div className="section-heading"><h2>Таймлайн</h2><span className="muted">
+      {preferences.ruler === 'time' ? `${Math.round(cursor * 60000 / project.bpm)} мс` : `Доля ${cursor.toFixed(2)}`}
+    </span></div>
+    <p className="muted">Коснись клипа. Потяни за середину, чтобы сдвинуть, или за край, чтобы обрезать или вернуть звук.</p>
     <div className="fields">
-      <label>Привязка<select value={snap} onChange={(event) => setSnap(Number(event.target.value))}>
-        <option value={0}>Свободно</option><option value={0.25}>¼ доли</option><option value={0.5}>½ доли</option>
-        <option value={1}>Доля</option><option value={bar}>Такт</option>
-      </select></label>
-      <Slider label="Масштаб" value={zoom} min={16} max={88} onValue={setZoom} />
+      <button type="button" className="secondary field-button" aria-pressed={preferences.snap}
+        onClick={() => onPreferences({ snap: !preferences.snap })}>Магнит</button>
+      <Slider label="Масштаб" value={Math.log2(zoom / 16)} min={0} max={Math.log2(MAX_TIMELINE_ZOOM / 16)}
+        onValue={(level) => onPreferences({ zoom: Math.round(16 * 2 ** level) })} />
     </div>
     <div className="timeline-scroll" aria-label="Шкала времени">
       <div className="timeline-grid" style={{ width: gridWidth, backgroundSize: `${bar * zoom}px 100%` }}>
@@ -138,7 +191,9 @@ export function TimelineEditor({ session, state, disabled, run, selected, setSel
         }}>
           {Array.from({ length: bars }, (_, index) => <button className="bar-label" type="button" key={index}
             style={{ width: bar * zoom }} aria-label={`Перейти к такту ${index + 1}`}
-            onClick={(event) => { if (event.detail === 0 && !disabled) session.seek(index * bar); }}>{index + 1}</button>)}
+            onClick={(event) => { if (event.detail === 0 && !disabled) session.seek(index * bar); }}>
+            {preferences.ruler === 'time' ? `${(index * bar * 60 / project.bpm).toFixed(2)} с` : index + 1}
+          </button>)}
         </div>
         {loop.enabled && <div className="loop-strip" style={{ left: loop.startBeat * zoom, width: (loop.endBeat - loop.startBeat) * zoom }}>
           {(['startBeat', 'endBeat'] as const).map((edge) => <button key={edge} type="button" disabled={disabled}
@@ -150,7 +205,8 @@ export function TimelineEditor({ session, state, disabled, run, selected, setSel
           style={{ '--track-color': TRACK_TYPE_META[track.type].color } as React.CSSProperties}>
           <span className="track-label">{track.name}</span>
           {track.clips.map((clip) => <ClipTile key={clip.id} asset={assets.get(clip.assetId)} clip={clip}
-            selected={selected === clip.id} zoom={zoom} onSelect={setSelected} />)}
+            selected={selected === clip.id} zoom={zoom} bpm={project.bpm} onSelect={setSelected}
+            controls={selected === clip.id && !disabled ? controls : undefined} />)}
         </div>)}
         <TimelinePlayhead session={session} playing={mode === 'project'} cursor={cursor} zoom={zoom} />
       </div>
@@ -161,29 +217,23 @@ export function TimelineEditor({ session, state, disabled, run, selected, setSel
       <button type="button" className="secondary" disabled={disabled} onClick={() => session.seek(0)}>В начало</button>
     </div>
     {loop.enabled && <div className="fields">
-      <NumberField label="Начало петли · доля" value={loop.startBeat} min={0} max={loop.endBeat - MIN_CLIP_BEATS}
+      <NumberField label="Начало петли · доля" value={loop.startBeat} min={0} max={loop.endBeat - 0.5}
         onValue={(startBeat) => session.setLoop({ ...loop, startBeat })} />
-      <NumberField label="Конец петли · доля" value={loop.endBeat} min={loop.startBeat + MIN_CLIP_BEATS} max={1024}
+      <NumberField label="Конец петли · доля" value={loop.endBeat} min={loop.startBeat + 0.5} max={1024}
         onValue={(endBeat) => session.setLoop({ ...loop, endBeat })} />
     </div>}
     {selection && <div className="clip-editor">
       <div className="section-heading"><h2>{selection.clip.name}</h2><button className="secondary" onClick={() => setSelected('')}>Свернуть</button></div>
       <fieldset disabled={disabled}>
         <div className="toolbar">
-          {(['move', 'trim'] as const).map((kind) => <button className="secondary drag-grip" key={kind} type="button"
-            onPointerDown={(event) => startDrag(event, kind)}
-            onPointerMove={(event) => {
-              const active = drag.current;
-              if (!active) return;
-              const tile = [...(ruler.current?.parentElement?.querySelectorAll<HTMLButtonElement>('[data-clip]') ?? [])]
-                .find((element) => element.dataset.clip === active.id);
-              if (!tile) return;
-              const delta = event.clientX - active.x;
-              if (kind === 'move') tile.style.transform = `translateX(${Math.max(-active.start * zoom, delta)}px)`;
-              else tile.style.width = `${Math.max(17, active.width + delta)}px`;
-            }}
-            onPointerUp={(event) => settleDrag(event, true)} onPointerCancel={(event) => settleDrag(event, false)}
-          >{kind === 'move' ? '↔ Сдвинуть' : '↔ Обрезать справа'}</button>)}
+          <button className="secondary" onClick={() => void run(async () => {
+            session.reverseClip(selected); return 'Клип развёрнут. Исходник остался в звуках.';
+          })}>Развернуть звук</button>
+          <button className="secondary" onClick={() => void run(async () => {
+            session.normalizeClip(selected); return 'Громкость клипа выровнена.';
+          })}>Выровнять громкость</button>
+          {assets.get(selection.clip.assetId)?.instrument && <button className="primary"
+            onClick={() => onInstrument(selected)}>Открыть ноты клипа</button>}
           <button className="secondary" onClick={() => void run(async () => { session.splitClip(selected); })}>Разрезать у курсора</button>
           <button className="secondary" onClick={() => void run(async () => session.duplicateClip(selected))}>Копировать рядом</button>
           <button className="secondary" onClick={() => void run(async () => session.trimSilence(selected))}>Убрать тишину</button>
@@ -192,7 +242,7 @@ export function TimelineEditor({ session, state, disabled, run, selected, setSel
         <label>Дорожка<select value={selection.track.id} onChange={(event) => session.moveClipToTrack(selected, event.target.value)}>
           {project.tracks.map(({ id, name }) => <option value={id} key={id}>{name}</option>)}
         </select></label>
-        <ClipSettings clip={selection.clip} session={session} run={run} />
+        <ClipSettings clip={selection.clip} bpm={project.bpm} session={session} run={run} />
       </fieldset>
       <Enjoykin key={selected} session={session} state={state} clip={selection.clip} disabled={disabled} run={run} />
     </div>}
@@ -206,22 +256,33 @@ export function TimelineEditor({ session, state, disabled, run, selected, setSel
   </section>;
 }
 
-function ClipSettings({ clip, session, run }: { clip: AudioClip; session: MobileSession; run: Operation }) {
+function ClipSettings({ clip, bpm, session, run }: { clip: AudioClip; bpm: number; session: MobileSession; run: Operation }) {
   const fields = [
-    ['startBeat', 'Начало · доля', 0, 1024],
-    ['durationBeats', 'Длина · доли', MIN_CLIP_BEATS, 1024],
-    ['offsetSeconds', 'Обрезка слева · сек', 0, 180],
     ['fadeInBeats', 'Плавный вход · доли', 0, clip.durationBeats],
     ['fadeOutBeats', 'Плавный выход · доли', 0, clip.durationBeats],
     ['playbackRate', 'Скорость ×', 0.25, 4],
   ] as const;
-  return <details><summary>Длина, скорость и затухание</summary>
+  const milliseconds = 60_000 / bpm;
+  return <>
+    <details><summary>Точное время · мс</summary>
+      <div className="fields">
+        <NumberField label="Позиция клипа · мс" value={Math.round(clip.startBeat * milliseconds)} min={0}
+          max={Math.floor((1024 - clip.durationBeats) * milliseconds)} step={1}
+          onValue={(value) => session.editClipMilliseconds(clip.id, 'start', value)} />
+        <NumberField label="Длина клипа · мс" value={Math.round(clip.durationBeats * milliseconds)} min={1}
+          max={Math.floor((1024 - clip.startBeat) * milliseconds)} step={1}
+          onValue={(value) => session.editClipMilliseconds(clip.id, 'length', value)} />
+        <NumberField label="Начало в источнике · мс" value={Math.round(clip.offsetSeconds * 1000)} min={0}
+          max={180_000} step={1} onValue={(value) => session.editClipMilliseconds(clip.id, 'offset', value)} />
+      </div>
+    </details>
+    <button className="secondary" aria-pressed={clip.loop} onClick={() => session.updateClip(clip.id, { loop: !clip.loop })}>Повтор клипа</button>
+    <details><summary>Скорость, громкость и затухание</summary>
     <div className="fields">{fields.map(([key, label, min, max]) =>
       <NumberField key={key} label={label} value={clip[key]} min={min} max={max}
         onValue={(value) => session.updateClip(clip.id, { [key]: value })} />)}</div>
     <Slider label="Громкость клипа" value={clip.gain} max={2} onValue={(gain) => session.updateClip(clip.id, { gain }, 'gain')} />
     <div className="toolbar">
-      <button className="secondary" aria-pressed={clip.loop} onClick={() => session.updateClip(clip.id, { loop: !clip.loop })}>Повтор клипа</button>
       <button className="secondary" onClick={() => void run(async () => {
         const source = AudioEngine.instance.getBuffer(clip.assetId);
         if (!source) throw new Error('Звук недоступен.');
@@ -231,7 +292,7 @@ function ClipSettings({ clip, session, run }: { clip: AudioClip; session: Mobile
         return 'Скорость применена с сохранением тона.';
       })}>Применить скорость без смены тона</button>
     </div>
-  </details>;
+  </details></>;
 }
 
 function Mixer({ track, session, disabled, assets, run }: {

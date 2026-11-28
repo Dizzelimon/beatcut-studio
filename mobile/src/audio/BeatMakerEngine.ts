@@ -21,7 +21,7 @@ export function createDefaultBeatPattern(): BeatPattern {
       { id: createId('ln'), name: 'Бочка (Kick)', assetId: null, steps: makeEmptySteps([0, 6, 8, 14]), gain: 1, muted: false },
       { id: createId('ln'), name: 'Снейр (Snare)', assetId: null, steps: makeEmptySteps([4, 12]), gain: 0.9, muted: false },
       { id: createId('ln'), name: 'Хай-хэт (Hat)', assetId: null, steps: makeEmptySteps([0, 2, 4, 6, 8, 10, 12, 14]), gain: 0.65, muted: false },
-      { id: createId('ln'), name: 'Клэп / Мем', assetId: null, steps: makeEmptySteps([4, 12, 15]), gain: 0.85, muted: false },
+      { id: createId('ln'), name: 'Клэп / Эффект', assetId: null, steps: makeEmptySteps([4, 12, 15]), gain: 0.85, muted: false },
     ],
   };
 }

@@ -1,0 +1,57 @@
+export interface OscillatorSettings {
+  wave: OscillatorType | 'off';
+  level: number;
+  octave: number;
+  detune: number;
+}
+
+export interface InstrumentPatch {
+  oscillators: [OscillatorSettings, OscillatorSettings];
+  attackMs: number;
+  decayMs: number;
+  sustain: number;
+  releaseMs: number;
+  filter: 'lowpass' | 'highpass' | 'bandpass';
+  cutoffHz: number;
+  resonance: number;
+  drive: number;
+  glideSemitones: number;
+  volume: number;
+  sampleAssetId: string | null;
+  sampleRootMidi: number;
+  sampleLevel: number;
+  sampleLoop: boolean;
+}
+
+export interface InstrumentNote {
+  midi: number;
+  startStep: number;
+  lengthSteps: number;
+  velocity: number;
+}
+
+export interface InstrumentSequence {
+  name: string;
+  patch: InstrumentPatch;
+  notes: InstrumentNote[];
+  bars: number;
+}
+
+export function isInstrumentSequence(value: unknown): value is InstrumentSequence {
+  if (!value || typeof value !== 'object') return false;
+  const sequence = value as Partial<InstrumentSequence>;
+  const patch = sequence.patch;
+  const finiteNumber = (input: unknown): boolean => typeof input === 'number' && Number.isFinite(input);
+  if (typeof sequence.name !== 'string' || !sequence.bars || ![1, 2, 3, 4].includes(sequence.bars)
+    || !patch || !Array.isArray(patch.oscillators) || patch.oscillators.length !== 2
+    || ![patch.attackMs, patch.decayMs, patch.sustain, patch.releaseMs, patch.cutoffHz, patch.resonance,
+      patch.drive, patch.glideSemitones, patch.volume, patch.sampleRootMidi, patch.sampleLevel].every(finiteNumber)
+    || !['lowpass', 'highpass', 'bandpass'].includes(patch.filter)
+    || (patch.sampleAssetId !== null && typeof patch.sampleAssetId !== 'string')
+    || typeof patch.sampleLoop !== 'boolean') return false;
+  return patch.oscillators.every((osc) => osc && ['sine', 'triangle', 'sawtooth', 'square', 'off'].includes(osc.wave)
+    && [osc.level, osc.octave, osc.detune].every(finiteNumber))
+    && Array.isArray(sequence.notes) && sequence.notes.length <= 512
+    && sequence.notes.every((note) => note && [note.midi, note.startStep, note.lengthSteps, note.velocity].every(finiteNumber)
+      && note.startStep >= 0 && note.startStep < sequence.bars! * 16 && note.lengthSteps > 0);
+}
