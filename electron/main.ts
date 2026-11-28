@@ -77,15 +77,28 @@ function createWindow(): void {
   }
 }
 
-app.whenReady().then(() => {
-  registerMediaHandlers();
-  registerProjectTransferHandlers();
-  createWindow();
+if (process.platform === 'win32') app.setAppUserModelId('app.beatcut.studio');
 
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    const window = BrowserWindow.getAllWindows()[0];
+    if (!window) return;
+    if (window.isMinimized()) window.restore();
+    window.focus();
   });
-});
+
+  void app.whenReady().then(() => {
+    registerMediaHandlers();
+    registerProjectTransferHandlers();
+    createWindow();
+
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    });
+  });
+}
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
