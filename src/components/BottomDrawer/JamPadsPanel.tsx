@@ -1,7 +1,8 @@
-import { Circle, Play, Sparkles, Square } from 'lucide-react';
+import { Circle, Headphones, Play, Sparkles, Square } from 'lucide-react';
 import { AudioEngine } from '@audio/AudioEngine';
 import { renderProjectToBuffer, renderProjectToWav } from '@audio/WavExporter';
 import { toast } from '@store/useUIStore';
+import { transportStop } from '../../services/audioRuntime';
 import { AudioSaveButtons } from '../common/AudioSaveButtons';
 import { importFromDialog } from '../../services/mediaService';
 import { saveAudioExport, selectJamRecording } from '../../services/projectService';
@@ -10,6 +11,8 @@ import { useProjectStore } from '@store/useProjectStore';
 import { useStage2Store } from '@store/useStage2Store';
 import {
   stopAllJamPads,
+  previewJamPad,
+  setJamIsolation,
   toggleJamPad,
   toggleJamRecording,
 } from '../../services/stage2Service';
@@ -21,7 +24,9 @@ export function JamPadsPanel() {
   const padStates = useStage2Store((s) => s.padStates);
   const jamRecording = useStage2Store((s) => s.jamRecording);
   const jamClipIds = useStage2Store((s) => s.jamClipIds);
-  const recorded = selectJamRecording(project, jamClipIds);
+  const jamOnly = useStage2Store((s) => s.jamOnly);
+  const savedJam = [...project.tracks].reverse().find((track) => track.type === 'jam' && track.clips.length);
+  const recorded = selectJamRecording(project, jamClipIds.length ? jamClipIds : savedJam?.clips.map(({ id }) => id) ?? []);
   const jamRecordedCount = useStage2Store((s) => s.jamRecordedCount);
 
   return (
@@ -31,6 +36,10 @@ export function JamPadsPanel() {
           Назначь звуки на плитки и кликай по ним — они включаются ровно в такт. Плитки с одной группой (например, «Бит») мягко сменяют друг друга.
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <button type="button" disabled={jamRecording} aria-pressed={jamOnly} onClick={() => setJamIsolation(!jamOnly)}
+            className={`flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold disabled:opacity-50 ${jamOnly ? 'bg-track-jam text-bg' : 'bg-panel2 hover:bg-line'}`}>
+            <Headphones size={13} /> {jamOnly ? 'Играют только пэды' : 'Слушать только пэды'}
+          </button>
           <button
             type="button"
             onClick={() => void loadStarterPack(true)}
@@ -61,12 +70,15 @@ export function JamPadsPanel() {
               <button
                 type="button"
                 onClick={async () => {
-                  try { await AudioEngine.instance.previewAudio(await renderProjectToBuffer(recorded, { tailSeconds: 0 })); }
+                  try {
+                    transportStop(); stopAllJamPads();
+                    await AudioEngine.instance.previewAudio(await renderProjectToBuffer(recorded, { tailSeconds: 0 }));
+                  }
                   catch { toast.error('Не удалось прослушать запись джема.'); }
                 }}
                 className="flex items-center gap-1 rounded-lg bg-panel2 px-2 py-1.5 text-xs font-semibold hover:bg-line"
               >
-                <Play size={13} /> Послушать запись
+                <Play size={13} /> Слушать только запись
               </button>
               <AudioSaveButtons
                 label="Скачать джем"
@@ -126,6 +138,9 @@ export function JamPadsPanel() {
               </button>
 
               <div className="mt-1 flex items-center gap-1.5 border-t border-line/60 pt-1.5">
+                <button type="button" aria-label={`Послушать пэд ${pad.label}`} title="Послушать звук пэда отдельно"
+                  disabled={!pad.assetId || jamRecording} onClick={() => void previewJamPad(pad.id).catch(() => toast.error('Не удалось включить звук.'))}
+                  className="rounded bg-panel2 p-1.5 hover:bg-line disabled:opacity-40"><Headphones size={13} /></button>
                 <select
                   value={pad.assetId ?? ''}
                   onChange={async (e) => {
