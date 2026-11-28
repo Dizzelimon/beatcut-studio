@@ -3,7 +3,7 @@ import { ArrowDownToLine, Drum, Pause, Play } from 'lucide-react';
 import { AudioEngine } from '@audio/AudioEngine';
 import { BEAT_GENRES, BEAT_PRESETS, type BeatGenre, type BeatPreset } from '@audio/BeatCatalog';
 import { toast } from '@store/useUIStore';
-import { addBeatPresetToTimeline, loadBeatPreset, renderBeatPreview, stopAudioPreview } from '../../services/beatCatalogService';
+import { addBeatPresetToTimeline, loadBeatPack, loadBeatPreset, renderBeatPreview, stopAudioPreview } from '../../services/beatCatalogService';
 
 export function BeatCatalogPanel() {
   const [genre, setGenre] = useState<BeatGenre | 'all'>('all');
@@ -52,6 +52,11 @@ export function BeatCatalogPanel() {
           {BEAT_GENRES.map((item) => <option key={item}>{item}</option>)}
         </select>
       </div>
+      {genre !== 'all' && <button type="button" className="flex items-center justify-center gap-1 rounded-lg bg-accent/25 px-2 py-2 text-xs font-semibold hover:bg-accent/45"
+        disabled={adding} onClick={async () => {
+          setAdding(true);
+          try { await loadBeatPack(genre); } finally { setAdding(false); }
+        }}><ArrowDownToLine size={13} /> Загрузить пак «{genre}»</button>}
       <label className="flex items-center gap-2 text-[11px] text-mute">
         <input className="accent-accent" type="checkbox" checked={usePresetTempo} onChange={(e) => setUsePresetTempo(e.target.checked)} />
         Брать темп пресета для бит-машины

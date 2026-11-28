@@ -117,7 +117,7 @@ export function LibraryPanel() {
           <div className="scroll-smooth-area flex-1 space-y-2 overflow-y-auto pr-1">
             {project.assets.length === 0 ? (
               <div className="rounded-xl2 bg-bg p-4 text-center text-xs leading-relaxed text-mute">
-                Перетащи сюда любые мемы, голосовые, песни или видео-ролики (mp4, webm, wav, mp3).
+                Перетащи сюда голосовые записи, музыку или видео (mp4, webm, wav, mp3).
                 <br />
                 <span className="mt-1 inline-block text-ink/80">
                   Из видео программа сама вырежет звук!
