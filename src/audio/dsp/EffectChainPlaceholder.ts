@@ -1,14 +1,16 @@
-import type { TrackEffect } from '@shared/types/project';
+import type { TrackCompressorSettings, TrackEffect, TrackEqSettings } from '@shared/types/project';
+import { TrackChannelStrip } from './ParametricEq';
 
 export interface EffectProcessor {
   readonly input: AudioNode;
   readonly output: AudioNode;
   setIntensity(intensity: number): void;
   setBypassed(bypassed: boolean): void;
+  setBpm?(bpm: number): void;
   dispose(): void;
 }
 
-export type EffectFactory = (ctx: BaseAudioContext, effect: TrackEffect) => EffectProcessor;
+export type EffectFactory = (ctx: BaseAudioContext, effect: TrackEffect, bpm: number) => EffectProcessor;
 
 const factories = new Map<string, EffectFactory>();
 
@@ -22,22 +24,60 @@ export function hasEffectPreset(presetId: string): boolean {
 
 export class EffectChain {
   readonly input: GainNode;
+  private readonly strip: TrackChannelStrip;
   private readonly panner: StereoPannerNode;
   private readonly out: GainNode;
+  private analyser: AnalyserNode | null = null;
+  private meterSamples: Float32Array<ArrayBuffer> | null = null;
   private readonly processors = new Map<string, { presetId: string; processor: EffectProcessor }>();
   private order: string[] = [];
   private lastEffects: TrackEffect[] | null = null;
+  private lastEq: TrackEqSettings | undefined;
+  private lastComp: TrackCompressorSettings | undefined;
+  private bpm = 120;
 
   constructor(
     private readonly ctx: BaseAudioContext,
     destination: AudioNode,
+    withMeter = false,
   ) {
     this.input = ctx.createGain();
+    this.strip = new TrackChannelStrip(ctx);
     this.panner = ctx.createStereoPanner();
     this.out = ctx.createGain();
-    this.input.connect(this.panner);
-    this.panner.connect(this.out);
-    this.out.connect(destination);
+
+    this.input.connect(this.strip.input);
+    this.strip.output.connect(this.panner);
+    if (withMeter && typeof OfflineAudioContext === 'undefined' || (withMeter && !(ctx instanceof OfflineAudioContext))) {
+      this.analyser = ctx.createAnalyser();
+      this.analyser.fftSize = 256;
+      this.meterSamples = new Float32Array(this.analyser.fftSize);
+      this.panner.connect(this.out);
+      this.out.connect(this.analyser);
+      this.analyser.connect(destination);
+    } else {
+      this.panner.connect(this.out);
+      this.out.connect(destination);
+    }
+  }
+
+  readPeak(): number {
+    if (!this.analyser || !this.meterSamples) return 0;
+    this.analyser.getFloatTimeDomainData(this.meterSamples);
+    let peak = 0;
+    for (let i = 0; i < this.meterSamples.length; i++) {
+      const v = Math.abs(this.meterSamples[i]);
+      if (v > peak) peak = v;
+    }
+    return peak;
+  }
+
+  setBpm(bpm: number): void {
+    if (Math.abs(bpm - this.bpm) < 1e-4) return;
+    this.bpm = bpm;
+    for (const entry of this.processors.values()) {
+      entry.processor.setBpm?.(bpm);
+    }
   }
 
   setVolume(volume: number, immediate = false): void {
@@ -58,11 +98,23 @@ export class EffectChain {
     else this.out.gain.setTargetAtTime(v, this.ctx.currentTime, 0.01);
   }
 
+  setChannelProcessing(eq?: TrackEqSettings, comp?: TrackCompressorSettings): void {
+    if (eq !== this.lastEq) {
+      this.lastEq = eq;
+      this.strip.applyEq(eq);
+    }
+    if (comp !== this.lastComp) {
+      this.lastComp = comp;
+      this.strip.applyCompressor(comp);
+    }
+  }
+
   applyEffectPreset(effect: TrackEffect): void {
     const existing = this.processors.get(effect.id);
     if (existing && existing.presetId === effect.presetId) {
       existing.processor.setIntensity(effect.intensity);
       existing.processor.setBypassed(!effect.enabled);
+      existing.processor.setBpm?.(this.bpm);
       return;
     }
     if (existing) {
@@ -71,9 +123,10 @@ export class EffectChain {
     }
     const factory = factories.get(effect.presetId);
     if (!factory) return;
-    const processor = factory(this.ctx, effect);
+    const processor = factory(this.ctx, effect, this.bpm);
     processor.setIntensity(effect.intensity);
     processor.setBypassed(!effect.enabled);
+    processor.setBpm?.(this.bpm);
     this.processors.set(effect.id, { presetId: effect.presetId, processor });
   }
 
@@ -93,9 +146,9 @@ export class EffectChain {
   }
 
   rebuild(): void {
-    this.input.disconnect();
+    this.strip.output.disconnect();
     for (const entry of this.processors.values()) entry.processor.output.disconnect();
-    let prev: AudioNode = this.input;
+    let prev: AudioNode = this.strip.output;
     for (const id of this.order) {
       const entry = this.processors.get(id);
       if (!entry) continue;
@@ -109,7 +162,9 @@ export class EffectChain {
     for (const entry of this.processors.values()) entry.processor.dispose();
     this.processors.clear();
     this.input.disconnect();
+    this.strip.dispose();
     this.panner.disconnect();
     this.out.disconnect();
+    this.analyser?.disconnect();
   }
 }

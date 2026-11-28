@@ -310,8 +310,8 @@ export function LibraryPanel() {
                   type="button"
                   onClick={() => void toggleJamPad(pad.id)}
                   style={{
-                    borderColor: isPlaying || isQueued ? pad.color : '#2E2E3A',
-                    backgroundColor: isPlaying ? `${pad.color}33` : '#121216',
+                    borderColor: isPlaying || isQueued ? pad.color : 'rgb(var(--bc-line))',
+                    backgroundColor: isPlaying ? `${pad.color}33` : 'rgb(var(--bc-bg))',
                   }}
                   className={[
                     'flex h-20 flex-col justify-between rounded-xl border-2 p-2 text-left transition-all',

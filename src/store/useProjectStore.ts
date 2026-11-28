@@ -1,8 +1,12 @@
-import { createDefaultBeatPattern } from '@audio/BeatMakerEngine';
+import { AudioEngine } from '@audio/AudioEngine';
+import { createDefaultBeatPattern, isBeatPattern } from '@audio/BeatMakerEngine';
 import { createDefaultJamPads } from '@audio/JamPadsEngine';
+import { clearStretchedCacheForAssets } from '@audio/StretchedBufferCache';
 import { useUIStore } from './useUIStore';
 import { create } from 'zustand';
 import {
+  DEFAULT_TRACK_COMPRESSOR,
+  DEFAULT_TRACK_EQ,
   MAX_BPM,
   MIN_BPM,
   TRACK_TYPE_META,
@@ -20,11 +24,13 @@ import type {
   MusicalScale,
   Project,
   Track,
+  TrackCompressorSettings,
   TrackEffect,
+  TrackEqSettings,
   TrackType,
 } from '@shared/types/project';
 
-export type TrackPatch = Partial<Pick<Track, 'name' | 'volume' | 'pan' | 'muted' | 'solo' | 'effects'>>;
+export type TrackPatch = Partial<Pick<Track, 'name' | 'volume' | 'pan' | 'muted' | 'solo' | 'effects' | 'eq' | 'compressor'>>;
 export type ClipPatch = Partial<Omit<AudioClip, 'id' | 'assetId'>>;
 export interface ClipMove {
   clipId: string;
@@ -53,12 +59,14 @@ interface ProjectState {
 
   setProjectName: (name: string) => void;
   setMasterVolume: (volume: number) => void;
-  setBpm: (bpm: number) => void;
+  setBpm: (bpm: number, adaptClips?: boolean) => void;
   setScale: (scale: MusicalScale) => void;
 
   addTrack: (type: TrackType, customName?: string) => string;
   removeTrack: (trackId: string) => void;
   updateTrack: (trackId: string, patch: TrackPatch) => void;
+  updateTrackEq: (trackId: string, patch: Partial<TrackEqSettings>) => void;
+  updateTrackCompressor: (trackId: string, patch: Partial<TrackCompressorSettings>) => void;
 
   addTrackEffect: (trackId: string, presetId: string, intensity?: number) => string;
   updateTrackEffect: (
@@ -72,6 +80,8 @@ interface ProjectState {
   updateJamPad: (padId: string, patch: Partial<Omit<JamPadSlot, 'id'>>) => void;
   setBeatPatterns: (patterns: BeatPattern[]) => void;
   updateBeatPattern: (patternId: string, updater: (pat: BeatPattern) => BeatPattern) => void;
+  addBeatPattern: (copyFromId?: string) => string;
+  removeBeatPattern: (patternId: string) => void;
 
   addStarterAssets: (assets: MediaAsset[], pads?: JamPadSlot[]) => void;
   addAsset: (asset: MediaAsset) => void;
@@ -119,14 +129,15 @@ export function clipMinimumBeats(bpm: number): number {
 }
 
 function sanitizeClip(c: AudioClip, bpm: number): AudioClip {
+  const durationBeats = Math.max(clipMinimumBeats(bpm), c.durationBeats);
   return {
     ...c,
     startBeat: Math.max(0, c.startBeat),
-    durationBeats: Math.max(clipMinimumBeats(bpm), c.durationBeats),
+    durationBeats,
     offsetSeconds: Math.max(0, c.offsetSeconds),
     gain: clamp(c.gain, 0, 2),
-    fadeInBeats: Math.max(0, c.fadeInBeats),
-    fadeOutBeats: Math.max(0, c.fadeOutBeats),
+    fadeInBeats: clamp(c.fadeInBeats, 0, durationBeats),
+    fadeOutBeats: clamp(c.fadeOutBeats, 0, durationBeats),
     playbackRate: clamp(c.playbackRate, 0.25, 4),
     pitchSemitones: clamp(c.pitchSemitones, -24, 24),
   };
@@ -153,17 +164,34 @@ function withProjectDefaults(project: Project): Project {
   return {
     ...project,
     tracks: project.tracks.map((track) => ({
-      ...track, name: updateDefaultName(track.name),
+      ...track,
+      name: updateDefaultName(track.name),
+      eq: track.eq ?? { ...DEFAULT_TRACK_EQ },
+      compressor: track.compressor ?? { ...DEFAULT_TRACK_COMPRESSOR },
       clips: track.clips.map((clip) => ({ ...clip, name: updateDefaultName(clip.name) })),
     })),
     assets: project.assets.map((asset) => ({
-      ...asset, name: updateDefaultName(asset.name), instrument: isInstrumentSequence(asset.instrument) ? asset.instrument : undefined,
+      ...asset,
+      name: updateDefaultName(asset.name),
+      instrument: isInstrumentSequence(asset.instrument) ? asset.instrument : undefined,
+      beatPattern: isBeatPattern(asset.beatPattern) ? asset.beatPattern : undefined,
     })),
     beatPatterns: beatPatterns.map((pattern) => ({
-      ...pattern, lanes: pattern.lanes.map((lane) => ({ ...lane, name: updateDefaultName(lane.name) })),
+      ...pattern,
+      swing: pattern.swing ?? 0,
+      lanes: pattern.lanes.map((lane) => ({ ...lane, name: updateDefaultName(lane.name) })),
     })),
-    jamPads: jamPads.map((pad) => ({ ...pad, label: updateDefaultName(pad.label) })),
+    jamPads: jamPads.map((pad) => ({ ...pad, label: updateDefaultName(pad.label), volume: pad.volume ?? 0.9 })),
   };
+}
+
+function pruneBuffersFromState(project: Project, past: Project[], future: Project[]): void {
+  const keep = new Set<string>();
+  for (const snapshot of [project, ...past, ...future]) {
+    for (const asset of snapshot.assets) keep.add(asset.id);
+  }
+  AudioEngine.instance.pruneBuffers(keep);
+  clearStretchedCacheForAssets(keep);
 }
 
 export const useProjectStore = create<ProjectState>((set, get) => {
@@ -184,9 +212,11 @@ export const useProjectStore = create<ProjectState>((set, get) => {
     const next = withProjectDefaults(project);
     saved = recovered ? undefined : next;
     set((s) => ({ ...emptyHistory, session: s.session + 1, project: next, filePath, dirty: recovered }));
+    useUIStore.getState().setActiveBeatPatternIndex(0);
   };
 
   const mutate = (fn: (p: Project) => Project, key?: string): void => {
+    let evicted = false;
     set((s) => {
       const next = fn(s.project);
       if (next === s.project) return s;
@@ -195,9 +225,16 @@ export const useProjectStore = create<ProjectState>((set, get) => {
       const merge = editKey && lastEdit?.key === editKey && !s.canRedo &&
         (batchKey !== undefined || pointerId !== undefined || now - lastEdit.at <= COALESCE_MS);
       lastEdit = editKey ? { key: editKey, at: now } : undefined;
-      const past = merge ? s.past : [...s.past, s.project].slice(-HISTORY_LIMIT);
+      const rawPast = merge ? s.past : [...s.past, s.project];
+      if (rawPast.length > HISTORY_LIMIT) evicted = true;
+      const past = rawPast.slice(-HISTORY_LIMIT);
+      if (next.assets !== s.project.assets) evicted = true;
       return { project: next, dirty: next !== saved, past, future: [], canUndo: true, canRedo: false };
     });
+    if (evicted) {
+      const state = get();
+      pruneBuffersFromState(state.project, state.past, state.future);
+    }
   };
 
   const restore = (direction: 'undo' | 'redo'): void => {
@@ -216,6 +253,9 @@ export const useProjectStore = create<ProjectState>((set, get) => {
     const clipIds = new Set(next.tracks.flatMap((track) => track.clips.map((clip) => clip.id)));
     ui.setSelection(ui.selectedClipIds.filter((id) => clipIds.has(id)));
     if (!next.tracks.some((track) => track.id === ui.selectedTrackId)) ui.setSelectedTrack(null);
+    if (ui.activeBeatPatternIndex >= next.beatPatterns.length) {
+      ui.setActiveBeatPatternIndex(Math.max(0, next.beatPatterns.length - 1));
+    }
   };
 
   return {
@@ -256,12 +296,25 @@ export const useProjectStore = create<ProjectState>((set, get) => {
 
     setProjectName: (name) => mutate((p) => (p.name === name ? p : { ...p, name }), 'project-name'),
     setMasterVolume: (volume) => {
-      const value = clamp(volume, 0, 1);
+      const value = clamp(volume, 0, 1.5);
       mutate((p) => (value === (p.masterVolume ?? 1) ? p : { ...p, masterVolume: value }), 'master-volume');
     },
-    setBpm: (bpm) => {
+    setBpm: (bpm, adaptClips = false) => {
       const value = clamp(Math.round(bpm), MIN_BPM, MAX_BPM);
-      mutate((p) => (p.bpm === value ? p : { ...p, bpm: value }), 'bpm');
+      mutate((p) => {
+        if (p.bpm === value) return p;
+        if (!adaptClips) return { ...p, bpm: value };
+        const ratio = value / p.bpm;
+        const tracks = p.tracks.map((track) => ({
+          ...track,
+          clips: track.clips.map((clip) => sanitizeClip({
+            ...clip,
+            startBeat: clip.startBeat * ratio,
+            durationBeats: clip.loop ? clip.durationBeats : clip.durationBeats * ratio,
+          }, value)),
+        }));
+        return { ...p, bpm: value, tracks };
+      }, 'bpm');
     },
     setScale: (scale) => mutate((p) => ({ ...p, musicalScale: scale })),
 
@@ -288,7 +341,28 @@ export const useProjectStore = create<ProjectState>((set, get) => {
             : t,
         ),
       }), patch.volume !== undefined ? `track-volume:${trackId}` :
-        patch.name !== undefined ? `track-name:${trackId}` : undefined),
+        patch.pan !== undefined ? `track-pan:${trackId}` :
+          patch.name !== undefined ? `track-name:${trackId}` : undefined),
+
+    updateTrackEq: (trackId, patch) =>
+      mutate((p) => ({
+        ...p,
+        tracks: p.tracks.map((t) =>
+          t.id === trackId
+            ? { ...t, eq: { ...(t.eq ?? DEFAULT_TRACK_EQ), ...patch } }
+            : t,
+        ),
+      }), `track-eq:${trackId}`),
+
+    updateTrackCompressor: (trackId, patch) =>
+      mutate((p) => ({
+        ...p,
+        tracks: p.tracks.map((t) =>
+          t.id === trackId
+            ? { ...t, compressor: { ...(t.compressor ?? DEFAULT_TRACK_COMPRESSOR), ...patch } }
+            : t,
+        ),
+      }), `track-comp:${trackId}`),
 
     addTrackEffect: (trackId, presetId, intensity = 0.65) => {
       const id = createId('fx');
@@ -334,13 +408,34 @@ export const useProjectStore = create<ProjectState>((set, get) => {
       mutate((p) => ({
         ...p,
         jamPads: p.jamPads.map((pad) => (pad.id === padId ? { ...pad, ...patch } : pad)),
-      })),
+      }), 'volume' in patch ? `pad-vol:${padId}` : undefined),
 
     setBeatPatterns: (beatPatterns) => mutate((p) => ({ ...p, beatPatterns })),
     updateBeatPattern: (patternId, updater) =>
       mutate((p) => ({
         ...p,
         beatPatterns: p.beatPatterns.map((pat) => (pat.id === patternId ? updater(pat) : pat)),
+      }), `pat:${patternId}`),
+
+    addBeatPattern: (copyFromId) => {
+      const base = copyFromId ? get().project.beatPatterns.find((p) => p.id === copyFromId) : undefined;
+      const nextIndex = get().project.beatPatterns.length + 1;
+      const created: BeatPattern = base
+        ? {
+            ...structuredClone(base),
+            id: createId('pat'),
+            name: `Паттерн ${nextIndex}`,
+            lanes: base.lanes.map((l) => ({ ...structuredClone(l), id: createId('ln') })),
+          }
+        : { ...createDefaultBeatPattern(), name: `Паттерн ${nextIndex}` };
+      mutate((p) => ({ ...p, beatPatterns: [...p.beatPatterns, created] }));
+      return created.id;
+    },
+
+    removeBeatPattern: (patternId) =>
+      mutate((p) => (p.beatPatterns.length <= 1 ? p : {
+        ...p,
+        beatPatterns: p.beatPatterns.filter((pat) => pat.id !== patternId),
       })),
 
     addStarterAssets: (assets, jamPads) => mutate((p) =>
@@ -370,7 +465,7 @@ export const useProjectStore = create<ProjectState>((set, get) => {
 
     updateClip: (clipId, patch) =>
       mutate((p) => mapClips(p, (c) => (c.id === clipId ? sanitizeClip({ ...c, ...patch }, p.bpm) : c)),
-        patch.loop === undefined && patch.enjoykinData === undefined
+        patch.loop === undefined && patch.enjoykinData === undefined && patch.video === undefined
           ? `clip-property:${clipId}:${Object.keys(patch).sort().join(',')}` : undefined),
 
     replaceClipAsset: (clipId, newAssetId, newName, resetOffset = true) =>
@@ -472,14 +567,21 @@ export const useProjectStore = create<ProjectState>((set, get) => {
         if (unit > 0.001) rightOffset = clip.offsetSeconds + (consumedSec % unit);
       }
 
-      const left: AudioClip = { ...clip, durationBeats: elapsedBeats, fadeOutBeats: 0 };
+      const left: AudioClip = {
+        ...clip,
+        durationBeats: elapsedBeats,
+        fadeInBeats: Math.min(clip.fadeInBeats, elapsedBeats),
+        fadeOutBeats: 0,
+      };
+      const rightDur = end - atBeat;
       const right: AudioClip = {
         ...clip,
         id: createId('clp'),
         startBeat: atBeat,
-        durationBeats: end - atBeat,
+        durationBeats: rightDur,
         offsetSeconds: rightOffset,
-        fadeInBeats: 0,
+        fadeInBeats: Math.max(0, clip.fadeInBeats - elapsedBeats),
+        fadeOutBeats: Math.min(clip.fadeOutBeats, rightDur),
       };
       mutate((p) => ({
         ...p,

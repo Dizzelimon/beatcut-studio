@@ -42,9 +42,13 @@ export interface TrackAudioState {
   audible: boolean;
 }
 
+export type ExportLoudnessMode = 'off' | 'peak' | 'lufs14';
+
 export interface ExportOptions {
   sampleRate: 44100 | 48000;
   tailSeconds: number;
+  normalize: ExportLoudnessMode;
+  range?: { startBeat: number; endBeat: number };
 }
 
 export interface SilenceTrimResult {

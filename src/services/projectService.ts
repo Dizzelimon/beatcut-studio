@@ -1,7 +1,7 @@
 import { AudioEngine } from '@audio/AudioEngine';
-import { encodeWav16, ExportError, renderProjectToWav } from '@audio/WavExporter';
+import { encodeWav16, ExportError, renderProjectToBuffer, renderProjectToWav } from '@audio/WavExporter';
 import type { Project } from '@shared/types/project';
-import type { GeneratedAudio, ProjectOpenResult } from '@shared/types/ipc';
+import type { GeneratedAudio, ProjectOpenResult, VideoExportSegment } from '@shared/types/ipc';
 import { useProjectStore } from '@store/useProjectStore';
 import { useTransportStore } from '@store/useTransportStore';
 import { toast, useUIStore } from '@store/useUIStore';
@@ -64,7 +64,6 @@ export function installProjectAutosave(): () => void {
 export function discardRecovery(): void {
   clearRecovery();
 }
-
 
 function resetWorkspace(): void {
   transportStop();
@@ -177,6 +176,9 @@ function mountProject(result: ProjectOpenResult, buffers: Map<string, AudioBuffe
   for (const [id, buffer] of buffers) AudioEngine.instance.registerBuffer(id, buffer);
   useProjectStore.getState().loadProject(result.project, recovered ? null : result.filePath, recovered);
   useUIStore.getState().setWelcomeOpen(false);
+  if (result.project.assets.some((a) => a.sourceKind === 'video')) {
+    useUIStore.getState().setVideoPanelOpen(true);
+  }
 }
 
 export function restoreRecovery(): Promise<boolean> {
@@ -219,9 +221,77 @@ export function installCloseProtection(): () => void {
   });
 }
 
-export function exportProjectAudio(format = useUIStore.getState().preferredExport): Promise<void> {
+export function exportProjectAudio(
+  format = useUIStore.getState().preferredExport,
+  loopOnly = false,
+): Promise<void> {
   const { project } = useProjectStore.getState();
-  return saveAudioExport(format, project.name, () => renderProjectToWav(project));
+  const ui = useUIStore.getState();
+  const loop = useTransportStore.getState().loop;
+  const range = loopOnly && loop.enabled && loop.endBeat - loop.startBeat >= 0.5
+    ? { startBeat: loop.startBeat, endBeat: loop.endBeat }
+    : undefined;
+  return saveAudioExport(format, project.name, () =>
+    renderProjectToWav(project, {
+      sampleRate: ui.exportSampleRate,
+      normalize: ui.exportNormalize,
+      range,
+    }),
+  );
+}
+
+export async function exportProjectVideoMp4(): Promise<void> {
+  const ui = useUIStore.getState();
+  if (ui.exporting || transitionInProgress) return;
+  const { project } = useProjectStore.getState();
+  ui.setExporting(true);
+  try {
+    const audioBuf = await renderProjectToBuffer(project, {
+      sampleRate: ui.exportSampleRate,
+      normalize: ui.exportNormalize,
+    });
+    const audioWav = encodeWav16(audioBuf);
+    const spb = 60 / project.bpm;
+    const assetsById = new Map(project.assets.map((a) => [a.id, a]));
+    const segments: VideoExportSegment[] = [];
+
+    for (const track of project.tracks) {
+      if (track.muted) continue;
+      for (const clip of track.clips) {
+        const asset = assetsById.get(clip.assetId);
+        if (!asset || asset.sourceKind !== 'video' || !asset.originalPath) continue;
+        if (clip.video?.enabled === false) continue;
+        segments.push({
+          filePath: asset.originalPath,
+          startSeconds: clip.startBeat * spb,
+          durationSeconds: clip.durationBeats * spb,
+          offsetSeconds: clip.offsetSeconds,
+          playbackRate: clip.playbackRate,
+          filter: clip.video?.filter ?? 'none',
+          fit: clip.video?.fit ?? 'contain',
+          opacity: clip.video?.opacity ?? 1,
+          zoom: clip.video?.zoom ?? 1,
+        });
+      }
+    }
+
+    const res = await window.bcut.exportMp4({
+      audioWav,
+      suggestedName: project.name || 'beatcut-video',
+      aspect: ui.videoAspect,
+      segments,
+      totalDurationSeconds: audioBuf.duration,
+    });
+    if (!res.ok) {
+      if (res.error.code !== 'CANCELLED') toast.error(res.error.message);
+      return;
+    }
+    toast.success('Готово! Видео MP4 сохранено с твоим треком.');
+  } catch (err) {
+    toast.error(err instanceof ExportError ? err.message : 'Ошибка при экспорте видео MP4.');
+  } finally {
+    ui.setExporting(false);
+  }
 }
 
 export async function saveAudioExport(format: 'wav' | 'mp3', name: string, render: () => Promise<Uint8Array>): Promise<void> {

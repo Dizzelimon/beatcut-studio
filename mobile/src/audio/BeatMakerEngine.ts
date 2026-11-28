@@ -1,8 +1,8 @@
 import { clamp, createId } from '@shared/defaults';
-import type { BeatLane, BeatPattern, BeatStep } from '@shared/types/project';
+import type { BeatLane, BeatPattern, BeatStep, SynthDrumKind } from '@shared/types/project';
 import { AudioEngine } from './AudioEngine';
 
-export type SynthDrumKind = 'kick' | 'snare' | 'hihat' | 'clap';
+export type { SynthDrumKind };
 
 function makeEmptySteps(activeIndices: number[] = []): BeatStep[] {
   const active = new Set(activeIndices);
@@ -17,23 +17,44 @@ export function createDefaultBeatPattern(): BeatPattern {
     id: createId('pat'),
     name: 'Основной бит',
     stepCount: 16,
+    swing: 0,
     lanes: [
-      { id: createId('ln'), name: 'Бочка (Kick)', assetId: null, steps: makeEmptySteps([0, 6, 8, 14]), gain: 1, muted: false },
-      { id: createId('ln'), name: 'Снейр (Snare)', assetId: null, steps: makeEmptySteps([4, 12]), gain: 0.9, muted: false },
-      { id: createId('ln'), name: 'Хай-хэт (Hat)', assetId: null, steps: makeEmptySteps([0, 2, 4, 6, 8, 10, 12, 14]), gain: 0.65, muted: false },
-      { id: createId('ln'), name: 'Клэп / Эффект', assetId: null, steps: makeEmptySteps([4, 12, 15]), gain: 0.85, muted: false },
+      { id: createId('ln'), name: 'Бочка (Kick)', kind: 'kick', assetId: null, steps: makeEmptySteps([0, 6, 8, 14]), gain: 1, muted: false },
+      { id: createId('ln'), name: 'Снейр (Snare)', kind: 'snare', assetId: null, steps: makeEmptySteps([4, 12]), gain: 0.9, muted: false },
+      { id: createId('ln'), name: 'Хай-хэт (Hat)', kind: 'hihat', assetId: null, steps: makeEmptySteps([0, 2, 4, 6, 8, 10, 12, 14]), gain: 0.65, muted: false },
+      { id: createId('ln'), name: 'Клэп / Эффект', kind: 'clap', assetId: null, steps: makeEmptySteps([4, 12, 15]), gain: 0.85, muted: false },
     ],
   };
 }
 
-function guessDrumKind(laneName: string, index: number): SynthDrumKind {
-  const n = laneName.toLowerCase();
+export function isBeatPattern(value: unknown): value is BeatPattern {
+  if (!value || typeof value !== 'object') return false;
+  const p = value as Partial<BeatPattern>;
+  return (
+    typeof p.id === 'string' &&
+    typeof p.name === 'string' &&
+    typeof p.stepCount === 'number' &&
+    p.stepCount >= 1 &&
+    p.stepCount <= 64 &&
+    Array.isArray(p.lanes) &&
+    p.lanes.every((l) => l && typeof l.id === 'string' && typeof l.name === 'string' && Array.isArray(l.steps))
+  );
+}
+
+function guessDrumKind(lane: BeatLane, index: number): SynthDrumKind {
+  if (lane.kind) return lane.kind;
+  const n = lane.name.toLowerCase();
   if (n.includes('бочк') || n.includes('kick')) return 'kick';
   if (n.includes('снейр') || n.includes('snare')) return 'snare';
   if (n.includes('хэт') || n.includes('hat')) return 'hihat';
   if (n.includes('клэп') || n.includes('clap')) return 'clap';
   const order: SynthDrumKind[] = ['kick', 'snare', 'hihat', 'clap'];
   return order[index % order.length];
+}
+
+export function stepSwingOffsetBeats(stepIndex: number, stepBeats: number, swing = 0): number {
+  if (swing <= 0 || stepIndex % 2 === 0) return 0;
+  return clamp(swing, 0, 0.6) * stepBeats * 0.5;
 }
 
 export function triggerSynthDrum(
@@ -137,7 +158,7 @@ export function triggerLaneStep(
     }
   }
 
-  triggerSynthDrum(ctx, destination, guessDrumKind(lane.name, laneIndex), when, vol);
+  triggerSynthDrum(ctx, destination, guessDrumKind(lane, laneIndex), when, vol);
 }
 
 export async function renderBeatPatternToBuffer(
@@ -145,19 +166,21 @@ export async function renderBeatPatternToBuffer(
   bpm: number,
   bars = 2,
   sampleRate = 44100,
-  beatsPerPattern = pattern.stepCount / 4,
+  beatsPerPattern = 4,
 ): Promise<AudioBuffer> {
   const spb = 60 / bpm;
-  const stepSec = spb * beatsPerPattern / pattern.stepCount;
+  const stepBeats = beatsPerPattern / pattern.stepCount;
+  const stepSec = spb * stepBeats;
   const totalSteps = pattern.stepCount * Math.max(1, bars);
   const exactDurSec = totalSteps * stepSec;
   const frames = Math.ceil(exactDurSec * sampleRate);
 
   const ctx = new OfflineAudioContext(2, frames, sampleRate);
+  const swing = pattern.swing ?? 0;
 
   for (let s = 0; s < totalSteps; s++) {
     const stepIdx = s % pattern.stepCount;
-    const when = s * stepSec;
+    const when = s * stepSec + stepSwingOffsetBeats(stepIdx, stepBeats, swing) * spb;
     pattern.lanes.forEach((lane, laneIndex) => {
       if (lane.muted) return;
       const step = lane.steps[stepIdx];

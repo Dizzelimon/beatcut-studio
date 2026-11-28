@@ -8,20 +8,22 @@ import { bakeBeatPatternToTimeline } from './stage2Service';
 
 export function loadBeatPreset(preset: BeatPreset, usePresetTempo: boolean): void {
   const store = useProjectStore.getState();
-  const [first, ...others] = store.project.beatPatterns;
+  const ui = useUIStore.getState();
+  const idx = Math.min(ui.activeBeatPatternIndex, Math.max(0, store.project.beatPatterns.length - 1));
+  const target = store.project.beatPatterns[idx];
+  const updated = makeCatalogPattern(preset, target);
   store.batchEdits(() => {
-    store.setBeatPatterns([makeCatalogPattern(preset, first), ...others]);
+    store.setBeatPatterns(store.project.beatPatterns.map((p, i) => (i === idx ? updated : p)));
     if (usePresetTempo) store.setBpm(preset.bpm);
   });
-  const ui = useUIStore.getState();
   ui.setWelcomeOpen(false);
   ui.setDrawerTab('beat');
   ui.setDrawerOpen(true);
   toast.success(`«${preset.name}» открыт в бит-машине`);
 }
 
-export function addBeatPresetToTimeline(preset: BeatPreset): Promise<void> {
-  return bakeBeatPatternToTimeline(2, makeCatalogPattern(preset));
+export async function addBeatPresetToTimeline(preset: BeatPreset): Promise<void> {
+  await bakeBeatPatternToTimeline(2, makeCatalogPattern(preset));
 }
 
 export function renderBeatPreview(preset: BeatPreset): Promise<AudioBuffer> {
@@ -48,7 +50,7 @@ export async function loadBeatPack(genre: BeatGenre): Promise<void> {
     if (current.session !== initial.session) return;
     if (current.project.bpm !== initial.project.bpm) { toast.info('Темп изменился. Загрузи пак ещё раз.'); return; }
     const assets = rendered.map(({ preset, key, buffer }) =>
-      registerGeneratedBuffer(`${preset.name} · ${current.project.bpm} BPM`, buffer, key));
+      registerGeneratedBuffer(`${preset.name} · ${current.project.bpm} BPM`, buffer, key, undefined, makeCatalogPattern(preset)));
     current.addStarterAssets(assets);
     useUIStore.getState().setLibraryTab('sounds');
     toast.success(`Пак «${genre}» добавлен в звуки. Лупов: ${assets.length}.`);

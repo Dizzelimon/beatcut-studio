@@ -1,38 +1,59 @@
-import { ArrowUpRight, Play, Plus, Trash2, Volume2, VolumeX } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowUpRight, Copy, Play, Plus, RefreshCw, Sparkles, Trash2, Volume2, VolumeX } from 'lucide-react';
 import { AudioEngine } from '@audio/AudioEngine';
 import { renderBeatPatternToBuffer, triggerLaneStep } from '@audio/BeatMakerEngine';
-import { createId } from '@shared/defaults';
-import { useProjectStore } from '@store/useProjectStore';
+import { encodeWav16 } from '@audio/WavExporter';
+import { clamp, createId } from '@shared/defaults';
+import { findClipInProject, useProjectStore } from '@store/useProjectStore';
 import { useStage2Store } from '@store/useStage2Store';
 import { useTransportStore } from '@store/useTransportStore';
-import { encodeWav16 } from '@audio/WavExporter';
-import { useUIStore } from '@store/useUIStore';
+import { toast, useUIStore } from '@store/useUIStore';
 import { AudioSaveButtons } from '../common/AudioSaveButtons';
+import { transportPlay } from '../../services/audioRuntime';
 import { importFromDialog } from '../../services/mediaService';
 import { saveAudioExport } from '../../services/projectService';
-import { transportPlay } from '../../services/audioRuntime';
 import { bakeBeatPatternToTimeline } from '../../services/stage2Service';
 
 export function BeatMakerPanel() {
   const project = useProjectStore((s) => s.project);
   const updateBeatPattern = useProjectStore((s) => s.updateBeatPattern);
+  const addBeatPattern = useProjectStore((s) => s.addBeatPattern);
+  const removeBeatPattern = useProjectStore((s) => s.removeBeatPattern);
+
+  const selectedClipId = useUIStore((s) => s.selectedClipIds[0]);
+  const activeIdx = useUIStore((s) => s.activeBeatPatternIndex);
+  const setActiveIdx = useUIStore((s) => s.setActiveBeatPatternIndex);
 
   const beatMakerLive = useStage2Store((s) => s.beatMakerLive);
   const setBeatMakerLive = useStage2Store((s) => s.setBeatMakerLive);
   const activeBeatStep = useStage2Store((s) => s.activeBeatStep);
   const status = useTransportStore((s) => s.status);
 
-  const pattern = project.beatPatterns[0];
+  const [editingClipId, setEditingClipId] = useState<string | null>(null);
+
+  const safeIdx = Math.min(activeIdx, Math.max(0, project.beatPatterns.length - 1));
+  const pattern = project.beatPatterns[safeIdx] ?? project.beatPatterns[0];
   if (!pattern) return null;
 
-  const toggleStep = (laneId: string, stepIdx: number): void => {
+  const selectedFound = selectedClipId ? findClipInProject(project, selectedClipId) : null;
+  const selectedAsset = selectedFound ? project.assets.find((a) => a.id === selectedFound.clip.assetId) : undefined;
+  const editingFound = editingClipId ? findClipInProject(project, editingClipId) : null;
+
+  const toggleStep = (laneId: string, stepIdx: number, cycleVelocity = false): void => {
     updateBeatPattern(pattern.id, (pat) => ({
       ...pat,
       lanes: pat.lanes.map((lane) =>
         lane.id === laneId
           ? {
               ...lane,
-              steps: lane.steps.map((st, idx) => (idx === stepIdx ? { ...st, active: !st.active } : st)),
+              steps: lane.steps.map((st, idx) => {
+                if (idx !== stepIdx) return st;
+                if (cycleVelocity && st.active) {
+                  const nextVel = st.velocity > 0.85 ? 0.65 : st.velocity > 0.45 ? 0.35 : 1;
+                  return { ...st, velocity: nextVel };
+                }
+                return { ...st, active: !st.active };
+              }),
             }
           : lane,
       ),
@@ -49,6 +70,24 @@ export function BeatMakerPanel() {
     }));
   };
 
+  const fillEvery = (laneId: string, interval: number): void => {
+    updateBeatPattern(pattern.id, (pat) => ({
+      ...pat,
+      lanes: pat.lanes.map((lane) =>
+        lane.id === laneId
+          ? {
+              ...lane,
+              steps: lane.steps.map((st, idx) => ({
+                ...st,
+                active: idx % interval === 0,
+                velocity: idx % 4 === 0 ? 1 : 0.78,
+              })),
+            }
+          : lane,
+      ),
+    }));
+  };
+
   const addCustomLane = (): void => {
     updateBeatPattern(pattern.id, (pat) => ({
       ...pat,
@@ -58,7 +97,7 @@ export function BeatMakerPanel() {
           id: createId('ln'),
           name: `Звук ${pat.lanes.length + 1}`,
           assetId: project.assets[0]?.id ?? null,
-          steps: Array.from({ length: 16 }, () => ({ active: false, velocity: 0.9 })),
+          steps: Array.from({ length: pat.stepCount }, () => ({ active: false, velocity: 0.9 })),
           gain: 0.9,
           muted: false,
         },
@@ -80,18 +119,66 @@ export function BeatMakerPanel() {
     );
   };
 
+  const reopenClipBeat = (): void => {
+    if (!selectedFound || !selectedAsset?.beatPattern) return;
+    const loaded = structuredClone(selectedAsset.beatPattern);
+    updateBeatPattern(pattern.id, () => ({ ...loaded, id: pattern.id }));
+    setEditingClipId(selectedFound.clip.id);
+    toast.info(`Загружен бит из клипа «${selectedFound.clip.name}». Отредактируй и нажми «Обновить клип».`);
+  };
+
   return (
     <div className="flex h-full flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="flex cursor-pointer items-center gap-2 rounded-lg bg-bg px-2.5 py-1.5 text-xs font-semibold">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {/* Переключатель паттернов FL Studio style */}
+          <div className="flex items-center gap-1 rounded-lg bg-bg p-0.5">
+            {project.beatPatterns.map((pat, idx) => (
+              <button
+                key={pat.id}
+                type="button"
+                onClick={() => setActiveIdx(idx)}
+                className={`rounded-md px-2 py-1 text-[11px] font-semibold ${
+                  idx === safeIdx ? 'bg-track-beat text-[#121216]' : 'text-mute hover:text-ink'
+                }`}
+              >
+                {idx + 1}. {pat.name}
+              </button>
+            ))}
+            <button
+              type="button"
+              title="Создать копию паттерна (например, для сбивки или припева)"
+              onClick={() => {
+                addBeatPattern(pattern.id);
+                setActiveIdx(project.beatPatterns.length);
+              }}
+              className="rounded-md px-1.5 py-1 text-[11px] text-mute hover:bg-panel2 hover:text-ink"
+            >
+              <Copy size={12} />
+            </button>
+            {project.beatPatterns.length > 1 && (
+              <button
+                type="button"
+                title="Удалить этот паттерн"
+                onClick={() => {
+                  removeBeatPattern(pattern.id);
+                  setActiveIdx(Math.max(0, safeIdx - 1));
+                }}
+                className="rounded-md px-1.5 py-1 text-[11px] text-mute hover:text-red-400"
+              >
+                <Trash2 size={12} />
+              </button>
+            )}
+          </div>
+
+          <label className="flex cursor-pointer items-center gap-1.5 rounded-lg bg-bg px-2 py-1 text-xs font-semibold">
             <input
               type="checkbox"
               checked={beatMakerLive}
               onChange={(e) => setBeatMakerLive(e.target.checked)}
               className="accent-track-beat"
             />
-            <span>Играть живьём с треком</span>
+            <span>Живьём</span>
           </label>
 
           {status !== 'playing' && (
@@ -101,53 +188,89 @@ export function BeatMakerPanel() {
                 setBeatMakerLive(true);
                 void transportPlay();
               }}
-              className="flex items-center gap-1 rounded-lg bg-track-beat px-2.5 py-1.5 text-xs font-bold text-bg hover:opacity-90"
+              className="flex items-center gap-1 rounded-lg bg-track-beat px-2.5 py-1 text-xs font-bold text-[#121216] hover:opacity-90"
             >
               <Play size={13} />
-              <span>Послушать бит</span>
+              <span>Слушать</span>
             </button>
           )}
 
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => useUIStore.getState().setLibraryTab('beats')}
-              className="rounded-lg bg-accent/25 px-2 py-1 text-xs font-semibold hover:bg-accent/50"
-            >
-              Готовые биты
-            </button>
-            <button
-              type="button"
-              onClick={clearAll}
-              className="rounded-lg bg-bg px-2 py-1 text-xs text-mute hover:text-ink"
-            >
-              Очистить
-            </button>
-          </div>
+          <label className="flex items-center gap-1.5 rounded-lg bg-bg px-2 py-1 text-[11px] text-mute" title="Свинг сдвигает чётные шаги для живого кача">
+            <span>Свинг</span>
+            <input
+              type="range"
+              className="bc-range w-14"
+              min={0}
+              max={0.6}
+              step={0.05}
+              value={pattern.swing ?? 0}
+              onChange={(e) =>
+                updateBeatPattern(pattern.id, (pat) => ({ ...pat, swing: clamp(Number(e.target.value), 0, 0.6) }))
+              }
+            />
+            <span className="w-7 font-mono text-ink">{Math.round((pattern.swing ?? 0) * 100)}%</span>
+          </label>
+
+          <button
+            type="button"
+            onClick={() => useUIStore.getState().setLibraryTab('beats')}
+            className="rounded-lg bg-accent/25 px-2 py-1 text-xs font-semibold hover:bg-accent/50"
+          >
+            Каталог битов
+          </button>
+          <button
+            type="button"
+            onClick={clearAll}
+            className="rounded-lg bg-bg px-2 py-1 text-xs text-mute hover:text-ink"
+          >
+            Очистить
+          </button>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
+          {selectedAsset?.beatPattern && (
+            <button
+              type="button"
+              onClick={reopenClipBeat}
+              className="flex items-center gap-1 rounded-lg bg-panel2 px-2 py-1.5 text-xs font-semibold hover:bg-line"
+            >
+              <Sparkles size={13} className="text-track-beat" /> Открыть бит клипа
+            </button>
+          )}
+          {editingFound && (
+            <button
+              type="button"
+              onClick={() => void bakeBeatPatternToTimeline(2, undefined, editingFound.clip.id)}
+              className="flex items-center gap-1 rounded-lg bg-track-jam px-2.5 py-1.5 text-xs font-bold text-[#121216] hover:opacity-90"
+            >
+              <RefreshCw size={13} /> Обновить клип
+            </button>
+          )}
           <button
             type="button"
             onClick={addCustomLane}
-            className="flex items-center gap-1 rounded-lg bg-panel2 px-2.5 py-1.5 text-xs font-semibold text-ink hover:bg-line"
+            className="flex items-center gap-1 rounded-lg bg-panel2 px-2 py-1.5 text-xs font-semibold text-ink hover:bg-line"
           >
             <Plus size={14} />
             <span>Строка</span>
           </button>
           <button
             type="button"
-            onClick={() => void bakeBeatPatternToTimeline(2)}
-            className="flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90"
+            onClick={() =>
+              void bakeBeatPatternToTimeline(2).then((id) => {
+                if (id) setEditingClipId(id);
+              })
+            }
+            className="flex items-center gap-1 rounded-lg bg-accent px-2.5 py-1.5 text-xs font-semibold text-white hover:opacity-90"
           >
             <ArrowUpRight size={14} />
-            <span>Добавить бит в трек</span>
+            <span>В трек</span>
           </button>
           <AudioSaveButtons
-            label="Скачать бит"
+            label="Скачать"
             onSave={(format) => {
               void saveAudioExport(format, pattern.name, async () =>
-                encodeWav16(await renderBeatPatternToBuffer(pattern, project.bpm, 2)));
+                encodeWav16(await renderBeatPatternToBuffer(pattern, project.bpm, 2, 44100, project.timeSignature[0] || 4)));
             }}
           />
         </div>
@@ -182,17 +305,34 @@ export function BeatMakerPanel() {
                   ),
                 }));
               }}
-              title="Выбери встроенный барабан или любой свой звук"
-              className="w-32 shrink-0 rounded bg-panel2 px-1.5 py-1 text-[11px] text-mute outline-none"
+              title="Выбери встроенный барабан или свой звук"
+              className="w-28 shrink-0 rounded bg-panel2 px-1.5 py-1 text-[11px] text-mute outline-none"
             >
-              <option value="">Встроенный звук</option>
-              <option value="import">Выбрать свой файл…</option>
+              <option value="">Встроенный</option>
+              <option value="import">Свой файл…</option>
               {project.assets.map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.name}
                 </option>
               ))}
             </select>
+
+            <button
+              type="button"
+              title="Быстро заполнить каждые 2 шага (для хэтов)"
+              onClick={() => fillEvery(lane.id, 2)}
+              className="rounded bg-panel2 px-1.5 py-1 text-[10px] font-semibold text-mute hover:text-ink"
+            >
+              ½
+            </button>
+            <button
+              type="button"
+              title="Быстро заполнить каждые 4 шага (прямая бочка)"
+              onClick={() => fillEvery(lane.id, 4)}
+              className="rounded bg-panel2 px-1.5 py-1 text-[10px] font-semibold text-mute hover:text-ink"
+            >
+              ¼
+            </button>
 
             <button
               type="button"
@@ -208,7 +348,7 @@ export function BeatMakerPanel() {
               {lane.muted ? <VolumeX size={14} className="text-red-400" /> : <Volume2 size={14} />}
             </button>
 
-            <div className="grid flex-1 gap-1" style={{ gridTemplateColumns: 'repeat(16, minmax(0, 1fr))' }}>
+            <div className="grid flex-1 gap-1" style={{ gridTemplateColumns: `repeat(${pattern.stepCount}, minmax(0, 1fr))` }}>
               {lane.steps.map((step, sIdx) => {
                 const isGroupAlt = Math.floor(sIdx / 4) % 2 === 1;
                 const isCurrent = activeBeatStep === sIdx && beatMakerLive;
@@ -216,19 +356,31 @@ export function BeatMakerPanel() {
                   <button
                     key={sIdx}
                     type="button"
-                    onClick={() => toggleStep(lane.id, sIdx)}
+                    onClick={(e) => toggleStep(lane.id, sIdx, e.shiftKey)}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      toggleStep(lane.id, sIdx, true);
+                    }}
+                    title="Клик — вкл/выкл, Правый клик или Shift+Клик — сила удара"
                     aria-label={`${lane.name}, шаг ${sIdx + 1}`}
                     aria-pressed={step.active}
                     className={[
-                      'h-8 rounded-md border transition-all',
+                      'relative h-8 overflow-hidden rounded-md border transition-all',
                       step.active
-                        ? 'border-track-beat bg-track-beat shadow-sm'
+                        ? 'border-track-beat bg-track-beat/25 shadow-sm'
                         : isGroupAlt
                           ? 'border-line bg-panel2 hover:bg-line'
                           : 'border-line/60 bg-panel hover:bg-line',
                       isCurrent ? 'ring-2 ring-white' : '',
                     ].join(' ')}
-                  />
+                  >
+                    {step.active && (
+                      <span
+                        className="pointer-events-none absolute inset-x-0 bottom-0 bg-track-beat"
+                        style={{ height: `${Math.round(clamp(step.velocity, 0.25, 1) * 100)}%` }}
+                      />
+                    )}
+                  </button>
                 );
               })}
             </div>

@@ -8,6 +8,7 @@ import ffmpegStatic from 'ffmpeg-static';
 import {
   IPC,
   type ExportAudioResult,
+  type ExportVideoOptions,
   type GeneratedAudio,
   type UnsavedChoice,
   type IpcErrorCode,
@@ -15,8 +16,9 @@ import {
   type PreparedMedia,
   type ProjectOpenResult,
   type ProjectSaveResult,
+  type VideoExportSegment,
 } from '../../src/shared/types/ipc';
-import type { Project } from '../../src/shared/types/project';
+import type { Project, VideoFilterPreset } from '../../src/shared/types/project';
 import { readProjectFiles, writeAtomically, writeProjectFiles } from './projectFiles';
 
 const AUDIO_EXTS = new Set(['.wav', '.mp3', '.ogg', '.flac', '.m4a', '.aac', '.opus', '.weba']);
@@ -24,6 +26,15 @@ const CONVERT_AUDIO_EXTS = new Set(['.aif', '.aiff', '.wma', '.caf', '.ac3', '.a
 const VIDEO_EXTS = new Set(['.mp4', '.webm', '.mkv', '.mov', '.avi', '.m4v']);
 
 const tempDir = path.join(os.tmpdir(), 'beatcut-studio-cache');
+const authorizedPaths = new Set<string>();
+
+export function authorizeMediaPath(filePath: string): void {
+  if (filePath) authorizedPaths.add(path.resolve(filePath));
+}
+
+export function isAuthorizedMediaPath(filePath: string): boolean {
+  return Boolean(filePath) && authorizedPaths.has(path.resolve(filePath));
+}
 
 function fail<T>(code: IpcErrorCode, message: string): IpcResult<T> {
   return { ok: false, error: { code, message } };
@@ -33,7 +44,7 @@ function ok<T>(data: T): IpcResult<T> {
   return { ok: true, data };
 }
 
-function resolveFfmpegPath(): string | null {
+export function resolveFfmpegPath(): string | null {
   if (!ffmpegStatic) return null;
   if (app.isPackaged) {
     return ffmpegStatic.replace('app.asar', 'app.asar.unpacked');
@@ -41,7 +52,7 @@ function resolveFfmpegPath(): string | null {
   return ffmpegStatic;
 }
 
-async function extractAudioWithFfmpeg(inputPath: string, outputPath: string): Promise<IpcResult<string>> {
+export async function extractAudioWithFfmpeg(inputPath: string, outputPath: string): Promise<IpcResult<string>> {
   const bin = resolveFfmpegPath();
   if (!bin) {
     return fail('FFMPEG_MISSING', 'Не найден встроенный FFmpeg. Переустанови зависимости через npm install.');
@@ -62,6 +73,7 @@ async function extractAudioWithFfmpeg(inputPath: string, outputPath: string): Pr
 
     proc.on('close', (code) => {
       if (code === 0) {
+        authorizeMediaPath(outputPath);
         resolve(ok(outputPath));
         return;
       }
@@ -85,6 +97,109 @@ async function encodeMp3(bin: string, wavPath: string, outputPath: string): Prom
     proc.once('error', reject);
     proc.once('close', (code) => code === 0 ? resolve() : reject(new Error(`FFmpeg code: ${code}`)));
   });
+}
+
+function ffmpegVideoFilter(filter: VideoFilterPreset): string {
+  switch (filter) {
+    case 'bw': return ',hue=s=0';
+    case 'warm': return ',colorbalance=rs=0.14:gs=0.04:bs=-0.14';
+    case 'cool': return ',colorbalance=rs=-0.12:gs=0.02:bs=0.15';
+    case 'contrast': return ',eq=contrast=1.28:brightness=0.02';
+    case 'vivid': return ',eq=saturation=1.42:contrast=1.1';
+    case 'vignette': return ',vignette=PI/4';
+    default: return '';
+  }
+}
+
+function aspectDimensions(aspect: ExportVideoOptions['aspect']): { width: number; height: number } {
+  if (aspect === '9:16') return { width: 720, height: 1280 };
+  if (aspect === '1:1') return { width: 1080, height: 1080 };
+  return { width: 1280, height: 720 };
+}
+
+function buildSegmentFilter(
+  seg: VideoExportSegment,
+  index: number,
+  width: number,
+  height: number,
+): string {
+  const rate = Math.min(4, Math.max(0.25, seg.playbackRate || 1));
+  const zoom = Math.min(2, Math.max(1, seg.zoom || 1));
+  const scaledW = Math.round(width * zoom);
+  const scaledH = Math.round(height * zoom);
+  const fitChain = seg.fit === 'cover'
+    ? `scale=${scaledW}:${scaledH}:force_original_aspect_ratio=increase,crop=${width}:${height}`
+    : `scale=${scaledW}:${scaledH}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:black`;
+  const pts = `setpts=(PTS-STARTPTS)/${rate.toFixed(4)}`;
+  const fx = ffmpegVideoFilter(seg.filter);
+  return `[${index}:v]trim=start=${Math.max(0, seg.offsetSeconds).toFixed(3)}:duration=${Math.max(0.05, seg.durationSeconds * rate).toFixed(3)},${pts},${fitChain},fps=30,format=yuv420p${fx},setsar=1[v${index}]`;
+}
+
+async function encodeMp4(bin: string, options: ExportVideoOptions, wavPath: string, outputPath: string): Promise<void> {
+  const { width, height } = aspectDimensions(options.aspect);
+  const segments = options.segments.filter((s) => s.durationSeconds > 0.04);
+  const sorted = [...segments].sort((a, b) => a.startSeconds - b.startSeconds);
+
+  const args: string[] = ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y'];
+  const filters: string[] = [];
+  const totalDur = Math.max(0.5, options.totalDurationSeconds);
+
+  // Base black background canvas for the full track duration
+  filters.push(`color=c=black:s=${width}x${height}:r=30:d=${totalDur.toFixed(3)}[base]`);
+
+  let prevLabel = 'base';
+  sorted.forEach((seg, idx) => {
+    args.push('-i', seg.filePath);
+    filters.push(buildSegmentFilter(seg, idx, width, height));
+    const end = seg.startSeconds + seg.durationSeconds;
+    const outLabel = idx === sorted.length - 1 ? 'vout' : `ov${idx}`;
+    filters.push(
+      `[${prevLabel}][v${idx}]overlay=0:0:enable='between(t,${seg.startSeconds.toFixed(3)},${end.toFixed(3)})':eof_action=pass[${outLabel}]`,
+    );
+    prevLabel = outLabel;
+  });
+
+  const audioInputIdx = sorted.length;
+  args.push('-i', wavPath);
+  if (sorted.length === 0) {
+    filters.push('[base]copy[vout]');
+  }
+
+  args.push(
+    '-filter_complex', filters.join(';'),
+    '-map', '[vout]',
+    '-map', `${audioInputIdx}:a`,
+    '-c:v', 'libx264',
+    '-preset', 'fast',
+    '-crf', '21',
+    '-pix_fmt', 'yuv420p',
+    '-c:a', 'aac',
+    '-b:a', '256k',
+    '-shortest',
+    '-movflags', '+faststart',
+    outputPath,
+  );
+
+  await new Promise<void>((resolve, reject) => {
+    const proc = spawn(bin, args, { windowsHide: true });
+    let stderr = '';
+    proc.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8'); });
+    proc.once('error', reject);
+    proc.once('close', (code) => code === 0 ? resolve() : reject(new Error(stderr || `FFmpeg code ${code}`)));
+  });
+}
+
+export async function ensureVideoAudioCached(originalPath: string): Promise<string | null> {
+  await fs.mkdir(tempDir, { recursive: true });
+  const hash = crypto.createHash('md5').update(originalPath).digest('hex').slice(0, 12);
+  const outPath = path.join(tempDir, `${hash}_bundle.wav`);
+  try {
+    await fs.access(outPath);
+    return outPath;
+  } catch {
+    const res = await extractAudioWithFfmpeg(originalPath, outPath);
+    return res.ok ? res.data : null;
+  }
 }
 
 export function registerMediaHandlers(): void {
@@ -133,6 +248,8 @@ export function registerMediaHandlers(): void {
       return fail('READ_FAILED', `Файл «${path.basename(filePath)}» не найден на диске.`);
     }
 
+    authorizeMediaPath(filePath);
+
     if (AUDIO_EXTS.has(ext)) {
       return ok({
         originalPath: filePath,
@@ -162,6 +279,7 @@ export function registerMediaHandlers(): void {
   ipcMain.handle(IPC.mediaReadFile, async (_event, filePath: string): Promise<IpcResult<Uint8Array>> => {
     try {
       const buf = await fs.readFile(filePath);
+      authorizeMediaPath(filePath);
       return ok(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength));
     } catch {
       return fail('READ_FAILED', `Не удалось прочитать файл «${path.basename(filePath)}».`);
@@ -204,7 +322,13 @@ export function registerMediaHandlers(): void {
 
     const filePath = res.filePaths[0];
     try {
-      return ok(await readProjectFiles(filePath));
+      const opened = await readProjectFiles(filePath);
+      for (const asset of opened.project.assets) {
+        if (asset.originalPath) authorizeMediaPath(asset.originalPath);
+        if (asset.path) authorizeMediaPath(asset.path);
+      }
+      for (const gen of opened.generatedPaths) authorizeMediaPath(gen.filePath);
+      return ok(opened);
     } catch {
       return fail('INVALID_PROJECT', 'Не удалось открыть проект — файл повреждён.');
     }
@@ -258,6 +382,38 @@ export function registerMediaHandlers(): void {
       },
     );
   }
+
+  ipcMain.handle(IPC.exportMp4, async (event, options: ExportVideoOptions): Promise<IpcResult<ExportAudioResult>> => {
+    const bin = resolveFfmpegPath();
+    if (!bin) return fail('FFMPEG_MISSING', 'Не найден встроенный FFmpeg.');
+    const safeName = path.basename(options.suggestedName || 'my-video').replace(/[<>:"/\\|?*]+/g, '_');
+    const dialogOpts = {
+      title: 'Сохранить видео со звуком (MP4)',
+      defaultPath: safeName.toLowerCase().endsWith('.mp4') ? safeName : `${safeName}.mp4`,
+      filters: [{ name: 'Видео MP4', extensions: ['mp4'] }],
+    };
+    const parent = BrowserWindow.fromWebContents(event.sender);
+    const res = parent ? await dialog.showSaveDialog(parent, dialogOpts) : await dialog.showSaveDialog(dialogOpts);
+    if (res.canceled || !res.filePath) return fail('CANCELLED', 'Экспорт видео отменён.');
+
+    const target = res.filePath.toLowerCase().endsWith('.mp4') ? res.filePath : `${res.filePath}.mp4`;
+    let temporaryDir: string | undefined;
+    let temporaryOutput: string | undefined;
+    try {
+      temporaryDir = await fs.mkdtemp(path.join(os.tmpdir(), 'beatcut-mp4-'));
+      const wav = path.join(temporaryDir, 'mix.wav');
+      await fs.writeFile(wav, options.audioWav);
+      temporaryOutput = `${target}.${crypto.randomUUID()}.tmp`;
+      await encodeMp4(bin, options, wav, temporaryOutput);
+      await fs.rename(temporaryOutput, target);
+      return ok({ filePath: target });
+    } catch {
+      return fail('FFMPEG_FAILED', 'Не удалось собрать видео MP4. Проверь исходные видеофайлы и место на диске.');
+    } finally {
+      if (temporaryDir) await fs.rm(temporaryDir, { recursive: true, force: true }).catch(() => undefined);
+      if (temporaryOutput) await fs.rm(temporaryOutput, { force: true }).catch(() => undefined);
+    }
+  });
 }
 
 export async function cleanupTempAudio(): Promise<void> {

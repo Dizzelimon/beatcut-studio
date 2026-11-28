@@ -1,22 +1,34 @@
-import { useEffect, useRef, useState } from 'react';
-import { AudioLines, Download, Play, Plus, Square, Upload } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AudioLines, Download, Keyboard, Lock, Play, Plus, Square, Upload } from 'lucide-react';
 import { AudioEngine } from '@audio/AudioEngine';
-import { INSTRUMENT_PRESETS, initialSequence, MAX_INSTRUMENT_BARS, renderInstrument, STEPS_PER_BAR } from '@audio/InstrumentEngine';
+import {
+  INSTRUMENT_PRESETS,
+  MAX_INSTRUMENT_BARS,
+  STEPS_PER_BAR,
+  initialSequence,
+  playLiveNote,
+  renderInstrument,
+} from '@audio/InstrumentEngine';
 import { encodeWav16 } from '@audio/WavExporter';
-import { midiToNoteName, scaleDegreeToMidi } from '@audio/dsp/MusicTheory';
+import { getScaleNotesInRange, getScalePitchClasses, midiToNoteName, scaleDegreeToMidi } from '@audio/dsp/MusicTheory';
 import { clamp, createClipDefaults } from '@shared/defaults';
 import type { InstrumentNote, InstrumentPatch, InstrumentSequence, OscillatorSettings } from '@shared/types/instrument';
 import { findClipInProject, useProjectStore } from '@store/useProjectStore';
 import { useTransportStore } from '@store/useTransportStore';
 import { toast, useUIStore } from '@store/useUIStore';
+import { transportStop } from '../../services/audioRuntime';
 import { importFromDialog, registerGeneratedBuffer } from '../../services/mediaService';
 import { saveAudioExport } from '../../services/projectService';
-import { transportStop } from '../../services/audioRuntime';
 
 const WAVES = { sine: 'Синус', triangle: 'Треугольник', sawtooth: 'Пила', square: 'Квадрат', off: 'Выкл.' } as const;
 const FILTERS = { lowpass: 'Низкие частоты', highpass: 'Высокие частоты', bandpass: 'Полоса' } as const;
 const CONTROL = 'min-w-0 rounded-lg border border-line bg-bg px-2 py-1.5 text-xs text-ink';
 const BUTTON = 'inline-flex items-center gap-1.5 rounded-lg bg-panel2 px-2.5 py-1.5 text-xs font-semibold hover:bg-line disabled:opacity-45';
+
+const QWERTY_KEY_OFFSETS: Record<string, number> = {
+  KeyZ: 0, KeyS: 1, KeyX: 2, KeyD: 3, KeyC: 4, KeyV: 5, KeyG: 6, KeyB: 7, KeyH: 8, KeyN: 9, KeyJ: 10, KeyM: 11,
+  KeyQ: 12, Digit2: 13, KeyW: 14, Digit3: 15, KeyE: 16, KeyR: 17, Digit5: 18, KeyT: 19, Digit6: 20, KeyY: 21, Digit7: 22, KeyU: 23,
+};
 
 type PatchNumber = {
   [Key in keyof InstrumentPatch]-?: InstrumentPatch[Key] extends number ? Key : never;
@@ -26,8 +38,8 @@ const PARAMETERS: readonly [PatchNumber, string, number, number, number][] = [
   ['attackMs', 'Атака · мс', 1, 600, 1], ['decayMs', 'Спад · мс', 4, 1000, 1],
   ['sustain', 'Удержание', 0, 1, .01], ['releaseMs', 'Затухание · мс', 8, 2000, 1],
   ['cutoffHz', 'Частота среза · Гц', 30, 18000, 10], ['resonance', 'Резонанс', 0, 18, .1],
-  ['drive', 'Насыщение', 0, 1, .01], ['glideSemitones', 'Начальный сдвиг · п/т', -24, 36, 1],
-  ['volume', 'Уровень инструмента', 0, 1, .01],
+  ['drive', 'Насыщение', 0, 1, .01], ['glideSemitones', 'Сдвиг · п/т', -24, 36, 1],
+  ['volume', 'Уровень', 0, 1, .01],
 ];
 
 export function InstrumentPanel() {
@@ -35,33 +47,80 @@ export function InstrumentPanel() {
   const session = useProjectStore((s) => s.session);
   const selectedId = useUIStore((s) => s.selectedClipIds[0]);
   const selectedTrackId = useUIStore((s) => s.selectedTrackId);
+  const drawerOpen = useUIStore((s) => s.drawerOpen);
+  const drawerTab = useUIStore((s) => s.drawerTab);
   const selected = selectedId ? findClipInProject(project, selectedId) : null;
   const asset = project.assets.find(({ id }) => id === selected?.clip.assetId);
+
   const [sequence, setSequence] = useState<InstrumentSequence>(initialSequence);
   const [octave, setOctave] = useState(4);
   const [noteLength, setNoteLength] = useState(2);
   const [velocity, setVelocity] = useState(.78);
+  const [scaleLock, setScaleLock] = useState(true);
+  const [qwertyEnabled, setQwertyEnabled] = useState(true);
   const [activeNote, setActiveNote] = useState<{ midi: number; startStep: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [previewing, setPreviewing] = useState(false);
+  const [playheadStep, setPlayheadStep] = useState(-1);
   const [editingId, setEditingId] = useState<string | null>(null);
   const request = useRef(0);
+  const previewTimer = useRef<number | null>(null);
   const engine = AudioEngine.instance;
   const beatsPerBar = project.timeSignature[0] || 4;
   const steps = sequence.bars * STEPS_PER_BAR;
   const selectedNote = activeNote && sequence.notes.find((note) => note.midi === activeNote.midi && note.startStep === activeNote.startStep);
+  const scalePitchClasses = useMemo(() => getScalePitchClasses(project.musicalScale), [project.musicalScale]);
+
+  const rowsMidi = useMemo(() => {
+    if (scaleLock) {
+      const min = (octave + 1) * 12;
+      const max = min + 23;
+      return getScaleNotesInRange(project.musicalScale, min, max).map((n) => n.midi).reverse();
+    }
+    return Array.from({ length: 12 }, (_, index) => (octave + 1) * 12 + 11 - index);
+  }, [scaleLock, octave, project.musicalScale]);
 
   useEffect(() => {
     setSequence(initialSequence());
     setEditingId(null);
     setActiveNote(null);
     setOctave(4);
-    return () => { request.current++; engine.stopPreview(); };
+    return () => {
+      request.current++;
+      if (previewTimer.current) clearInterval(previewTimer.current);
+      engine.stopPreview();
+    };
   }, [session, engine]);
 
   const changePatch = (fields: Partial<InstrumentPatch>): void => {
     setSequence((current) => ({ ...current, patch: { ...current.patch, ...fields } }));
   };
+
+  const auditionLive = async (midi: number): Promise<void> => {
+    try {
+      await engine.resume();
+      const sample = sequence.patch.sampleAssetId ? engine.getBuffer(sequence.patch.sampleAssetId) : undefined;
+      playLiveNote(engine.context, engine.masterInput, midi, velocity, sequence.patch, 0.25, sample);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  // Игра мелодий с компьютерной клавиатуры (как FL Studio "Typing Keyboard to Piano")
+  useEffect(() => {
+    if (!qwertyEnabled || !drawerOpen || drawerTab !== 'instrument') return;
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')) return;
+      const semitone = QWERTY_KEY_OFFSETS[e.code];
+      if (semitone === undefined) return;
+      const midi = clamp((octave + 1) * 12 + semitone, 12, 108);
+      void auditionLive(midi);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   const render = (value = sequence): Promise<AudioBuffer> => {
     const sample = value.patch.sampleAssetId ? engine.getBuffer(value.patch.sampleAssetId) : undefined;
@@ -69,23 +128,49 @@ export function InstrumentPanel() {
     return renderInstrument(value, project.bpm, beatsPerBar, sample);
   };
 
-  const audition = async (note?: number): Promise<void> => {
+  const auditionLoop = async (): Promise<void> => {
     const ticket = ++request.current;
+    if (previewTimer.current) {
+      clearInterval(previewTimer.current);
+      previewTimer.current = null;
+    }
+    setPlayheadStep(-1);
     engine.stopPreview();
-    if (note === undefined && previewing) { setPreviewing(false); return; }
-    if (note === undefined && sequence.notes.length === 0) { toast.info('Поставь ноты в сетке или нажми «Пример».'); return; }
+    if (previewing) {
+      setPreviewing(false);
+      return;
+    }
+    if (sequence.notes.length === 0) {
+      toast.info('Поставь ноты в сетке, нажми «Пример» или «Аккорд».');
+      return;
+    }
     try {
       transportStop();
       await engine.resume();
-      const preview = note === undefined ? sequence : { ...sequence, bars: 1, notes: [{ midi: note, startStep: 0, lengthSteps: 3, velocity }] };
-      const buffer = await render(preview);
+      const buffer = await render(sequence);
       if (ticket !== request.current) return;
-      setPreviewing(note === undefined);
-      const duration = note === undefined ? buffer.duration : Math.min(buffer.duration, 3 * beatsPerBar * 60 / (16 * project.bpm) + sequence.patch.releaseMs / 1000);
-      await engine.previewAudio(buffer, () => { if (ticket === request.current) setPreviewing(false); }, { offset: 0, duration });
+      setPreviewing(true);
+      const startedAt = performance.now();
+      const stepMs = ((beatsPerBar / STEPS_PER_BAR) * 60_000) / project.bpm;
+      previewTimer.current = window.setInterval(() => {
+        const s = Math.floor((performance.now() - startedAt) / stepMs);
+        if (s < steps) setPlayheadStep(s);
+        else setPlayheadStep(-1);
+      }, 30);
+      await engine.previewAudio(buffer, () => {
+        if (ticket === request.current) {
+          setPreviewing(false);
+          setPlayheadStep(-1);
+          if (previewTimer.current) {
+            clearInterval(previewTimer.current);
+            previewTimer.current = null;
+          }
+        }
+      });
     } catch (error) {
       if (ticket === request.current) {
         setPreviewing(false);
+        setPlayheadStep(-1);
         toast.error(error instanceof Error ? error.message : 'Не получилось воспроизвести инструмент.');
       }
     }
@@ -112,6 +197,27 @@ export function InstrumentPanel() {
     setSequence({ ...sequence, bars: 1, notes });
     setActiveNote(null);
     setOctave(targetOctave);
+  };
+
+  /** Штамп аккордов и арпеджио в текущей тональности (в стиле FL Studio Stamp tool). */
+  const stampChordProgression = (kind: 'triad' | 'seventh' | 'arp'): void => {
+    const prog = [0, 3, 4, 2]; // I - IV - V - III в ладу
+    const notes: InstrumentNote[] = [];
+    prog.forEach((rootDeg, idx) => {
+      const baseStep = idx * 4;
+      const chordDegs = kind === 'seventh' ? [rootDeg, rootDeg + 2, rootDeg + 4, rootDeg + 6] : [rootDeg, rootDeg + 2, rootDeg + 4];
+      chordDegs.forEach((deg, voiceIdx) => {
+        const midi = scaleDegreeToMidi(project.musicalScale, deg, octave);
+        if (kind === 'arp') {
+          notes.push({ midi, startStep: baseStep + voiceIdx, lengthSteps: 1, velocity: 0.82 });
+        } else {
+          notes.push({ midi, startStep: baseStep, lengthSteps: 4, velocity: 0.72 });
+        }
+      });
+    });
+    setSequence({ ...sequence, bars: 1, notes });
+    setActiveNote(null);
+    toast.success(`Построено по настроению «${project.musicalScale.label}»!`);
   };
 
   const insert = async (replace: boolean): Promise<void> => {
@@ -176,11 +282,28 @@ export function InstrumentPanel() {
           <option value="" disabled>Выбрать пресет</option>
           {INSTRUMENT_PRESETS.map(({ name }, index) => <option key={name} value={index}>{name}</option>)}
         </select>
-        <input aria-label="Название инструмента" className={CONTROL + ' w-36'} value={sequence.name}
+        <input aria-label="Название инструмента" className={CONTROL + ' w-32'} value={sequence.name}
           maxLength={70} onChange={(e) => setSequence({ ...sequence, name: e.target.value })} />
         <button className={BUTTON} onClick={demo}>Пример</button>
-        <button className={BUTTON} onClick={() => void audition()}>{previewing ? <Square size={13} /> : <Play size={13} />}{previewing ? 'Стоп' : 'Слушать'}</button>
-        <button className={BUTTON + ' bg-accent text-white'} disabled={busy || !sequence.notes.length} onClick={() => void insert(false)}><Plus size={13} /> В дорожку</button>
+        <select
+          aria-label="Штамп аккордов"
+          value=""
+          onChange={(e) => {
+            stampChordProgression(e.target.value as 'triad' | 'seventh' | 'arp');
+          }}
+          className={CONTROL}
+        >
+          <option value="" disabled>Штамп аккордов…</option>
+          <option value="triad">Аккорды (трезвучия)</option>
+          <option value="seventh">Септаккорды (джаз/лоу-фай)</option>
+          <option value="arp">Арпеджио</option>
+        </select>
+        <button className={BUTTON} onClick={() => void auditionLoop()}>
+          {previewing ? <Square size={13} /> : <Play size={13} />}{previewing ? 'Стоп' : 'Слушать'}
+        </button>
+        <button className={BUTTON + ' bg-accent text-white'} disabled={busy || !sequence.notes.length} onClick={() => void insert(false)}>
+          <Plus size={13} /> В дорожку
+        </button>
         {asset?.instrument && <button className={BUTTON} onClick={() => {
           if (!selected) return;
           setSequence(structuredClone(asset.instrument!));
@@ -218,40 +341,96 @@ export function InstrumentPanel() {
                 if (selectedNote) editNote({ velocity: value });
                 setVelocity(value);
               }} className="w-16 accent-accent" /></label>
+            <button
+              type="button"
+              onClick={() => setScaleLock(!scaleLock)}
+              title="Оставить только ноты текущей тональности — невозможно сфальшивить!"
+              className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
+                scaleLock ? 'bg-track-melody/25 text-track-melody' : 'bg-panel2 text-mute'
+              }`}
+            >
+              <Lock size={11} /> Только в тон
+            </button>
+            <button
+              type="button"
+              onClick={() => setQwertyEnabled(!qwertyEnabled)}
+              title="Играть ноты клавишами Z-M и Q-U на клавиатуре (как в FL Studio)"
+              className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
+                qwertyEnabled ? 'bg-accent/25 text-accent' : 'bg-panel2 text-mute'
+              }`}
+            >
+              <Keyboard size={11} /> Клавиши ПК
+            </button>
             <button className={BUTTON} onClick={() => { setSequence({ ...sequence, notes: [] }); setActiveNote(null); }}>Очистить</button>
           </div>
-          <p className="text-[11px] text-mute">Клик по сетке ставит или выбирает ноту. Правый клик удаляет её. Клавиши слева дают попробовать звук.</p>
           <div className="min-h-0 flex-1 overflow-auto rounded-lg border border-line">
             <div className="min-w-max select-none">
-              {Array.from({ length: 12 }, (_, index) => (octave + 1) * 12 + 11 - index).map((midi) => (
-                <div key={midi} className="flex h-[21px] items-stretch">
-                  <button onClick={() => void audition(midi)} className={`sticky left-0 z-10 w-12 shrink-0 border-b border-line px-2 text-left text-[10px] ${midiToNoteName(midi).includes('#') ? 'bg-bg text-mute' : 'bg-panel2 text-white'}`}>
-                    {midiToNoteName(midi)}
-                  </button>
-                  {Array.from({ length: steps }, (_, step) => {
-                    const note = sequence.notes.find((item) => item.midi === midi && step >= item.startStep && step < item.startStep + item.lengthSteps);
-                    const isSelected = !!note && note === selectedNote;
-                    return <button key={step} type="button" aria-label={`${midiToNoteName(midi)}, шаг ${step + 1}`}
-                      aria-pressed={!!note} title={`Шаг ${step + 1}`}
-                      className={`w-[24px] shrink-0 border-b border-line/70 ${step % 4 === 0 ? 'border-l border-l-mute/50' : 'border-l border-l-line/45'} ${isSelected ? 'bg-track-melody' : note ? 'bg-accent/70' : step % 8 < 4 ? 'bg-panel/80 hover:bg-panel2' : 'bg-bg hover:bg-panel2'}`}
-                      onClick={() => {
-                        if (note) { setActiveNote({ midi, startStep: note.startStep }); return; }
-                        const nextStart = sequence.notes.filter((item) => item.midi === midi && item.startStep > step)
-                          .reduce((nearest, item) => Math.min(nearest, item.startStep), steps);
-                        const newNote = { midi, startStep: step, lengthSteps: Math.min(noteLength, nextStart - step), velocity };
-                        setSequence({ ...sequence, notes: [...sequence.notes, newNote] });
-                        setActiveNote(newNote);
-                      }}
-                      onContextMenu={(e) => { e.preventDefault(); if (note) setSequence({ ...sequence, notes: sequence.notes.filter((item) => item !== note) }); }}
-                      onKeyDown={(e) => {
-                        if (!note || e.key !== 'Delete') return;
-                        e.stopPropagation();
-                        setSequence({ ...sequence, notes: sequence.notes.filter((item) => item !== note) });
-                      }}
-                    />;
-                  })}
-                </div>
-              ))}
+              {rowsMidi.map((midi) => {
+                const inScale = scalePitchClasses.has(((midi % 12) + 12) % 12);
+                const noteName = midiToNoteName(midi);
+                return (
+                  <div key={midi} className="flex h-[21px] items-stretch">
+                    <button
+                      type="button"
+                      onClick={() => void auditionLive(midi)}
+                      className={`sticky left-0 z-10 w-12 shrink-0 border-b border-line px-2 text-left text-[10px] font-semibold ${
+                        inScale
+                          ? 'bg-panel2 text-ink'
+                          : noteName.includes('#')
+                            ? 'bg-bg text-mute'
+                            : 'bg-panel text-mute'
+                      }`}
+                    >
+                      {noteName}
+                    </button>
+                    {Array.from({ length: steps }, (_, step) => {
+                      const note = sequence.notes.find((item) => item.midi === midi && step >= item.startStep && step < item.startStep + item.lengthSteps);
+                      const isSelected = !!note && note === selectedNote;
+                      const isPlayhead = step === playheadStep;
+                      return (
+                        <button
+                          key={step}
+                          type="button"
+                          aria-label={`${noteName}, шаг ${step + 1}`}
+                          aria-pressed={!!note}
+                          title={`Шаг ${step + 1}`}
+                          className={`w-[24px] shrink-0 border-b border-line/70 ${
+                            step % 4 === 0 ? 'border-l border-l-mute/50' : 'border-l border-l-line/45'
+                          } ${
+                            isSelected
+                              ? 'bg-track-melody'
+                              : note
+                                ? 'bg-accent/80'
+                                : isPlayhead
+                                  ? 'bg-white/20'
+                                  : inScale
+                                    ? step % 8 < 4 ? 'bg-panel/90 hover:bg-panel2' : 'bg-bg hover:bg-panel2'
+                                    : 'bg-bg/40 opacity-70 hover:bg-panel2'
+                          }`}
+                          onClick={() => {
+                            if (note) { setActiveNote({ midi, startStep: note.startStep }); void auditionLive(midi); return; }
+                            const nextStart = sequence.notes.filter((item) => item.midi === midi && item.startStep > step)
+                              .reduce((nearest, item) => Math.min(nearest, item.startStep), steps);
+                            const newNote = { midi, startStep: step, lengthSteps: Math.min(noteLength, nextStart - step), velocity };
+                            setSequence({ ...sequence, notes: [...sequence.notes, newNote] });
+                            setActiveNote(newNote);
+                            void auditionLive(midi);
+                          }}
+                          onContextMenu={(e) => {
+                            e.preventDefault();
+                            if (note) setSequence({ ...sequence, notes: sequence.notes.filter((item) => item !== note) });
+                          }}
+                          onKeyDown={(e) => {
+                            if (!note || e.key !== 'Delete') return;
+                            e.stopPropagation();
+                            setSequence({ ...sequence, notes: sequence.notes.filter((item) => item !== note) });
+                          }}
+                        />
+                      );
+                    })}
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>

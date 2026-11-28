@@ -24,6 +24,28 @@ const beat = scalar.min(0).max(MAX_TRACK_BEATS);
 const effect = z.object({
   id: key, presetId: key, enabled: z.boolean(), intensity: scalar.min(0).max(1),
 });
+const eqSettings = z.object({
+  enabled: z.boolean(),
+  highPassHz: scalar.min(20).max(320),
+  lowDb: scalar.min(-12).max(12),
+  lowMidDb: scalar.min(-12).max(12),
+  midDb: scalar.min(-12).max(12),
+  highMidDb: scalar.min(-12).max(12),
+  highDb: scalar.min(-12).max(12),
+});
+const compressorSettings = z.object({
+  enabled: z.boolean(),
+  amount: scalar.min(0).max(1),
+});
+const clipVideo = z.object({
+  enabled: z.boolean(),
+  muted: z.boolean().optional(),
+  opacity: scalar.min(0).max(1).optional(),
+  filter: z.enum(['none', 'bw', 'warm', 'cool', 'contrast', 'vivid', 'vignette']).optional(),
+  fit: z.enum(['contain', 'cover']).optional(),
+  pulseToBeat: z.boolean().optional(),
+  zoom: scalar.min(0.5).max(3).optional(),
+});
 const clip = z.object({
   id: key, assetId: key, name: z.string(), startBeat: beat, durationBeats: beat,
   offsetSeconds: seconds, gain: scalar.min(0).max(2), fadeInBeats: beat, fadeOutBeats: beat,
@@ -33,31 +55,41 @@ const clip = z.object({
     autoTuneEnabled: z.boolean(), targetNote: z.string().optional(),
     pitchCurve: z.array(z.object({ beatOffset: scalar, semitone: scalar })).max(2048).optional(),
   }).optional(),
+  video: clipVideo.optional(),
 });
 const track = z.object({
   id: key, name: z.string(), type: z.enum(['beat', 'melody', 'vocal_enjoykin', 'meme_sfx', 'jam']),
   volume: scalar.min(0).max(2), pan: scalar.min(-1).max(1), muted: z.boolean(), solo: z.boolean(),
-  effects: z.array(effect).max(64), clips: z.array(clip).max(1024),
+  effects: z.array(effect).max(64),
+  eq: eqSettings.optional(),
+  compressor: compressorSettings.optional(),
+  clips: z.array(clip).max(1024),
+});
+const step = z.object({ active: z.boolean(), velocity: scalar.min(0).max(1.5) });
+const lane = z.object({
+  id: key, name: z.string(),
+  kind: z.enum(['kick', 'snare', 'hihat', 'clap']).optional(),
+  assetId: key.nullable(), gain: scalar.min(0).max(1.5), muted: z.boolean(),
+  steps: z.array(step).min(1).max(64),
+});
+const pattern = z.object({
+  id: key, name: z.string(), stepCount: z.number().int().min(1).max(64),
+  swing: scalar.min(0).max(0.6).optional(),
+  lanes: z.array(lane).max(32),
 });
 const asset = z.object({
   id: key, name: z.string(), path: z.string(), originalPath: z.string(),
   sourceKind: z.enum(['audio', 'video', 'generated']),
   generatedFile: z.string().optional(), bundledFile: z.string().optional(), starterSample: z.string().optional(),
   instrument: z.custom<InstrumentSequence>(isInstrumentSequence).optional().catch(undefined),
+  beatPattern: pattern.optional().catch(undefined),
   durationSeconds: seconds, sampleRate: z.number().int().min(8000).max(192000),
   channels: z.number().int().min(1).max(32), peaks: z.array(scalar).max(120_000), peaksPerSecond: scalar.positive(),
 });
 const pad = z.object({
   id: key, label: z.string(), assetId: key.nullable(), color: z.string(),
   loopBars: z.number().int().min(1).max(16), group: z.string().nullable(),
-});
-const step = z.object({ active: z.boolean(), velocity: scalar.min(0).max(1.5) });
-const lane = z.object({
-  id: key, name: z.string(), assetId: key.nullable(), gain: scalar.min(0).max(1.5), muted: z.boolean(),
-  steps: z.array(step).min(1).max(64),
-});
-const pattern = z.object({
-  id: key, name: z.string(), stepCount: z.number().int().min(1).max(64), lanes: z.array(lane).max(32),
+  volume: scalar.min(0).max(1.5).optional(),
 });
 const projectSchema = z.object({
   id: key, name: z.string(), version: z.literal(1), bpm: scalar.min(60).max(200), masterVolume: scalar.min(0).max(1.5).optional(),
@@ -91,8 +123,8 @@ function safeArchivePath(name: string): boolean {
   return !!name && !name.startsWith('/') && name !== '__proto__' && name.split('/').filter((part, index, parts) => part || index !== parts.length - 1).every(leaf);
 }
 
-function storedName(asset: Project['assets'][number]): string | undefined {
-  const name = asset.sourceKind === 'generated' ? asset.generatedFile : asset.bundledFile;
+function storedName(assetItem: Project['assets'][number]): string | undefined {
+  const name = assetItem.sourceKind === 'generated' ? assetItem.generatedFile : assetItem.bundledFile;
   return name && leaf(name) ? name : undefined;
 }
 
@@ -119,9 +151,9 @@ export function readBundle(bytes: Uint8Array, zip: boolean): ProjectBundle {
   const project = decodeProject(entries[path]);
   const folder = path.slice(0, -5) + '_assets/';
   const files = new Map<string, Uint8Array>();
-  for (const asset of project.assets) {
-    const name = storedName(asset);
-    if (name && Object.hasOwn(entries, folder + name)) files.set(asset.id, entries[folder + name]);
+  for (const item of project.assets) {
+    const name = storedName(item);
+    if (name && Object.hasOwn(entries, folder + name)) files.set(item.id, entries[folder + name]);
   }
   return { project, files };
 }
@@ -136,19 +168,19 @@ export function writeBundle({ project, files }: ProjectBundle): Uint8Array {
   const folder = name + '_assets/';
   const entries = Object.create(null) as Record<string, Uint8Array>;
   let size = 0;
-  const assets = project.assets.map((asset, index) => {
-    const bytes = files.get(asset.id);
-    if (!bytes) return asset;
+  const assets = project.assets.map((item, index) => {
+    const bytes = files.get(item.id);
+    if (!bytes) return item;
     size += bytes.byteLength;
-    if (asset.sourceKind === 'generated') {
+    if (item.sourceKind === 'generated') {
       const generatedFile = `rendered_${index + 1}.wav`;
       entries[folder + generatedFile] = bytes;
-      return { ...asset, generatedFile };
+      return { ...item, generatedFile };
     }
-    const extension = storedName(asset)?.match(/\.[a-z0-9]{1,8}$/i)?.[0] ?? (asset.sourceKind === 'video' ? '.mp4' : '.wav');
+    const extension = storedName(item)?.match(/\.[a-z0-9]{1,8}$/i)?.[0] ?? (item.sourceKind === 'video' ? '.mp4' : '.wav');
     const bundledFile = `imported_${index + 1}${extension}`;
     entries[folder + bundledFile] = bytes;
-    return { ...asset, path: '', originalPath: '', bundledFile };
+    return { ...item, path: '', originalPath: '', bundledFile };
   });
   const json = strToU8(JSON.stringify({ ...project, assets }));
   if (size + json.byteLength + 512 * (assets.length + 1) > MAX_PROJECT_BYTES) throw new Error('Проект превышает 96 МБ.');

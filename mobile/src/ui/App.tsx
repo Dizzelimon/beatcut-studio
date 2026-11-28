@@ -5,7 +5,7 @@ import { AudioEngine } from '@audio/AudioEngine';
 import { NOTE_NAMES } from '@audio/dsp/MusicTheory';
 import { MAX_BPM, MIN_BPM, MOOD_PRESETS } from '@shared/defaults';
 import type { MediaAsset, NoteName, Project, ScaleMode } from '@shared/types/project';
-import { EDITOR_DEFAULTS, readPreferences, savePreferences, type EditorPreferences, type SnapGrid } from '../core/editorPreferences';
+import { EDITOR_DEFAULTS, readPreferences, savePreferences, type EditorPreferences, type MobileTheme, type SnapGrid } from '../core/editorPreferences';
 import { MAX_PROJECT_BYTES, readBundle, safeName, writeBundle } from '../core/projectArchive';
 import { MobileSession, type AudioFormat } from '../core/session';
 import { Slider, TimelineEditor } from './TimelineEditor';
@@ -70,6 +70,50 @@ function SectionHeading({ title, children }: { title: string; children?: ReactNo
   return <header className="section-heading"><h1>{title}</h1>{children}</header>;
 }
 
+const THEME_VARS: Record<MobileTheme, Record<string, string>> = {
+  studio: {
+    colorScheme: 'dark',
+    '--bg': '#111116',
+    '--bg-topbar': '#17171f',
+    '--bg-input': '#13131b',
+    '--ink': '#f1eff7',
+    '--panel': '#1b1b23',
+    '--panel-raised': '#23232f',
+    '--line': '#343344',
+    '--muted': '#a8a5ba',
+  },
+  midnight: {
+    colorScheme: 'dark',
+    '--bg': '#07080d',
+    '--bg-topbar': '#0c0e17',
+    '--bg-input': '#0a0b12',
+    '--ink': '#edf2ff',
+    '--panel': '#10121c',
+    '--panel-raised': '#171a29',
+    '--line': '#272c42',
+    '--muted': '#9099b8',
+  },
+  light: {
+    colorScheme: 'light',
+    '--bg': '#f4f4fa',
+    '--bg-topbar': '#ffffff',
+    '--bg-input': '#ffffff',
+    '--ink': '#181826',
+    '--panel': '#ffffff',
+    '--panel-raised': '#eceaf6',
+    '--line': '#d4d0e6',
+    '--muted': '#5b5675',
+  },
+};
+
+const ACCENT_OPTIONS = [
+  { id: '#8a70ff', label: 'Индиго' },
+  { id: '#3d9bff', label: 'Синий' },
+  { id: '#3ddc97', label: 'Мята' },
+  { id: '#ff7a3d', label: 'Оранж' },
+  { id: '#ff4fa3', label: 'Неон' },
+];
+
 export function App() {
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const { project, mode, pads, recording } = state;
@@ -108,7 +152,16 @@ export function App() {
     return isInstrument ? `«${asset.name}» подключён к синтезатору.`
       : `«${asset.name}» добавлен в звуки.`;
   };
-  useEffect(() => savePreferences(preferences), [preferences]);
+  useEffect(() => {
+    savePreferences(preferences);
+    const root = document.documentElement;
+    const vars = THEME_VARS[preferences.theme] ?? THEME_VARS.studio;
+    root.style.colorScheme = vars.colorScheme;
+    for (const [key, val] of Object.entries(vars)) {
+      if (key.startsWith('--')) root.style.setProperty(key, val);
+    }
+    root.style.setProperty('--accent', preferences.accent);
+  }, [preferences]);
   useEffect(() => {
     setInstrumentRequest(null);
     setInstrumentSample(null);
@@ -314,6 +367,26 @@ export function App() {
                 onChange={(e) => updatePreferences({ clipEdges: e.target.checked })} /> Привязка к клипам и курсору</label>
               <label className="check-line"><input type="checkbox" checked={preferences.startupGuide}
                 onChange={(e) => updatePreferences({ startupGuide: e.target.checked })} /> Подсказки при запуске</label>
+              <label>Тема интерфейса<select value={preferences.theme}
+                onChange={(e) => updatePreferences({ theme: e.target.value as MobileTheme })}>
+                <option value="studio">Студия (тёмная)</option>
+                <option value="midnight">Ночь (OLED)</option>
+                <option value="light">Светлая</option>
+              </select></label>
+              <div>
+                <span className="muted" style={{ display: 'block', marginBottom: '.35rem' }}>Акцентный цвет</span>
+                <div className="toolbar">
+                  {ACCENT_OPTIONS.map((opt) => (
+                    <button key={opt.id} type="button" className="secondary"
+                      aria-pressed={preferences.accent.toLowerCase() === opt.id.toLowerCase()}
+                      onClick={() => updatePreferences({ accent: opt.id })}
+                      style={{ borderColor: opt.id }}>
+                      <span style={{ width: 10, height: 10, borderRadius: '50%', background: opt.id, display: 'inline-block' }} />
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
               {formatPicker}
               <button className="secondary" onClick={() => setPreferences(EDITOR_DEFAULTS)}>Сбросить настройки</button>
             </fieldset>
@@ -363,6 +436,10 @@ export function App() {
               <button className="secondary" disabled={busy} onClick={() => session.clearSteps()}>Очистить шаги</button>
               <button className="secondary" disabled={busy} aria-pressed={state.beatLive} onClick={() => session.setBeatLive(!state.beatLive)}>Играть бит вместе с проектом</button>
             </div>
+            <fieldset disabled={busy}>
+              <Slider label={`Свинг (${Math.round((pattern.swing ?? 0) * 100)}%)`} value={pattern.swing ?? 0} max={0.5} step={0.02}
+                onValue={(swing) => session.setPatternSwing(swing)} />
+            </fieldset>
             <section aria-label="Шаги бит-машины" className="lanes">
               {pattern.lanes.map((lane, laneIndex) => (
                 <article className={`panel lane lane-${laneIndex % 4}`} key={lane.id}>

@@ -1,8 +1,14 @@
 import type { LoopRegion, SchedulerHooks, TransportStatus } from '@shared/types/audio';
-import type { AudioClip, Project, Track } from '@shared/types/project';
+import type { AudioClip, Project, Track, TrackType } from '@shared/types/project';
 import { AudioEngine } from './AudioEngine';
 import { startClipVoice, type ClipVoice } from './ClipVoice';
 import { EffectChain } from './dsp/EffectChainPlaceholder';
+import {
+  clipNeedsStretch,
+  getStretchedClipBuffer,
+  onStretchReady,
+  requestStretchedClipBuffer,
+} from './StretchedBufferCache';
 
 const LOOKAHEAD_SEC = 0.15;
 const TICK_MS = 25;
@@ -29,6 +35,7 @@ export class Scheduler {
   private timer: ReturnType<typeof setInterval> | null = null;
   private loop: LoopRegion = { enabled: false, startBeat: 0, endBeat: 8 };
   private metronomeEnabled = false;
+  private metronomeVolume = 0.5;
   private hooks: SchedulerHooks = {};
 
   private readonly voices = new Set<ClipVoice>();
@@ -37,12 +44,17 @@ export class Scheduler {
   private readonly lastClipRefs = new Map<string, AudioClip[]>();
   private lastTrackIds = '';
   private metronomeGain: GainNode | null = null;
+  private unsubStretch: (() => void) | null = null;
 
   constructor(
     private readonly engine: AudioEngine,
     private readonly getProject: () => Project,
     private readonly listener: SchedulerListener = {},
-  ) {}
+  ) {
+    this.unsubStretch = onStretchReady(() => {
+      if (this.status === 'playing') this.reschedule();
+    });
+  }
 
   get currentStatus(): TransportStatus {
     return this.status;
@@ -57,11 +69,31 @@ export class Scheduler {
     if (this.status === 'playing') this.reschedule();
   }
 
+  setMetronomeVolume(volume: number): void {
+    this.metronomeVolume = Math.max(0, Math.min(1.5, volume));
+    if (this.metronomeGain) {
+      this.metronomeGain.gain.setTargetAtTime(this.metronomeVolume, this.engine.context.currentTime, 0.015);
+    }
+  }
+
   setLoop(loop: LoopRegion): void {
     const now = this.status === 'playing' ? this.engine.context.currentTime : 0;
     const beat = this.status === 'playing' ? this.beatAtTime(now) : this.positionBeat;
     this.loop = { ...loop };
     if (this.status === 'playing') this.restartFrom(this.loopStartFor(beat), now + 0.01);
+  }
+
+  getTrackPeak(trackId: string): number {
+    return this.chains.get(trackId)?.readPeak() ?? 0;
+  }
+
+  getTrackDestination(preferredType: TrackType): AudioNode {
+    const track = this.getProject().tracks.find((t) => t.type === preferredType);
+    if (track) {
+      const chain = this.chains.get(track.id);
+      if (chain) return chain.input;
+    }
+    return this.engine.masterInput;
   }
 
   getCurrentBeat(): number {
@@ -113,6 +145,7 @@ export class Scheduler {
   syncProject(): void {
     const project = this.getProject();
     this.beatsPerBar = project.timeSignature[0] || 4;
+    this.bpm = project.bpm;
     this.syncTrackChains(project.tracks);
 
     const trackIds = project.tracks.map((t) => t.id).join('|');
@@ -121,21 +154,24 @@ export class Scheduler {
     for (const track of project.tracks) {
       if (this.lastClipRefs.get(track.id) !== track.clips) structural = true;
       this.lastClipRefs.set(track.id, track.clips);
+      for (const clip of track.clips) {
+        if (clipNeedsStretch(clip) && !getStretchedClipBuffer(clip)) {
+          void requestStretchedClipBuffer(clip);
+        }
+      }
     }
-    const bpmChanged = Math.abs(project.bpm - this.bpm) > 1e-6;
 
-    if (this.status === 'playing' && (structural || bpmChanged)) {
+    if (this.status === 'playing' && structural) {
       const now = this.engine.context.currentTime;
       const t = now + 0.01;
       const beat = this.beatAtTime(t);
-      this.bpm = project.bpm;
       this.restartFrom(beat, t);
-    } else {
-      this.bpm = project.bpm;
     }
   }
 
   dispose(): void {
+    this.unsubStretch?.();
+    this.unsubStretch = null;
     if (this.status === 'playing') this.halt();
     for (const chain of this.chains.values()) chain.dispose();
     this.chains.clear();
@@ -265,7 +301,7 @@ export class Scheduler {
       bpm: this.bpm,
       beatToTime: (beat) => this.timeOfBeat(beat, anchor),
       ctx: this.engine.context,
-      destination: this.engine.masterInput,
+      destination: this.getTrackDestination('beat'),
     });
   }
 
@@ -281,7 +317,8 @@ export class Scheduler {
   }
 
   private startClip(track: Track, clip: AudioClip, elapsedBeats: number, when: number): void {
-    const buffer = this.engine.getBuffer(clip.assetId);
+    const stretched = getStretchedClipBuffer(clip);
+    const buffer = stretched ?? this.engine.getBuffer(clip.assetId);
     const chain = this.chains.get(track.id);
     if (!buffer || !chain) return;
     const voice = startClipVoice({
@@ -293,6 +330,7 @@ export class Scheduler {
       when,
       elapsedBeats,
       limitBeats: this.isLoopValid() ? this.loop.endBeat - clip.startBeat - elapsedBeats : undefined,
+      preStretched: Boolean(stretched),
     });
     if (!voice) return;
     this.voices.add(voice);
@@ -306,7 +344,7 @@ export class Scheduler {
     const ctx = this.engine.context;
     if (!this.metronomeGain) {
       this.metronomeGain = ctx.createGain();
-      this.metronomeGain.gain.value = 0.5;
+      this.metronomeGain.gain.value = this.metronomeVolume;
       this.metronomeGain.connect(this.engine.masterInput);
     }
     const osc = ctx.createOscillator();
@@ -359,12 +397,14 @@ export class Scheduler {
       alive.add(track.id);
       let chain = this.chains.get(track.id);
       if (!chain) {
-        chain = new EffectChain(ctx, this.engine.masterInput);
+        chain = new EffectChain(ctx, this.engine.masterInput, true);
         this.chains.set(track.id, chain);
       }
+      chain.setBpm(this.bpm);
       chain.setVolume(track.volume);
       chain.setPan(track.pan);
       chain.setAudible(anySolo ? track.solo : !track.muted);
+      chain.setChannelProcessing(track.eq, track.compressor);
       chain.setEffects(track.effects);
     }
     for (const [id, chain] of this.chains) {

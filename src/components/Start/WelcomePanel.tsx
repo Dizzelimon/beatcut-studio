@@ -1,7 +1,9 @@
-import { ArrowRight, Drum, Grid3x3, Mic, Piano, Upload } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowRight, Drum, Grid3x3, Mic, Piano, Sparkles, Upload } from 'lucide-react';
 import { useUIStore } from '@store/useUIStore';
 import { discardRecovery, restoreRecovery } from '../../services/projectService';
 import { importFromDialog } from '../../services/mediaService';
+import { PROJECT_TEMPLATES, applyProjectTemplate } from '../../services/projectTemplates';
 import { loadStarterPack } from '../../services/starterPackService';
 import { openVoiceTools } from '../../services/voiceService';
 
@@ -27,7 +29,7 @@ const MODES = [
     },
   },
   {
-    title: 'Написать мелодию', description: 'Выбери тембр, расставь ноты или добавь свой сэмпл.',
+    title: 'Написать мелодию', description: 'Выбери тембр, поставь ноты или аккорд в тональность трека.',
     icon: Piano, color: 'text-track-melody', background: 'bg-track-melody/15',
     start: () => {
       const ui = useUIStore.getState();
@@ -36,7 +38,7 @@ const MODES = [
     },
   },
   {
-    title: 'Обработать голос', description: 'Запиши голос или выбери видео, чтобы спеть фразу.',
+    title: 'Обработать голос', description: 'Запиши голос или кидай видео, чтобы спеть фразу в Enjoykin и смонтировать ролик.',
     icon: Mic, color: 'text-track-vocal', background: 'bg-track-vocal/15',
     start: openVoiceTools,
   },
@@ -44,23 +46,26 @@ const MODES = [
 
 export function WelcomePanel() {
   const recoveryName = useUIStore((state) => state.recoveryName);
+  const [busyTemplate, setBusyTemplate] = useState<string | null>(null);
+
   return (
     <section className="flex h-full flex-col overflow-auto bg-bg px-6 py-8 md:px-10">
       <div className="mx-auto my-auto w-full max-w-4xl">
         {recoveryName && (
           <div className="mb-5 flex flex-wrap items-center gap-2 rounded-xl border border-track-sfx/60 bg-panel p-3 text-sm">
             <p className="mr-auto">Найдена копия проекта «{recoveryName}»</p>
-            <button type="button" className="rounded-lg bg-track-sfx px-2.5 py-1.5 text-xs font-bold text-bg" onClick={() => void restoreRecovery()}>Восстановить проект</button>
+            <button type="button" className="rounded-lg bg-track-sfx px-2.5 py-1.5 text-xs font-bold text-[#121216]" onClick={() => void restoreRecovery()}>Восстановить проект</button>
             <button type="button" className="rounded-lg bg-panel2 px-2.5 py-1.5 text-xs font-semibold hover:bg-line" onClick={discardRecovery}>Скрыть копию</button>
           </div>
         )}
+
         <h1 className="text-3xl font-bold tracking-tight">Что соберём?</h1>
-        <div className="mt-5 grid gap-3 grid-cols-2 xl:grid-cols-4">
+        <div className="mt-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
           {MODES.map(({ title, description, icon: Icon, color, background, start }) => (
             <button
               type="button"
               key={title}
-              className="group flex min-h-40 flex-col items-start rounded-2xl border border-line bg-panel p-4 text-left hover:border-accent/70 hover:bg-panel2"
+              className="group flex min-h-36 flex-col items-start rounded-2xl border border-line bg-panel p-4 text-left hover:border-accent/70 hover:bg-panel2"
               onClick={() => {
                 useUIStore.getState().setWelcomeOpen(false);
                 start();
@@ -73,7 +78,34 @@ export function WelcomePanel() {
             </button>
           ))}
         </div>
-        <div className="mt-4 flex flex-wrap items-center gap-2">
+
+        <div className="mt-6">
+          <div className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-mute">
+            <Sparkles size={13} className="text-accent" /> Готовые стартовые шаблоны (1 клик для новичков)
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
+            {PROJECT_TEMPLATES.map((tpl) => (
+              <button
+                key={tpl.id}
+                type="button"
+                disabled={busyTemplate !== null}
+                onClick={() => {
+                  setBusyTemplate(tpl.id);
+                  void applyProjectTemplate(tpl).finally(() => setBusyTemplate(null));
+                }}
+                className="flex flex-col rounded-xl border border-line bg-panel p-3 text-left transition-colors hover:border-accent hover:bg-panel2 disabled:opacity-50"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-bold text-ink">{tpl.title}</span>
+                  <span className="rounded bg-bg px-1.5 py-0.5 font-mono text-[10px] text-accent">{tpl.bpm} BPM</span>
+                </div>
+                <span className="mt-1 text-xs text-mute">{busyTemplate === tpl.id ? 'Собираю шаблон…' : tpl.description}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="mt-5 flex flex-wrap items-center gap-2">
           <button
             type="button"
             className="inline-flex items-center gap-2 rounded-lg bg-accent px-3 py-2 text-xs font-bold text-white hover:opacity-90"
@@ -85,10 +117,10 @@ export function WelcomePanel() {
               }
             }}
           >
-            <Upload size={15} /> Добавить свои файлы
+            <Upload size={15} /> Добавить свои файлы (аудио или видео)
           </button>
           <button type="button" className="rounded-lg bg-panel2 px-3 py-2 text-xs font-semibold hover:bg-line" onClick={() => useUIStore.getState().setWelcomeOpen(false)}>
-            Открыть таймлайн
+            Открыть пустой таймлайн
           </button>
         </div>
       </div>

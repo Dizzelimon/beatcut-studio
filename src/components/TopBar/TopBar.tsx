@@ -5,9 +5,11 @@ import {
   Clock,
   Download,
   FilePlus,
+  Film,
   FolderOpen,
   Hand,
   House,
+  PanelLeft,
   Pause,
   Play,
   Redo2,
@@ -29,6 +31,7 @@ import {
   bundleCurrentProject,
   createNewProject,
   exportProjectAudio,
+  exportProjectVideoMp4,
   openProjectFromDisk,
   saveCurrentProject,
 } from '../../services/projectService';
@@ -72,6 +75,10 @@ export function TopBar() {
   const toggleMetronome = useTransportStore((s) => s.toggleMetronome);
 
   const exporting = useUIStore((s) => s.exporting);
+  const libraryOpen = useUIStore((s) => s.libraryOpen);
+  const videoPanelOpen = useUIStore((s) => s.videoPanelOpen);
+  const setLibraryOpen = useUIStore((s) => s.setLibraryOpen);
+  const setVideoPanelOpen = useUIStore((s) => s.setVideoPanelOpen);
   const tapTimes = useRef<number[]>([]);
   const exportMenu = useRef<HTMLDetailsElement>(null);
 
@@ -99,7 +106,7 @@ export function TopBar() {
         <div className="flex shrink-0 items-center gap-2 pr-0.5">
           <button
             type="button"
-            title="Быстрый старт"
+            title="Быстрый старт и шаблоны"
             aria-label="Быстрый старт"
             className="group relative h-8 w-8 shrink-0 rounded-lg"
             onClick={() => useUIStore.getState().setWelcomeOpen(!useUIStore.getState().welcomeOpen)}
@@ -117,7 +124,7 @@ export function TopBar() {
             onChange={(e) => setProjectName(e.target.value)}
             title="Название твоего трека"
             aria-label="Название проекта"
-            className="w-28 rounded-lg border border-line bg-bg px-2.5 py-1.5 text-sm font-medium text-ink focus:border-accent xl:w-36"
+            className="w-24 rounded-lg border border-line bg-bg px-2.5 py-1.5 text-sm font-medium text-ink focus:border-accent xl:w-32"
           />
           {dirty && (
             <span
@@ -196,7 +203,7 @@ export function TopBar() {
           </IconButton>
         </div>
 
-        <label className="flex items-center gap-1.5 rounded-xl bg-bg px-2.5 py-1" title="Общее настроение трека — автотюн подстроится под него, чтобы не фальшивить">
+        <label className="flex items-center gap-1.5 rounded-xl bg-bg px-2.5 py-1" title="Общее настроение трека — синтезатор и автотюн подстроятся под него">
           <span className="hidden text-xs text-mute 2xl:inline">Настроение</span>
           <select
             value={scaleKey}
@@ -204,7 +211,7 @@ export function TopBar() {
               const found = MOOD_PRESETS.find((m) => `${m.root}:${m.mode}` === e.target.value);
               if (found) setScale(found);
             }}
-            className="max-w-[132px] xl:max-w-[180px] rounded bg-panel2 px-2 py-1 text-xs font-medium text-ink"
+            className="max-w-[120px] rounded bg-panel2 px-2 py-1 text-xs font-medium text-ink xl:max-w-[170px]"
           >
             {MOOD_PRESETS.map((m) => (
               <option key={`${m.root}:${m.mode}`} value={`${m.root}:${m.mode}`}>
@@ -215,7 +222,13 @@ export function TopBar() {
         </label>
       </div>
 
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="flex shrink-0 items-center gap-1">
+        <IconButton tip="Показать / скрыть библиотеку звуков" active={libraryOpen} className="h-9 px-2" onClick={() => setLibraryOpen(!libraryOpen)}>
+          <PanelLeft size={15} />
+        </IconButton>
+        <IconButton tip="Показать / скрыть видео-монитор" active={videoPanelOpen} className="h-9 px-2" onClick={() => setVideoPanelOpen(!videoPanelOpen)}>
+          <Film size={15} />
+        </IconButton>
         <PeakMeter />
         <details
           ref={exportMenu}
@@ -239,7 +252,7 @@ export function TopBar() {
             <span>{exporting ? 'Собираю…' : 'Экспорт'}</span>
             <ChevronDown size={13} />
           </summary>
-          <div className="absolute right-0 top-11 z-[60] grid w-48 gap-1 rounded-xl border border-line bg-panel2 p-1.5 shadow-clip">
+          <div className="absolute right-0 top-11 z-[60] grid w-56 gap-1 rounded-xl border border-line bg-panel2 p-1.5 shadow-clip">
             {(['wav', 'mp3'] as const).map((format) => (
               <button
                 type="button"
@@ -251,9 +264,33 @@ export function TopBar() {
                 }}
                 className="rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-ink hover:bg-line"
               >
-                Экспорт {format.toUpperCase()}
+                Экспорт {format.toUpperCase()} (весь трек)
               </button>
             ))}
+            {loop.enabled && (
+              <button
+                type="button"
+                disabled={exporting}
+                onClick={() => {
+                  if (exportMenu.current) exportMenu.current.open = false;
+                  void exportProjectAudio(useUIStore.getState().preferredExport, true);
+                }}
+                className="rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-track-jam hover:bg-line"
+              >
+                Экспорт только петли (Loop)
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={exporting}
+              onClick={() => {
+                if (exportMenu.current) exportMenu.current.open = false;
+                void exportProjectVideoMp4();
+              }}
+              className="rounded-lg border-t border-line px-2.5 py-2 text-left text-xs font-semibold text-track-sfx hover:bg-line"
+            >
+              Экспорт видео MP4 (со звуком)
+            </button>
             <button
               type="button"
               disabled={exporting}

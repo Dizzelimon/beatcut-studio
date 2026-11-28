@@ -1,50 +1,350 @@
-import { Settings } from 'lucide-react';
-import type { SnapMode } from '@shared/types/audio';
-import { useUIStore } from '@store/useUIStore';
+import { useEffect, useRef, useState } from 'react';
+import { Layout, Palette, RotateCcw, Settings, Sliders, Volume2, X } from 'lucide-react';
+import type { ExportLoudnessMode, SnapMode } from '@shared/types/audio';
+import {
+  ACCENT_COLORS,
+  THEME_PRESETS,
+  useUIStore,
+  type ThemePreset,
+  type UiDensity,
+  type VideoAspect,
+  type WaveformStyle,
+} from '@store/useUIStore';
 
-const SELECT = 'rounded-lg border border-line bg-bg px-2 py-1.5 text-xs text-ink';
+const SELECT = 'rounded-lg border border-line bg-bg px-2.5 py-1.5 text-xs text-ink';
+type SettingsTab = 'appearance' | 'editor' | 'audio';
 
 export function SettingsMenu() {
-  const snapMode = useUIStore((s) => s.snapMode);
-  const edgeSnap = useUIStore((s) => s.edgeSnap);
-  const rulerMode = useUIStore((s) => s.rulerMode);
-  const startupGuide = useUIStore((s) => s.startupGuide);
-  const preferredExport = useUIStore((s) => s.preferredExport);
-  const ui = useUIStore.getState();
-  return <details className="relative">
-    <summary aria-label="Настройки" title="Настройки" className="flex h-8 cursor-pointer list-none items-center rounded-lg bg-panel2 px-2 hover:bg-line">
-      <Settings size={15} />
-    </summary>
-    <section className="absolute right-0 top-10 z-[70] grid w-72 gap-3 rounded-xl border border-line bg-panel p-3 shadow-clip">
-      <h2 className="text-sm font-bold">Настройки редактора</h2>
-      <label className="flex items-center justify-between gap-2 text-xs">Магнитная сетка
-        <select value={snapMode} className={SELECT} onChange={(e) => ui.setSnapMode(e.target.value as SnapMode)}>
-          <option value="off">Выключена</option><option value="bar">Такт</option><option value="quarter">Доля</option>
-          <option value="eighth">½ доли</option><option value="sixteenth">¼ доли</option>
-        </select>
-      </label>
-      <label className="flex items-center gap-2 text-xs">
-        <input type="checkbox" className="accent-accent" checked={edgeSnap} onChange={(e) => ui.setEdgeSnap(e.target.checked)} />
-        Притягивать к краям клипов и курсору
-      </label>
-      <label className="flex items-center justify-between gap-2 text-xs">Линейка
-        <select value={rulerMode} className={SELECT} onChange={(e) => ui.setRulerMode(e.target.value as 'beats' | 'time')}>
-          <option value="beats">Такты</option><option value="time">Время</option>
-        </select>
-      </label>
-      <label className="flex items-center justify-between gap-2 border-t border-line pt-2 text-xs">Экспорт по Ctrl+E
-        <select value={preferredExport} className={SELECT} onChange={(e) => ui.setPreferredExport(e.target.value as 'wav' | 'mp3')}>
-          <option value="wav">WAV</option><option value="mp3">MP3</option>
-        </select>
-      </label>
-      <label className="flex items-center gap-2 text-xs">
-        <input type="checkbox" className="accent-accent" checked={startupGuide} onChange={(e) => ui.setStartupGuide(e.target.checked)} />
-        Показывать быстрый старт
-      </label>
-      <p className="text-[11px] leading-relaxed text-mute">Alt временно отключает магнит. Точное время в миллисекундах доступно в свойствах клипа.</p>
-      <button className="rounded-lg bg-panel2 px-2 py-1.5 text-xs hover:bg-line" onClick={() => {
-        ui.setZoom(48); ui.setSnapMode('quarter'); ui.setEdgeSnap(true); ui.setRulerMode('beats'); ui.setStartupGuide(true); ui.setPreferredExport('wav');
-      }}>Восстановить настройки</button>
-    </section>
-  </details>;
+  const ui = useUIStore();
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const [tab, setTab] = useState<SettingsTab>('appearance');
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (ui.settingsOpen && !dialog.open) dialog.showModal();
+    else if (!ui.settingsOpen && dialog.open) dialog.close();
+  }, [ui.settingsOpen]);
+
+  return (
+    <>
+      <button
+        type="button"
+        aria-label="Настройки и оформление"
+        title="Настройки программы и редактирование интерфейса"
+        onClick={() => ui.setSettingsOpen(true)}
+        className="flex h-9 items-center gap-1 rounded-lg bg-panel2 px-2.5 text-xs font-semibold hover:bg-line"
+      >
+        <Settings size={15} />
+        <span className="hidden xl:inline">Настройки</span>
+      </button>
+
+      <dialog
+        ref={dialogRef}
+        aria-labelledby="settings-modal-title"
+        onClose={() => ui.setSettingsOpen(false)}
+        className="w-[620px] max-w-[94vw] rounded-2xl border border-line bg-panel p-5 text-ink shadow-clip backdrop:bg-black/65"
+      >
+        <header className="mb-4 flex items-center justify-between border-b border-line pb-3">
+          <h2 id="settings-modal-title" className="flex items-center gap-2 text-lg font-bold">
+            <Settings size={18} className="text-accent" />
+            Настройки и интерфейс
+          </h2>
+          <button
+            type="button"
+            aria-label="Закрыть настройки"
+            onClick={() => ui.setSettingsOpen(false)}
+            className="rounded-lg bg-panel2 p-1.5 hover:bg-line"
+          >
+            <X size={16} />
+          </button>
+        </header>
+
+        <div className="mb-4 flex gap-1.5 rounded-xl bg-bg p-1">
+          {[
+            { id: 'appearance' as const, label: 'Интерфейс и тема', icon: <Palette size={14} /> },
+            { id: 'editor' as const, label: 'Таймлайн и помощь', icon: <Layout size={14} /> },
+            { id: 'audio' as const, label: 'Звук и экспорт', icon: <Volume2 size={14} /> },
+          ].map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setTab(item.id)}
+              className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-colors ${
+                tab === item.id ? 'bg-accent text-white' : 'text-mute hover:text-ink'
+              }`}
+            >
+              {item.icon}
+              <span>{item.label}</span>
+            </button>
+          ))}
+        </div>
+
+        {tab === 'appearance' && (
+          <div className="grid gap-3.5 text-xs">
+            <div className="grid grid-cols-2 gap-3">
+              <label className="grid gap-1">
+                <span className="text-mute">Тема оформления</span>
+                <select
+                  value={ui.theme}
+                  onChange={(e) => ui.setTheme(e.target.value as ThemePreset)}
+                  className={SELECT}
+                >
+                  {Object.entries(THEME_PRESETS).map(([id, meta]) => (
+                    <option key={id} value={id}>{meta.label}</option>
+                  ))}
+                </select>
+              </label>
+
+              <div className="grid gap-1">
+                <span className="text-mute">Акцентный цвет кнопок</span>
+                <div className="flex items-center gap-2 rounded-lg border border-line bg-bg px-2.5 py-1.5">
+                  {ACCENT_COLORS.map((color) => (
+                    <button
+                      key={color.hex}
+                      type="button"
+                      title={color.name}
+                      aria-label={color.name}
+                      onClick={() => ui.setAccentColor(color.hex)}
+                      style={{ backgroundColor: color.hex }}
+                      className={`h-5 w-5 rounded-full transition-transform ${
+                        ui.accentColor === color.hex ? 'scale-125 ring-2 ring-white' : 'opacity-75 hover:opacity-100'
+                      }`}
+                    />
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <label className="grid gap-1">
+                <span className="text-mute">Размер текста и отступы</span>
+                <select
+                  value={ui.uiDensity}
+                  onChange={(e) => ui.setUiDensity(e.target.value as UiDensity)}
+                  className={SELECT}
+                >
+                  <option value="compact">Компактный (больше места)</option>
+                  <option value="normal">Стандартный</option>
+                  <option value="large">Крупный (удобнее читать)</option>
+                </select>
+              </label>
+
+              <label className="grid gap-1">
+                <span className="text-mute">Высота дорожек</span>
+                <select
+                  value={ui.trackHeight}
+                  onChange={(e) => ui.setTrackHeight(Number(e.target.value) as 64 | 82 | 104)}
+                  className={SELECT}
+                >
+                  <option value={64}>Компактная (64 px)</option>
+                  <option value={82}>Стандартная (82 px)</option>
+                  <option value={104}>Крупная (104 px)</option>
+                </select>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <label className="grid gap-1">
+                <span className="text-mute">Расположение библиотеки звуков</span>
+                <select
+                  value={ui.libraryPosition}
+                  onChange={(e) => ui.setLibraryPosition(e.target.value as 'left' | 'right')}
+                  className={SELECT}
+                >
+                  <option value="left">Слева (классика)</option>
+                  <option value="right">Справа</option>
+                </select>
+              </label>
+
+              <label className="grid gap-1">
+                <span className="text-mute">Рисунок волны на клипах</span>
+                <select
+                  value={ui.waveformStyle}
+                  onChange={(e) => ui.setWaveformStyle(e.target.value as WaveformStyle)}
+                  className={SELECT}
+                >
+                  <option value="mirror">Симметричная (по центру)</option>
+                  <option value="bars">Столбиками снизу</option>
+                  <option value="solid">Плотная волна</option>
+                </select>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <label className="flex cursor-pointer items-center gap-2 rounded-lg bg-bg px-3 py-2">
+                <input
+                  type="checkbox"
+                  checked={ui.libraryOpen}
+                  onChange={(e) => ui.setLibraryOpen(e.target.checked)}
+                  className="accent-accent"
+                />
+                <span>Показывать панель библиотеки</span>
+              </label>
+              <label className="flex cursor-pointer items-center gap-2 rounded-lg bg-bg px-3 py-2">
+                <input
+                  type="checkbox"
+                  checked={ui.videoPanelOpen}
+                  onChange={(e) => ui.setVideoPanelOpen(e.target.checked)}
+                  className="accent-accent"
+                />
+                <span>Показывать видео-монитор</span>
+              </label>
+            </div>
+          </div>
+        )}
+
+        {tab === 'editor' && (
+          <div className="grid gap-3 text-xs">
+            <div className="grid grid-cols-2 gap-3">
+              <label className="grid gap-1">
+                <span className="text-mute">Магнитная сетка</span>
+                <select
+                  value={ui.snapMode}
+                  onChange={(e) => ui.setSnapMode(e.target.value as SnapMode)}
+                  className={SELECT}
+                >
+                  <option value="off">Выключена</option>
+                  <option value="bar">1 такт</option>
+                  <option value="quarter">Доля</option>
+                  <option value="eighth">½ доли</option>
+                  <option value="sixteenth">¼ доли</option>
+                </select>
+              </label>
+
+              <label className="grid gap-1">
+                <span className="text-mute">Линейка времени</span>
+                <select
+                  value={ui.rulerMode}
+                  onChange={(e) => ui.setRulerMode(e.target.value as 'beats' | 'time')}
+                  className={SELECT}
+                >
+                  <option value="beats">Такты (музыкально)</option>
+                  <option value="time">Секунды (как в CapCut)</option>
+                </select>
+              </label>
+            </div>
+
+            <label className="flex cursor-pointer items-center gap-2 rounded-lg bg-bg px-3 py-2">
+              <input type="checkbox" className="accent-accent" checked={ui.edgeSnap} onChange={(e) => ui.setEdgeSnap(e.target.checked)} />
+              <span>Притягивать к краям других клипов и курсору</span>
+            </label>
+            <label className="flex cursor-pointer items-center gap-2 rounded-lg bg-bg px-3 py-2">
+              <input type="checkbox" className="accent-accent" checked={ui.followPlayhead} onChange={(e) => ui.setFollowPlayhead(e.target.checked)} />
+              <span>Автопрокрутка таймлайна за курсором при игре</span>
+            </label>
+            <label className="flex cursor-pointer items-center gap-2 rounded-lg bg-bg px-3 py-2">
+              <input type="checkbox" className="accent-accent" checked={ui.confirmDelete} onChange={(e) => ui.setConfirmDelete(e.target.checked)} />
+              <span>Спрашивать подтверждение перед удалением клипов</span>
+            </label>
+            <label className="flex cursor-pointer items-center gap-2 rounded-lg bg-bg px-3 py-2">
+              <input type="checkbox" className="accent-accent" checked={ui.startupGuide} onChange={(e) => ui.setStartupGuide(e.target.checked)} />
+              <span>Показывать экран «Быстрый старт» при запуске</span>
+            </label>
+            <label className="flex cursor-pointer items-center gap-2 rounded-lg bg-bg px-3 py-2">
+              <input
+                type="checkbox"
+                className="accent-accent"
+                checked={ui.beginnerMode}
+                onChange={(e) => {
+                  ui.setBeginnerMode(e.target.checked);
+                  if (e.target.checked) ui.setGuideDismissed(false);
+                }}
+              />
+              <span>Помощник новичка (пошаговый чек-лист на экране)</span>
+            </label>
+          </div>
+        )}
+
+        {tab === 'audio' && (
+          <div className="grid gap-3 text-xs">
+            <div className="grid grid-cols-2 gap-3">
+              <label className="grid gap-1">
+                <span className="text-mute">Частота экспорта</span>
+                <select
+                  value={ui.exportSampleRate}
+                  onChange={(e) => ui.setExportSampleRate(Number(e.target.value) as 44100 | 48000)}
+                  className={SELECT}
+                >
+                  <option value={44100}>44 100 Гц (стандарт музыки)</option>
+                  <option value={48000}>48 000 Гц (стандарт видео)</option>
+                </select>
+              </label>
+
+              <label className="grid gap-1">
+                <span className="text-mute">Выравнивание громкости экспорта</span>
+                <select
+                  value={ui.exportNormalize}
+                  onChange={(e) => ui.setExportNormalize(e.target.value as ExportLoudnessMode)}
+                  className={SELECT}
+                >
+                  <option value="peak">Пик до -1 dB (максимально чисто)</option>
+                  <option value="lufs14">-14 LUFS (идеально для YouTube / TikTok)</option>
+                  <option value="off">Без нормализации (как в миксе)</option>
+                </select>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <label className="grid gap-1">
+                <span className="text-mute">Быстрый экспорт (Ctrl+E)</span>
+                <select
+                  value={ui.preferredExport}
+                  onChange={(e) => ui.setPreferredExport(e.target.value as 'wav' | 'mp3')}
+                  className={SELECT}
+                >
+                  <option value="wav">WAV (без сжатия)</option>
+                  <option value="mp3">MP3 (320 кбит/с)</option>
+                </select>
+              </label>
+
+              <label className="grid gap-1">
+                <span className="text-mute">Формат видео по умолчанию</span>
+                <select
+                  value={ui.videoAspect}
+                  onChange={(e) => ui.setVideoAspect(e.target.value as VideoAspect)}
+                  className={SELECT}
+                >
+                  <option value="16:9">16:9 (Горизонтальное)</option>
+                  <option value="9:16">9:16 (Вертикальное Shorts/TikTok)</option>
+                  <option value="1:1">1:1 (Квадрат)</option>
+                </select>
+              </label>
+            </div>
+
+            <label className="flex items-center justify-between gap-3 rounded-lg bg-bg px-3 py-2.5">
+              <span className="text-mute">Громкость метронома</span>
+              <input
+                type="range"
+                className="bc-range w-44"
+                min={0}
+                max={1.2}
+                step={0.05}
+                value={ui.metronomeVolume}
+                onChange={(e) => ui.setMetronomeVolume(Number(e.target.value))}
+              />
+              <span className="w-10 text-right font-mono">{Math.round(ui.metronomeVolume * 100)}%</span>
+            </label>
+          </div>
+        )}
+
+        <footer className="mt-5 flex items-center justify-between border-t border-line pt-3">
+          <button
+            type="button"
+            onClick={() => ui.resetUISettings()}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-panel2 px-3 py-2 text-xs font-semibold text-mute hover:bg-line hover:text-ink"
+          >
+            <RotateCcw size={13} /> Сбросить настройки
+          </button>
+          <button
+            type="button"
+            onClick={() => ui.setSettingsOpen(false)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-xs font-bold text-white hover:opacity-90"
+          >
+            <Sliders size={13} /> Готово
+          </button>
+        </footer>
+      </dialog>
+    </>
+  );
 }

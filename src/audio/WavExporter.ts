@@ -1,8 +1,9 @@
-import type { ExportOptions } from '@shared/types/audio';
+import type { ExportLoudnessMode, ExportOptions } from '@shared/types/audio';
 import type { Project } from '@shared/types/project';
 import { AudioEngine, createMasterBus } from './AudioEngine';
 import { startClipVoice } from './ClipVoice';
 import { EffectChain } from './dsp/EffectChainPlaceholder';
+import { getStretchedClipBuffer, prepareStretchedProjectBuffers } from './StretchedBufferCache';
 
 export class ExportError extends Error {
   constructor(
@@ -14,13 +15,52 @@ export class ExportError extends Error {
   }
 }
 
-const DEFAULTS: ExportOptions = { sampleRate: 44100, tailSeconds: 1.5 };
+const DEFAULTS: ExportOptions = { sampleRate: 44100, tailSeconds: 1.5, normalize: 'peak' };
 
 export async function renderProjectToWav(
   project: Project,
   options: Partial<ExportOptions> = {},
 ): Promise<Uint8Array> {
   return encodeWav16(await renderProjectToBuffer(project, options));
+}
+
+function normalizeAudioBuffer(buffer: AudioBuffer, mode: ExportLoudnessMode): void {
+  if (mode === 'off') return;
+  const chCount = buffer.numberOfChannels;
+  const len = buffer.length;
+  let peak = 0;
+  let sumSq = 0;
+
+  for (let c = 0; c < chCount; c++) {
+    const data = buffer.getChannelData(c);
+    for (let i = 0; i < len; i++) {
+      const s = data[i];
+      const a = Math.abs(s);
+      if (a > peak) peak = a;
+      sumSq += s * s;
+    }
+  }
+  if (peak < 1e-5) return;
+
+  const targetPeak = Math.pow(10, -1 / 20); // -1.0 dBFS ceiling
+  let gain = 1;
+  if (mode === 'peak') {
+    gain = targetPeak / peak;
+  } else {
+    // Approximate -14 LUFS integrated loudness target with -1 dBFS true-peak limiter ceiling
+    const rms = Math.sqrt(sumSq / (len * chCount));
+    const currentDb = 20 * Math.log10(Math.max(1e-6, rms));
+    const neededGain = Math.pow(10, (-14 - currentDb) / 20);
+    gain = Math.min(neededGain, targetPeak / peak);
+  }
+
+  if (Math.abs(gain - 1) < 0.01) return;
+  for (let c = 0; c < chCount; c++) {
+    const data = buffer.getChannelData(c);
+    for (let i = 0; i < len; i++) {
+      data[i] = Math.max(-1, Math.min(1, data[i] * gain));
+    }
+  }
 }
 
 export async function renderProjectToBuffer(
@@ -34,11 +74,22 @@ export async function renderProjectToBuffer(
   const anySolo = project.tracks.some((t) => t.solo);
   const audibleTracks = project.tracks.filter((t) => (anySolo ? t.solo : !t.muted));
 
-  let endBeat = 0;
+  const rangeStart = Math.max(0, opts.range?.startBeat ?? 0);
+  let endBeat = opts.range ? opts.range.endBeat : 0;
+  let hasContent = false;
+
   for (const track of audibleTracks) {
-    for (const clip of track.clips) endBeat = Math.max(endBeat, clip.startBeat + clip.durationBeats);
+    for (const clip of track.clips) {
+      const clipEnd = clip.startBeat + clip.durationBeats;
+      if (opts.range) {
+        if (clipEnd > rangeStart && clip.startBeat < opts.range.endBeat) hasContent = true;
+      } else {
+        endBeat = Math.max(endBeat, clipEnd);
+        if (clipEnd > 0) hasContent = true;
+      }
+    }
   }
-  if (endBeat <= 0) {
+  if (!hasContent || endBeat <= rangeStart) {
     throw new ExportError('EMPTY', 'На таймлайне пока пусто — добавь хотя бы один звук.');
   }
 
@@ -50,8 +101,10 @@ export async function renderProjectToBuffer(
     }
   }
 
+  await prepareStretchedProjectBuffers(project);
+
   const sr = opts.sampleRate;
-  const lengthSec = endBeat * spb + opts.tailSeconds;
+  const lengthSec = (endBeat - rangeStart) * spb + opts.tailSeconds;
   const frames = Math.ceil(lengthSec * sr);
   const ctx = new OfflineAudioContext(2, frames, sr);
   const bus = createMasterBus(ctx);
@@ -59,21 +112,32 @@ export async function renderProjectToBuffer(
 
   for (const track of audibleTracks) {
     const chain = new EffectChain(ctx, bus.input);
+    chain.setBpm(project.bpm);
     chain.setVolume(track.volume, true);
     chain.setPan(track.pan, true);
     chain.setAudible(true, true);
+    chain.setChannelProcessing(track.eq, track.compressor);
     chain.setEffects(track.effects);
+
     for (const clip of track.clips) {
-      const buffer = engine.getBuffer(clip.assetId);
+      const clipEnd = clip.startBeat + clip.durationBeats;
+      if (clipEnd <= rangeStart || clip.startBeat >= endBeat) continue;
+      const stretched = getStretchedClipBuffer(clip);
+      const buffer = stretched ?? engine.getBuffer(clip.assetId);
       if (!buffer) continue;
+
+      const elapsedBeats = Math.max(0, rangeStart - clip.startBeat);
+      const whenBeats = Math.max(0, clip.startBeat - rangeStart);
       startClipVoice({
         ctx,
         destination: chain.input,
         buffer,
         clip,
         bpm: project.bpm,
-        when: clip.startBeat * spb,
-        elapsedBeats: 0,
+        when: whenBeats * spb,
+        elapsedBeats,
+        limitBeats: endBeat - clip.startBeat - elapsedBeats,
+        preStretched: Boolean(stretched),
       });
     }
   }
@@ -84,6 +148,7 @@ export async function renderProjectToBuffer(
   } catch {
     throw new ExportError('RENDER_FAILED', 'Не получилось собрать WAV. Попробуй ещё раз.');
   }
+  normalizeAudioBuffer(rendered, opts.normalize);
   return rendered;
 }
 

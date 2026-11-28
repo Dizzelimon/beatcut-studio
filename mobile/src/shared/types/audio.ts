@@ -1,11 +1,12 @@
 import type { AudioClip, Track } from './project';
 
-export type SnapMode = 'off' | 'bar' | 'quarter' | 'eighth';
+export type SnapMode = 'off' | 'bar' | 'quarter' | 'eighth' | 'sixteenth';
 
 export const SNAP_STEP_BEATS: Record<Exclude<SnapMode, 'off'>, number> = {
   bar: 4,
   quarter: 1,
   eighth: 0.5,
+  sixteenth: 0.25,
 };
 
 export type TransportStatus = 'stopped' | 'playing' | 'paused';
@@ -41,9 +42,13 @@ export interface TrackAudioState {
   audible: boolean;
 }
 
+export type ExportLoudnessMode = 'off' | 'peak' | 'lufs14';
+
 export interface ExportOptions {
   sampleRate: 44100 | 48000;
   tailSeconds: number;
+  normalize: ExportLoudnessMode;
+  range?: { startBeat: number; endBeat: number };
 }
 
 export interface SilenceTrimResult {

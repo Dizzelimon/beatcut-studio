@@ -60,12 +60,17 @@ export class AudioEngine {
   private previewGain: GainNode | null = null;
   private previewEnded: (() => void) | undefined;
   private previewEpoch = 0;
+  private latencyHint: AudioContextLatencyCategory = 'interactive';
 
   private constructor() {}
 
+  setLatencyHint(hint: AudioContextLatencyCategory): void {
+    this.latencyHint = hint;
+  }
+
   private init(): AudioContext {
     if (!this._ctx) {
-      const ctx = new AudioContext({ latencyHint: 'interactive' });
+      const ctx = new AudioContext({ latencyHint: this.latencyHint });
       this._ctx = ctx;
       this._bus = createMasterBus(ctx);
       const analyser = ctx.createAnalyser();
@@ -109,6 +114,12 @@ export class AudioEngine {
     return peak;
   }
 
+  /** Возвращает подавление лимитера в дБ (<= 0; чем меньше, тем сильнее перегрузка микса). */
+  readLimiterReduction(): number {
+    if (!this._bus || this._ctx?.state !== 'running') return 0;
+    return this._bus.limiter.reduction || 0;
+  }
+
   async decode(bytes: Uint8Array, sampleRate?: number): Promise<AudioBuffer> {
     const copy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
     if (sampleRate && sampleRate !== this.context.sampleRate) {
@@ -133,6 +144,12 @@ export class AudioEngine {
     this.buffers.delete(assetId);
   }
 
+  pruneBuffers(keepIds: Set<string>): void {
+    for (const id of this.buffers.keys()) {
+      if (!keepIds.has(id)) this.buffers.delete(id);
+    }
+  }
+
   clearBuffers(): void {
     this.buffers.clear();
   }
@@ -144,14 +161,19 @@ export class AudioEngine {
   stopPreview(): void {
     this.previewEpoch++;
     const src = this.previewSource;
+    const gain = this.previewGain;
     const ended = this.previewEnded;
     this.previewSource = null;
-    this.previewEnded = undefined;
-    this.previewGain?.disconnect();
     this.previewGain = null;
+    this.previewEnded = undefined;
+    gain?.disconnect();
     if (src) {
       src.onended = null;
-      src.stop();
+      try {
+        src.stop();
+      } catch {
+        /* ignore */
+      }
       src.disconnect();
     }
     ended?.();

@@ -4,6 +4,7 @@ import type { SchedulerHooks } from '@shared/types/audio';
 import { useProjectStore } from '@store/useProjectStore';
 import { useStage2Store } from '@store/useStage2Store';
 import { useTransportStore } from '@store/useTransportStore';
+import { useUIStore } from '@store/useUIStore';
 import { initStage2 } from './stage2Service';
 
 let scheduler: Scheduler | null = null;
@@ -81,6 +82,7 @@ export function initAudioRuntime(): void {
   AudioEngine.instance.setMasterVolume(useProjectStore.getState().project.masterVolume ?? 1);
   s.setLoop(useTransportStore.getState().loop);
   s.setMetronomeEnabled(useTransportStore.getState().metronomeEnabled);
+  s.setMetronomeVolume(useUIStore.getState().metronomeVolume);
 
   useProjectStore.subscribe((state, prev) => {
     if (state.project.masterVolume !== prev.project.masterVolume) {
@@ -89,6 +91,12 @@ export function initAudioRuntime(): void {
     if (state.project.tracks !== prev.project.tracks || state.project.bpm !== prev.project.bpm ||
         state.project.timeSignature !== prev.project.timeSignature) {
       getScheduler().syncProject();
+    }
+  });
+
+  useUIStore.subscribe((state, prev) => {
+    if (state.metronomeVolume !== prev.metronomeVolume) {
+      getScheduler().setMetronomeVolume(state.metronomeVolume);
     }
   });
 
