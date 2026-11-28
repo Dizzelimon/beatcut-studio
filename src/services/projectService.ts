@@ -139,7 +139,8 @@ export function createNewProject(): Promise<boolean> {
     if (useProjectStore.getState().dirty) clearRecovery();
     resetWorkspace();
     useProjectStore.getState().newProject();
-    useUIStore.getState().setWelcomeOpen(true);
+    const ui = useUIStore.getState();
+    ui.setWelcomeOpen(ui.startupGuide);
     toast.info('Создан новый проект');
     return true;
   });
@@ -218,7 +219,7 @@ export function installCloseProtection(): () => void {
   });
 }
 
-export function exportProjectAudio(format: 'wav' | 'mp3' = 'wav'): Promise<void> {
+export function exportProjectAudio(format = useUIStore.getState().preferredExport): Promise<void> {
   const { project } = useProjectStore.getState();
   return saveAudioExport(format, project.name, () => renderProjectToWav(project));
 }

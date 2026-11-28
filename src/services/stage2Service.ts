@@ -13,7 +13,7 @@ import { findClipInProject, useProjectStore } from '@store/useProjectStore';
 import { useStage2Store } from '@store/useStage2Store';
 import { useTransportStore } from '@store/useTransportStore';
 import { toast, useUIStore } from '@store/useUIStore';
-import { registerSchedulerHook, transportPlay } from './audioRuntime';
+import { registerSchedulerHook, transportPlay, transportStop } from './audioRuntime';
 import { registerGeneratedBuffer } from './mediaService';
 
 const enjoykinEngine = new EnjoykinPitchEngine();
@@ -46,7 +46,8 @@ export function initStage2(): void {
 
   registerSchedulerHook('beatmaker', {
     onScheduleWindow: ({ fromBeat, toBeat, beatToTime, ctx, destination }) => {
-      if (!useStage2Store.getState().beatMakerLive) return;
+      const { jamOnly, beatMakerLive } = useStage2Store.getState();
+      if (jamOnly || !beatMakerLive) return;
       const pattern = useProjectStore.getState().project.beatPatterns[0];
       if (!pattern) return;
 
@@ -88,11 +89,16 @@ export function initStage2(): void {
     }
   });
 
+  useUIStore.subscribe((state, prev) => {
+    if (prev.drawerTab === 'pads' && state.drawerTab !== 'pads') setJamIsolation(false);
+  });
+
   useProjectStore.subscribe((state, prev) => {
     if (state.session !== prev.session) {
       getJamEngine().stopAll();
       getJamEngine().stopRecordingAndCollect();
       useStage2Store.getState().setJamRecording(false);
+      useStage2Store.getState().setJamOnly(false);
       useStage2Store.getState().setJamClipIds([]);
       useStage2Store.getState().setBeatMakerLive(false);
     } else if (state.project.jamPads !== prev.project.jamPads) {
@@ -142,6 +148,7 @@ export async function toggleJamPad(padId: string): Promise<void> {
     return;
   }
 
+  AudioEngine.instance.stopPreview();
   getJamEngine().togglePad(padId);
 
   if (useTransportStore.getState().status !== 'playing') {
@@ -151,6 +158,27 @@ export async function toggleJamPad(padId: string): Promise<void> {
 
 export function stopAllJamPads(): void {
   getJamEngine().stopAll();
+}
+
+export function setJamIsolation(enabled: boolean): void {
+  const stage = useStage2Store.getState();
+  if (stage.jamRecording || stage.jamOnly === enabled) return;
+  transportStop();
+  getJamEngine().stopAll();
+  AudioEngine.instance.stopPreview();
+  stage.setJamOnly(enabled);
+}
+
+export async function previewJamPad(padId: string): Promise<void> {
+  if (useStage2Store.getState().jamRecording) return;
+  const pad = useProjectStore.getState().project.jamPads.find(({ id }) => id === padId);
+  if (!pad?.assetId || !AudioEngine.instance.hasBuffer(pad.assetId)) {
+    toast.info('Сначала выбери звук для этого пэда.');
+    return;
+  }
+  transportStop();
+  getJamEngine().stopAll();
+  await AudioEngine.instance.previewBuffer(pad.assetId);
 }
 
 export async function toggleJamRecording(): Promise<void> {

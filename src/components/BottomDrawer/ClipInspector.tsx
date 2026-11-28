@@ -1,6 +1,8 @@
-import { Mic, RotateCcw, Scissors, Wand2 } from 'lucide-react';
+import { ArrowLeftRight, Mic, RotateCcw, Scissors, Wand2 } from 'lucide-react';
 import { findClipInProject, useProjectStore } from '@store/useProjectStore';
-import { useUIStore } from '@store/useUIStore';
+import { useTransportStore } from '@store/useTransportStore';
+import { editClipTime, normalizeClip, reverseClip } from '../../services/clipEditingService';
+import { useUIStore, toast } from '@store/useUIStore';
 import { trimSilenceOnClip } from '../../services/mediaService';
 import { sliceClipBySyllablesOnTimeline } from '../../services/stage2Service';
 import { LabeledSlider } from '../common/LabeledSlider';
@@ -25,7 +27,7 @@ export function ClipInspector() {
   const { clip } = found;
 
   return (
-    <div className="grid h-full grid-cols-1 gap-4 overflow-y-auto md:grid-cols-4">
+    <div className="grid h-full grid-cols-1 gap-3 overflow-y-auto md:grid-cols-[1.1fr_1fr_1fr_1fr_1.1fr]">
       <div className="flex flex-col justify-between rounded-xl bg-bg p-3">
         <div>
           <div className="text-xs text-mute">Выбранный клип</div>
@@ -48,6 +50,24 @@ export function ClipInspector() {
         </label>
       </div>
 
+      <div className="grid gap-1.5 rounded-xl bg-bg p-2.5">
+        <h3 className="text-xs font-bold">Точное время</h3>
+        <TimeField label="Позиция на дорожке · мс" value={clip.startBeat * 60000 / project.bpm}
+          update={(value) => editClipTime(clip.id, 'start', value)} />
+        <TimeField label="Длина клипа · мс" value={clip.durationBeats * 60000 / project.bpm}
+          update={(value) => editClipTime(clip.id, 'length', value)} />
+        <TimeField label="Начало в источнике · мс" value={clip.offsetSeconds * 1000}
+          update={(value) => editClipTime(clip.id, 'offset', value)} />
+        <button className="rounded-lg bg-panel2 px-2 py-1 text-xs hover:bg-line" onClick={() => {
+          const parts = useProjectStore.getState().splitClip(clip.id, useTransportStore.getState().positionBeat);
+          if (parts) useUIStore.getState().setSelection([parts[1]]);
+          else toast.info('Поставь курсор внутри клипа.');
+        }}>Разрезать по курсору</button>
+        <button className="flex items-center justify-center gap-1 rounded-lg bg-panel2 px-2 py-1.5 text-xs hover:bg-line"
+          onClick={() => reverseClip(clip.id)}><ArrowLeftRight size={14} /> Развернуть звук</button>
+        <button className="rounded-lg bg-panel2 px-2 py-1.5 text-xs hover:bg-line"
+          onClick={() => normalizeClip(clip.id)}>Выровнять громкость</button>
+      </div>
       <div className="flex flex-col justify-center gap-3 rounded-xl bg-bg p-3">
         <LabeledSlider
           label="Громкость клипа"
@@ -61,7 +81,7 @@ export function ClipInspector() {
         />
         <LabeledSlider
           label="Скорость"
-          tip="Замедлить (Slowed) или ускорить (Nightcore / мем)"
+          tip="Замедлить или ускорить звук"
           value={clip.playbackRate}
           min={0.5}
           max={2}
@@ -119,6 +139,9 @@ export function ClipInspector() {
           <Mic size={14} />
           <span>Спеть фразу →</span>
         </button>
+        {project.assets.some(({ id, instrument }) => id === clip.assetId && instrument) &&
+          <button type="button" className="rounded-lg bg-accent/25 px-2 py-1.5 text-xs hover:bg-accent/45"
+            onClick={() => setDrawerTab('instrument')}>Синтезатор →</button>}
         <button
           type="button"
           onClick={() =>
@@ -132,4 +155,18 @@ export function ClipInspector() {
       </div>
     </div>
   );
+}
+
+function TimeField({ label, value, update }: { label: string; value: number; update: (value: number) => void }) {
+  const rounded = Math.round(value);
+  return <label className="grid gap-0.5 text-[10px] text-mute">{label}
+    <input type="number" min={0} step={1} key={rounded} defaultValue={rounded}
+      onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+      onBlur={(e) => {
+        const next = e.currentTarget.valueAsNumber;
+        e.currentTarget.value = String(rounded);
+        if (Number.isFinite(next) && next !== rounded) update(next);
+      }}
+      className="rounded border border-line bg-panel2 px-2 py-1 text-xs text-ink" />
+  </label>;
 }

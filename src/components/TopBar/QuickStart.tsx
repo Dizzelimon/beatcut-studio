@@ -14,7 +14,7 @@ const HOTKEYS = [
   ['Ctrl + колесо', 'Изменить масштаб таймлайна'],
   ['Shift + тянуть по линейке', 'Выделить участок для повтора'],
   ['Ctrl+S / Ctrl+Shift+S', 'Сохранить / сохранить как'],
-  ['Ctrl+O / Ctrl+E', 'Открыть проект / экспортировать WAV'],
+  ['Ctrl+O / Ctrl+E', 'Открыть проект / быстрый экспорт'],
 ];
 
 export function QuickStart() {
@@ -76,7 +76,7 @@ export function QuickStart() {
             <IconButton tip="Скрыть обучение" className="h-7 px-1.5" onClick={dismiss}><X size={14} /></IconButton>
           </div>
           <ol className="ml-5 list-decimal space-y-2 text-sm leading-5 text-mute marker:font-semibold marker:text-accent">
-            <li>Закинь видео-мем, чтобы вырезать звук, или нажми «Загрузить стартовый набор звуков».</li>
+            <li>Добавь видео, чтобы извлечь звук, или нажми «Загрузить стартовый набор звуков».</li>
             <li>Собери бит квадратиками в «Бит-машине» или включи лупы на плитках Jam Pads.</li>
             <li>Выбери клип с фразой. В режиме Enjoykin нажми «Найти слоги», затем «Спеть фразу!».</li>
           </ol>

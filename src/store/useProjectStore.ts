@@ -5,13 +5,13 @@ import { create } from 'zustand';
 import {
   MAX_BPM,
   MIN_BPM,
-  MIN_CLIP_BEATS,
   TRACK_TYPE_META,
   clamp,
   createEmptyProject,
   createId,
   createTrack,
 } from '@shared/defaults';
+import { isInstrumentSequence } from '@shared/types/instrument';
 import type {
   AudioClip,
   BeatPattern,
@@ -114,11 +114,15 @@ function findClip(project: Project, clipId: string): { clip: AudioClip; track: T
   return null;
 }
 
-function sanitizeClip(c: AudioClip): AudioClip {
+export function clipMinimumBeats(bpm: number): number {
+  return bpm / 60_000;
+}
+
+function sanitizeClip(c: AudioClip, bpm: number): AudioClip {
   return {
     ...c,
     startBeat: Math.max(0, c.startBeat),
-    durationBeats: Math.max(MIN_CLIP_BEATS, c.durationBeats),
+    durationBeats: Math.max(clipMinimumBeats(bpm), c.durationBeats),
     offsetSeconds: Math.max(0, c.offsetSeconds),
     gain: clamp(c.gain, 0, 2),
     fadeInBeats: Math.max(0, c.fadeInBeats),
@@ -132,11 +136,33 @@ const HISTORY_LIMIT = 50;
 const COALESCE_MS = 350;
 const emptyHistory = { past: [], future: [], canUndo: false, canRedo: false };
 
+const LEGACY_DEFAULT_NAMES = new Map([
+  ['Мемы и звуки', 'Звуковые эффекты'],
+  ['Клэп / Мем', 'Клэп / Эффект'],
+  ['Мем / Крик', 'Звуковой акцент'],
+  ['Мемный бас-дроп', 'Бас-дроп'],
+]);
+
+function updateDefaultName(name: string): string {
+  return LEGACY_DEFAULT_NAMES.get(name) ?? name;
+}
+
 function withProjectDefaults(project: Project): Project {
+  const beatPatterns = project.beatPatterns?.length ? project.beatPatterns : [createDefaultBeatPattern()];
+  const jamPads = project.jamPads?.length ? project.jamPads : createDefaultJamPads();
   return {
     ...project,
-    beatPatterns: project.beatPatterns?.length ? project.beatPatterns : [createDefaultBeatPattern()],
-    jamPads: project.jamPads?.length ? project.jamPads : createDefaultJamPads(),
+    tracks: project.tracks.map((track) => ({
+      ...track, name: updateDefaultName(track.name),
+      clips: track.clips.map((clip) => ({ ...clip, name: updateDefaultName(clip.name) })),
+    })),
+    assets: project.assets.map((asset) => ({
+      ...asset, name: updateDefaultName(asset.name), instrument: isInstrumentSequence(asset.instrument) ? asset.instrument : undefined,
+    })),
+    beatPatterns: beatPatterns.map((pattern) => ({
+      ...pattern, lanes: pattern.lanes.map((lane) => ({ ...lane, name: updateDefaultName(lane.name) })),
+    })),
+    jamPads: jamPads.map((pad) => ({ ...pad, label: updateDefaultName(pad.label) })),
   };
 }
 
@@ -339,11 +365,11 @@ export const useProjectStore = create<ProjectState>((set, get) => {
     addClip: (trackId, clip) =>
       mutate((p) => ({
         ...p,
-        tracks: p.tracks.map((t) => (t.id === trackId ? { ...t, clips: [...t.clips, sanitizeClip(clip)] } : t)),
+        tracks: p.tracks.map((t) => (t.id === trackId ? { ...t, clips: [...t.clips, sanitizeClip(clip, p.bpm)] } : t)),
       })),
 
     updateClip: (clipId, patch) =>
-      mutate((p) => mapClips(p, (c) => (c.id === clipId ? sanitizeClip({ ...c, ...patch }) : c)),
+      mutate((p) => mapClips(p, (c) => (c.id === clipId ? sanitizeClip({ ...c, ...patch }, p.bpm) : c)),
         patch.loop === undefined && patch.enjoykinData === undefined
           ? `clip-property:${clipId}:${Object.keys(patch).sort().join(',')}` : undefined),
 
@@ -356,7 +382,7 @@ export const useProjectStore = create<ProjectState>((set, get) => {
                 assetId: newAssetId,
                 name: newName ?? c.name,
                 offsetSeconds: resetOffset ? 0 : c.offsetSeconds,
-              })
+              }, p.bpm)
             : c,
         ),
       ),
@@ -433,7 +459,8 @@ export const useProjectStore = create<ProjectState>((set, get) => {
       if (!found) return null;
       const { clip } = found;
       const end = clip.startBeat + clip.durationBeats;
-      if (atBeat <= clip.startBeat + MIN_CLIP_BEATS || atBeat >= end - MIN_CLIP_BEATS) return null;
+      const minimum = clipMinimumBeats(project.bpm);
+      if (atBeat < clip.startBeat + minimum || atBeat > end - minimum) return null;
 
       const spb = 60 / project.bpm;
       const elapsedBeats = atBeat - clip.startBeat;
@@ -474,7 +501,7 @@ export const useProjectStore = create<ProjectState>((set, get) => {
       const secPerBeat = spb * clip.playbackRate;
       const end = clip.startBeat + clip.durationBeats;
       const minStart = Math.max(0, clip.startBeat - clip.offsetSeconds / secPerBeat);
-      const start = clamp(newStartBeat, minStart, end - MIN_CLIP_BEATS);
+      const start = clamp(newStartBeat, minStart, Math.max(minStart, end - clipMinimumBeats(project.bpm)));
       const delta = start - clip.startBeat;
       if (Math.abs(delta) < 1e-8) return;
       let offset = clip.offsetSeconds + delta * secPerBeat;
@@ -486,7 +513,7 @@ export const useProjectStore = create<ProjectState>((set, get) => {
       mutate((p) =>
         mapClips(p, (c) =>
           c.id === clipId
-            ? sanitizeClip({ ...c, startBeat: start, durationBeats: end - start, offsetSeconds: offset })
+            ? sanitizeClip({ ...c, startBeat: start, durationBeats: end - start, offsetSeconds: offset }, p.bpm)
             : c,
         ),
         `trim-left:${clipId}`,
@@ -504,9 +531,10 @@ export const useProjectStore = create<ProjectState>((set, get) => {
         const asset = project.assets.find((a) => a.id === clip.assetId);
         if (asset) maxDuration = (asset.durationSeconds - clip.offsetSeconds) / (spb * clip.playbackRate);
       }
-      const duration = clamp(newEndBeat - clip.startBeat, MIN_CLIP_BEATS, Math.max(MIN_CLIP_BEATS, maxDuration));
+      const minimum = clipMinimumBeats(project.bpm);
+      const duration = clamp(newEndBeat - clip.startBeat, minimum, Math.max(minimum, maxDuration));
       if (Math.abs(duration - clip.durationBeats) < 1e-8) return;
-      mutate((p) => mapClips(p, (c) => (c.id === clipId ? sanitizeClip({ ...c, durationBeats: duration }) : c)),
+      mutate((p) => mapClips(p, (c) => (c.id === clipId ? sanitizeClip({ ...c, durationBeats: duration }, p.bpm) : c)),
         `trim-right:${clipId}`);
     },
   };

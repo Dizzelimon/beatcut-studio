@@ -37,7 +37,7 @@ export function startClipVoice(p: ClipVoiceParams): ClipVoice | null {
   const clipDur = clip.durationBeats * spb;
   const elapsed = elapsedBeats * spb;
   const remain = Math.min(clipDur - elapsed, (p.limitBeats ?? Infinity) * spb - late);
-  if (remain <= 0.002) return null;
+  if (remain < 1 / ctx.sampleRate) return null;
 
   const offset = Math.max(0, clip.offsetSeconds);
   const unit = buffer.duration - offset;

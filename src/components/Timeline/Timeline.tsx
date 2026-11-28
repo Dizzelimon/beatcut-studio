@@ -50,6 +50,7 @@ export function Timeline() {
 
   const zoom = useUIStore((s) => s.zoom);
   const snapMode = useUIStore((s) => s.snapMode);
+  const rulerMode = useUIStore((s) => s.rulerMode);
   const tool = useUIStore((s) => s.tool);
   const selectedClipIds = useUIStore((s) => s.selectedClipIds);
   const selectedTrackId = useUIStore((s) => s.selectedTrackId);
@@ -182,19 +183,40 @@ export function Timeline() {
     const { clientX: startX, clientY: startY, pointerId } = e;
     const origStart = clip.startBeat;
     const origEnd = clip.startBeat + clip.durationBeats;
+    const edgeTargets = tracks.flatMap((track) => track.clips.flatMap((part) =>
+      part.id === clip.id ? [] : [part.startBeat, part.startBeat + part.durationBeats]));
+    edgeTargets.push(useTransportStore.getState().positionBeat);
+    const EDGE_PIXELS = 8;
+    let hasMoved = false;
     store.beginEditGesture(pointerId);
 
     const onMove = (ev: PointerEvent): void => {
       if (ev.pointerId !== pointerId) return;
+      if (!hasMoved && Math.abs(ev.clientX - startX) < 2 && Math.abs(ev.clientY - startY) < 3) return;
+      hasMoved = true;
       const deltaBeats = (ev.clientX - startX) / zoom;
       const curSnap = ev.altKey ? 'off' : snapMode;
-      const snap = (beat: number): number => snapBeat(beat, curSnap, timeSignature[0]);
+      const snap = (beat: number, width = 0): number => {
+        const grid = snapBeat(beat, curSnap, timeSignature[0]);
+        if (!ui.edgeSnap || curSnap === 'off') return grid;
+        let bestDistance = EDGE_PIXELS / zoom;
+        let nearest = grid;
+        for (const edge of edgeTargets) {
+          for (const candidate of [edge, edge - width]) {
+            const distance = Math.abs(candidate - beat);
+            if (candidate < 0 || distance >= bestDistance) continue;
+            bestDistance = distance;
+            nearest = candidate;
+          }
+        }
+        return nearest;
+      };
 
       if (mode === 'move') {
         const trackDelta = Math.round((ev.clientY - startY) / TRACK_HEIGHT);
         const targetTrack = tracks[clamp(trackIndex + trackDelta, 0, tracks.length - 1)];
         if (targetTrack) {
-          store.moveClips([{ clipId: clip.id, trackId: targetTrack.id, startBeat: snap(origStart + deltaBeats) }]);
+          store.moveClips([{ clipId: clip.id, trackId: targetTrack.id, startBeat: snap(origStart + deltaBeats, clip.durationBeats) }]);
           if (useUIStore.getState().selectedTrackId !== targetTrack.id) ui.setSelectedTrack(targetTrack.id);
         }
       } else if (mode === 'trimLeft') {
@@ -259,21 +281,28 @@ export function Timeline() {
 
           <div className="mx-1 h-5 w-px bg-line" />
 
+          <button type="button" aria-label="Магнит" aria-pressed={snapMode !== 'off'}
+            title="Магнит · Alt временно отключает привязку" onClick={() => {
+              setSnapMode(snapMode === 'off' ? 'sixteenth' : 'off');
+            }} className={`rounded-lg px-2 py-1.5 ${snapMode === 'off' ? 'bg-panel2 text-mute' : 'bg-accent/30 text-accent'}`}>
+            <Magnet size={15} />
+          </button>
           <label
-            title="Прилипание к ритму (Alt при перетаскивании временно отключает)"
+            title="Шаг магнитной сетки"
             className="flex items-center gap-1.5 rounded-lg bg-panel2 px-2 py-1 text-xs"
           >
-            <Magnet size={14} className={snapMode === 'off' ? 'text-mute' : 'text-accent'} />
             <span className="hidden text-mute md:inline">Ритм:</span>
             <select
+              aria-label="Шаг магнитной сетки"
               value={snapMode}
               onChange={(e) => setSnapMode(e.target.value as SnapMode)}
               className="bg-transparent font-medium text-ink outline-none"
             >
               <option value="off" className="bg-panel">Выкл</option>
               <option value="bar" className="bg-panel">1 такт</option>
-              <option value="quarter" className="bg-panel">1/4 доли</option>
-              <option value="eighth" className="bg-panel">1/8 доли</option>
+              <option value="quarter" className="bg-panel">Доля</option>
+              <option value="eighth" className="bg-panel">½ доли</option>
+              <option value="sixteenth" className="bg-panel">¼ доли</option>
             </select>
           </label>
 
@@ -427,7 +456,7 @@ export function Timeline() {
                   >
                     {isBar && (
                       <span className="ml-1.5 font-mono text-[11px] font-semibold text-mute">
-                        {beat / beatsPerBar + 1}
+                        {rulerMode === 'time' ? (beat * 60 / project.bpm).toFixed(2) + ' с' : beat / beatsPerBar + 1}
                       </span>
                     )}
                   </div>

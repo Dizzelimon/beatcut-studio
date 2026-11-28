@@ -20,7 +20,7 @@ export function createDefaultJamPads(): JamPadSlot[] {
     { id: createId('pad'), label: 'Бас 2', assetId: null, color: '#2AC784', loopBars: 2, group: 'Бас' },
     { id: createId('pad'), label: 'Мелодия 1', assetId: null, color: '#3D9BFF', loopBars: 2, group: 'Мелодия' },
     { id: createId('pad'), label: 'Мелодия 2', assetId: null, color: '#7C5CFF', loopBars: 2, group: 'Мелодия' },
-    { id: createId('pad'), label: 'Мем / Крик', assetId: null, color: '#FFC93D', loopBars: 1, group: null },
+    { id: createId('pad'), label: 'Звуковой акцент', assetId: null, color: '#FFC93D', loopBars: 1, group: null },
     { id: createId('pad'), label: 'Голос / Фишка', assetId: null, color: '#FF4FA3', loopBars: 1, group: null },
   ];
 }

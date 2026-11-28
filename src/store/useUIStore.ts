@@ -1,10 +1,11 @@
 import { create } from 'zustand';
+import { persist } from 'zustand/middleware';
 import type { SnapMode } from '@shared/types/audio';
 import { clamp, createId } from '@shared/defaults';
 
 export type TimelineTool = 'select' | 'scissors';
 export type LibraryTab = 'sounds' | 'beats' | 'pads' | 'effects';
-export type DrawerTab = 'clip' | 'beat' | 'pads' | 'enjoykin';
+export type DrawerTab = 'clip' | 'beat' | 'pads' | 'enjoykin' | 'instrument';
 export type ToastKind = 'error' | 'success' | 'info';
 
 export interface Toast {
@@ -14,11 +15,15 @@ export interface Toast {
 }
 
 export const MIN_ZOOM = 8;
-export const MAX_ZOOM = 240;
+export const MAX_ZOOM = 2400;
 
 interface UIState {
   zoom: number;
   snapMode: SnapMode;
+  edgeSnap: boolean;
+  rulerMode: 'beats' | 'time';
+  startupGuide: boolean;
+  preferredExport: 'wav' | 'mp3';
   tool: TimelineTool;
   selectedClipIds: string[];
   selectedTrackId: string | null;
@@ -36,6 +41,10 @@ interface UIState {
 
   setZoom: (zoom: number) => void;
   setSnapMode: (mode: SnapMode) => void;
+  setEdgeSnap: (on: boolean) => void;
+  setRulerMode: (mode: 'beats' | 'time') => void;
+  setStartupGuide: (enabled: boolean) => void;
+  setPreferredExport: (format: 'wav' | 'mp3') => void;
   setTool: (tool: TimelineTool) => void;
   setSelection: (ids: string[]) => void;
   setSelectedTrack: (id: string | null) => void;
@@ -49,9 +58,13 @@ interface UIState {
   dismissToast: (id: string) => void;
 }
 
-export const useUIStore = create<UIState>((set) => ({
+export const useUIStore = create<UIState>()(persist((set) => ({
   zoom: 48,
   snapMode: 'quarter',
+  edgeSnap: true,
+  rulerMode: 'beats',
+  startupGuide: true,
+  preferredExport: 'wav',
   tool: 'select',
   selectedClipIds: [],
   selectedTrackId: null,
@@ -69,6 +82,10 @@ export const useUIStore = create<UIState>((set) => ({
 
   setZoom: (zoom) => set({ zoom: clamp(zoom, MIN_ZOOM, MAX_ZOOM) }),
   setSnapMode: (snapMode) => set({ snapMode }),
+  setEdgeSnap: (edgeSnap) => set({ edgeSnap }),
+  setRulerMode: (rulerMode) => set({ rulerMode }),
+  setStartupGuide: (startupGuide) => set({ startupGuide }),
+  setPreferredExport: (preferredExport) => set({ preferredExport }),
   setTool: (tool) => set({ tool }),
   setSelection: (selectedClipIds) => set({ selectedClipIds }),
   setSelectedTrack: (selectedTrackId) => set({ selectedTrackId }),
@@ -81,6 +98,13 @@ export const useUIStore = create<UIState>((set) => ({
   pushToast: (kind, message) =>
     set((s) => ({ toasts: [...s.toasts.slice(-3), { id: createId('toast'), kind, message }] })),
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
+}), {
+  name: 'beatcut-settings',
+  partialize: ({ zoom, snapMode, edgeSnap, rulerMode, startupGuide, preferredExport }) =>
+    ({ zoom, snapMode, edgeSnap, rulerMode, startupGuide, preferredExport }),
+  onRehydrateStorage: () => (state) => {
+    if (state) state.setWelcomeOpen(state.startupGuide);
+  },
 }));
 
 export const toast = {

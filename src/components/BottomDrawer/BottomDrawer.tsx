@@ -1,13 +1,15 @@
 import type { ReactNode } from 'react';
-import { ChevronDown, ChevronUp, Drum, Grid3x3, Mic, Sliders } from 'lucide-react';
+import { ChevronDown, ChevronUp, Drum, Grid3x3, Mic, Piano, Sliders } from 'lucide-react';
 import { useUIStore, type DrawerTab } from '@store/useUIStore';
 import { BeatMakerPanel } from './BeatMakerPanel';
 import { ClipInspector } from './ClipInspector';
 import { EnjoykinPanel } from './EnjoykinPanel';
+import { InstrumentPanel } from './InstrumentPanel';
 import { JamPadsPanel } from './JamPadsPanel';
 
 const TABS: Array<{ id: DrawerTab; label: string; icon: ReactNode; color: string }> = [
   { id: 'clip', label: 'Свойства клипа', icon: <Sliders size={14} />, color: 'text-ink' },
+  { id: 'instrument', label: 'Синтезатор', icon: <Piano size={14} />, color: 'text-track-melody' },
   { id: 'beat', label: 'Бит-машина (16 шагов)', icon: <Drum size={14} />, color: 'text-track-beat' },
   { id: 'pads', label: 'Jam Pads (Incredibox)', icon: <Grid3x3 size={14} />, color: 'text-track-jam' },
   { id: 'enjoykin', label: 'Режим Enjoykin (Голос)', icon: <Mic size={14} />, color: 'text-track-vocal' },
@@ -23,7 +25,7 @@ export function BottomDrawer() {
     <section
       className={[
         'flex shrink-0 flex-col border-t border-line bg-panel transition-[height] duration-150',
-        drawerOpen ? 'h-64' : 'h-10',
+        drawerOpen ? drawerTab === 'instrument' ? 'h-[min(430px,55vh)]' : 'h-64' : 'h-10',
       ].join(' ')}
     >
       <div className="flex h-10 shrink-0 items-center justify-between border-b border-line/70 px-3">
@@ -60,7 +62,10 @@ export function BottomDrawer() {
         </button>
       </div>
 
-      {drawerOpen && (
+      <div hidden={!drawerOpen || drawerTab !== 'instrument'} className="min-h-0 flex-1 p-3">
+        <InstrumentPanel />
+      </div>
+      {drawerOpen && drawerTab !== 'instrument' && (
         <div className="min-h-0 flex-1 p-3">
           {drawerTab === 'clip' && <ClipInspector />}
           {drawerTab === 'beat' && <BeatMakerPanel />}

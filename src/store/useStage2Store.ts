@@ -6,6 +6,7 @@ interface Stage2State {
   activeBeatStep: number;
   padStates: Record<string, PadRuntimeState>;
   jamRecording: boolean;
+  jamOnly: boolean;
   jamRecordedCount: number;
   jamClipIds: string[];
   enjoykinBusy: boolean;
@@ -14,6 +15,7 @@ interface Stage2State {
   setActiveBeatStep: (step: number) => void;
   setPadSnapshot: (states: Record<string, PadRuntimeState>, recordedCount: number) => void;
   setJamClipIds: (ids: string[]) => void;
+  setJamOnly: (v: boolean) => void;
   setJamRecording: (v: boolean) => void;
   setEnjoykinBusy: (v: boolean) => void;
 }
@@ -23,6 +25,7 @@ export const useStage2Store = create<Stage2State>((set) => ({
   activeBeatStep: -1,
   padStates: {},
   jamRecording: false,
+  jamOnly: false,
   jamRecordedCount: 0,
   jamClipIds: [],
   enjoykinBusy: false,
@@ -31,6 +34,7 @@ export const useStage2Store = create<Stage2State>((set) => ({
   setActiveBeatStep: (activeBeatStep) => set({ activeBeatStep }),
   setPadSnapshot: (padStates, jamRecordedCount) => set({ padStates, jamRecordedCount }),
   setJamClipIds: (jamClipIds) => set({ jamClipIds }),
+  setJamOnly: (jamOnly) => set({ jamOnly }),
   setJamRecording: (jamRecording) => set({ jamRecording }),
   setEnjoykinBusy: (enjoykinBusy) => set({ enjoykinBusy }),
 }));

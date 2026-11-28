@@ -182,7 +182,7 @@ export function BeatMakerPanel() {
                   ),
                 }));
               }}
-              title="Выбери встроенный барабан или любой свой звук/мем"
+              title="Выбери встроенный барабан или любой свой звук"
               className="w-32 shrink-0 rounded bg-panel2 px-1.5 py-1 text-[11px] text-mute outline-none"
             >
               <option value="">Встроенный звук</option>

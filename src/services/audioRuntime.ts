@@ -14,7 +14,10 @@ const hookRegistry = new Map<string, SchedulerHooks>();
 
 export function getScheduler(): Scheduler {
   if (!scheduler) {
-    scheduler = new Scheduler(AudioEngine.instance, () => useProjectStore.getState().project, {
+    scheduler = new Scheduler(AudioEngine.instance, () => {
+      const { project } = useProjectStore.getState();
+      return useStage2Store.getState().jamOnly ? { ...project, tracks: [] } : project;
+    }, {
       onStatusChange: (status) => {
         useTransportStore.getState().setStatus(status);
         if (status === 'playing') startPositionLoop();
@@ -22,7 +25,7 @@ export function getScheduler(): Scheduler {
       },
       keepPlaying: () => {
         const stage = useStage2Store.getState();
-        return stage.beatMakerLive || Object.values(stage.padStates).some((state) => state !== 'idle');
+        return (!stage.jamOnly && stage.beatMakerLive) || stage.jamRecording || Object.values(stage.padStates).some((state) => state !== 'idle');
       },
       onEnded: () => {
         useTransportStore.getState().setPosition(0);
@@ -89,7 +92,16 @@ export function initAudioRuntime(): void {
     }
   });
 
+  useStage2Store.subscribe((state, prev) => {
+    if (state.jamOnly === prev.jamOnly) return;
+    const { loop, metronomeEnabled } = useTransportStore.getState();
+    s.setLoop(state.jamOnly ? { ...loop, enabled: false } : loop);
+    s.setMetronomeEnabled(!state.jamOnly && metronomeEnabled);
+    s.syncProject();
+  });
+
   useTransportStore.subscribe((state, prev) => {
+    if (useStage2Store.getState().jamOnly) return;
     const sched = getScheduler();
     if (state.loop !== prev.loop) sched.setLoop(state.loop);
     if (state.metronomeEnabled !== prev.metronomeEnabled) sched.setMetronomeEnabled(state.metronomeEnabled);

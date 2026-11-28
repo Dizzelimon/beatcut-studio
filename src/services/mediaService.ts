@@ -1,14 +1,15 @@
 import { AudioEngine } from '@audio/AudioEngine';
 import { measureSilence } from '@audio/SilenceTrimmer';
 import { computePeaks } from '@audio/WaveformGenerator';
-import { createClipDefaults, createId, MIN_CLIP_BEATS } from '@shared/defaults';
+import { createClipDefaults, createId } from '@shared/defaults';
+import type { InstrumentSequence } from '@shared/types/instrument';
 import type { ProjectOpenResult } from '@shared/types/ipc';
 import type { MediaAsset, Project } from '@shared/types/project';
-import { findClipInProject, useProjectStore } from '@store/useProjectStore';
+import { clipMinimumBeats, findClipInProject, useProjectStore } from '@store/useProjectStore';
 import { useTransportStore } from '@store/useTransportStore';
 import { toast, useUIStore } from '@store/useUIStore';
 
-export function registerGeneratedBuffer(name: string, buffer: AudioBuffer, starterSample?: string): MediaAsset {
+export function registerGeneratedBuffer(name: string, buffer: AudioBuffer, starterSample?: string, instrument?: InstrumentSequence): MediaAsset {
   const id = createId('ast');
   const { peaks, peaksPerSecond } = computePeaks(buffer);
   const asset: MediaAsset = {
@@ -18,6 +19,7 @@ export function registerGeneratedBuffer(name: string, buffer: AudioBuffer, start
     originalPath: `generated://${id}`,
     sourceKind: 'generated',
     starterSample,
+    instrument,
     durationSeconds: buffer.duration,
     sampleRate: buffer.sampleRate,
     channels: buffer.numberOfChannels,
@@ -127,7 +129,7 @@ export function addAssetToTimeline(assetId: string, trackId?: string, startBeat?
     store.addTrack('meme_sfx');
 
   const spb = 60 / store.project.bpm;
-  const durationBeats = Math.max(MIN_CLIP_BEATS, asset.durationSeconds / spb);
+  const durationBeats = Math.max(clipMinimumBeats(store.project.bpm), asset.durationSeconds / spb);
   const pos = startBeat ?? useTransportStore.getState().positionBeat;
   const clip = createClipDefaults(asset.id, asset.name, Math.max(0, pos), durationBeats);
 
@@ -189,7 +191,7 @@ export function trimSilenceOnClip(clipId: string): void {
 
   const newOffset = fromSec + res.startSeconds;
   const newSourceDur = Math.max(0.05, toSec - fromSec - trimmedTotalSec);
-  const newDurationBeats = Math.max(MIN_CLIP_BEATS, newSourceDur / (spb * clip.playbackRate));
+  const newDurationBeats = Math.max(clipMinimumBeats(project.bpm), newSourceDur / (spb * clip.playbackRate));
 
   updateClip(clipId, {
     offsetSeconds: newOffset,

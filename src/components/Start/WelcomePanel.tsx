@@ -1,4 +1,4 @@
-import { ArrowRight, Drum, Grid3x3, Mic, Upload } from 'lucide-react';
+import { ArrowRight, Drum, Grid3x3, Mic, Piano, Upload } from 'lucide-react';
 import { useUIStore } from '@store/useUIStore';
 import { discardRecovery, restoreRecovery } from '../../services/projectService';
 import { importFromDialog } from '../../services/mediaService';
@@ -27,7 +27,16 @@ const MODES = [
     },
   },
   {
-    title: 'Сделать поющий мем', description: 'Запиши голос или выбери видео, чтобы спеть фразу.',
+    title: 'Написать мелодию', description: 'Выбери тембр, расставь ноты или добавь свой сэмпл.',
+    icon: Piano, color: 'text-track-melody', background: 'bg-track-melody/15',
+    start: () => {
+      const ui = useUIStore.getState();
+      ui.setDrawerTab('instrument');
+      ui.setDrawerOpen(true);
+    },
+  },
+  {
+    title: 'Обработать голос', description: 'Запиши голос или выбери видео, чтобы спеть фразу.',
     icon: Mic, color: 'text-track-vocal', background: 'bg-track-vocal/15',
     start: openVoiceTools,
   },
@@ -46,7 +55,7 @@ export function WelcomePanel() {
           </div>
         )}
         <h1 className="text-3xl font-bold tracking-tight">Что соберём?</h1>
-        <div className="mt-5 grid gap-3 lg:grid-cols-3">
+        <div className="mt-5 grid gap-3 grid-cols-2 xl:grid-cols-4">
           {MODES.map(({ title, description, icon: Icon, color, background, start }) => (
             <button
               type="button"
