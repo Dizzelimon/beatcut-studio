@@ -16,7 +16,7 @@ export const EFFECT_PRESETS: EffectPresetMeta[] = [
   { id: 'telephone', name: 'Из телефона', shortDesc: 'Эффект рации / старого радио', color: '#FFC93D', defaultIntensity: 0.8 },
   { id: 'echo_delay', name: 'Повтор-эхо', shortDesc: 'Ритмичный хвост повторов', color: '#7C5CFF', defaultIntensity: 0.45 },
   { id: 'sidechain_pump', name: 'Сайдчейн-кач', shortDesc: 'Пульсация громкости под бит', color: '#3DDC97', defaultIntensity: 0.7 },
-  { id: 'phonk_drive', name: 'Мем-перегруз', shortDesc: 'Агрессивный драйв / фонк', color: '#FF4F5E', defaultIntensity: 0.55 },
+  { id: 'phonk_drive', name: 'Насыщение', shortDesc: 'Агрессивный драйв / фонк', color: '#FF4F5E', defaultIntensity: 0.55 },
   { id: 'underwater', name: 'Под водой', shortDesc: 'Приглушённый звук за стеной', color: '#38BDF8', defaultIntensity: 0.7 },
   { id: 'chorus_wide', name: 'Хор / Объём', shortDesc: 'Делает голос шире и плотнее', color: '#FF4FA3', defaultIntensity: 0.6 },
 ];
