@@ -42,7 +42,7 @@ export const TRACK_TYPE_META: Record<TrackType, TrackTypeMeta> = {
   beat: { label: 'Бит', icon: 'Drum', color: '#FF7A3D' },
   melody: { label: 'Мелодия', icon: 'Piano', color: '#3D9BFF' },
   vocal_enjoykin: { label: 'Голос', icon: 'Mic', color: '#FF4FA3' },
-  meme_sfx: { label: 'Мемы и звуки', icon: 'Laugh', color: '#FFC93D' },
+  meme_sfx: { label: 'Звуковые эффекты', icon: 'Laugh', color: '#FFC93D' },
   jam: { label: 'Джем', icon: 'Grid3x3', color: '#3DDC97' },
 };
 
