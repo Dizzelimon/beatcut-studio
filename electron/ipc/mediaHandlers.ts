@@ -105,7 +105,7 @@ export function registerMediaHandlers(): void {
 
   ipcMain.handle(IPC.mediaPickFiles, async (_event, multiple = true): Promise<IpcResult<string[]>> => {
     const res = await dialog.showOpenDialog({
-      title: 'Выбери звуки или видео-мемы',
+      title: 'Выбери аудио или видео',
       properties: multiple ? ['openFile', 'multiSelections'] : ['openFile'],
       filters: [
         {
