@@ -19,7 +19,7 @@ export const ENJOYKIN_MELODY_PRESETS: EnjoykinMelodyPreset[] = [
   { id: 'pop_hit', label: 'Поп-хит', degrees: [0, 2, 4, 3, 2, 0, 4, 2] },
   { id: 'epic_up', label: 'Эпик вверх', degrees: [0, 1, 2, 3, 4, 5, 6, 7] },
   { id: 'sad_wave', label: 'Грустная волна', degrees: [4, 3, 2, 0, 2, 1, 0, -1] },
-  { id: 'meme_bounce', label: 'Мемный кач', degrees: [0, 4, 0, 5, 4, 2, 3, 0] },
+  { id: 'meme_bounce', label: 'Ритмичный вокал', degrees: [0, 4, 0, 5, 4, 2, 3, 0] },
   { id: 'robot_flat', label: 'Робот на одной ноте', degrees: [0, 0, 0, 0, 0, 0, 0, 0] },
 ];
 
