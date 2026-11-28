@@ -4,7 +4,12 @@
 
 ## Скачать
 
-Готовые сборки лежат в [GitHub Releases](https://github.com/Dizzelimon/beatcut-studio/releases). Выбери **Setup** для установки или **Portable** для запуска из любой папки. Сборки выпускаются без цифровой подписи.
+| Платформа | Скачать | Исходники и инструкция |
+| --- | --- | --- |
+| Windows | [BeatCut Studio 1.1.0](https://github.com/Dizzelimon/beatcut-studio/releases/tag/v1.1.0) | В корне репозитория |
+| Android | [BeatCut Mobile 0.2.0](https://github.com/Dizzelimon/beatcut-studio/releases/tag/mobile-v0.2.0) | [Мобильная версия](mobile/) |
+
+Для Windows выбери **Setup** для установки или **Portable** для запуска из любой папки. Сборки Windows выпускаются без цифровой подписи. Для переноса проекта между Windows и Android используй ZIP проекта.
 
 ## Первый запуск
 
