@@ -1,0 +1,95 @@
+name: Publish BeatCut Mobile 0.6.0
+on:
+  push:
+    branches: [android-0.6.0-publish]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: beatcut-mobile-0.6.0
+  cancel-in-progress: false
+
+env:
+  BASE: 6ed300e3a7873e70cd7f43d33f941e5bff23cf9e
+  EXPECTED_TREE: fb37c08b6145b63a7e39ff372623298cdb579e18
+  PATCH_SHA256: deaba70349bf95163bbec02e23660b58e59e2e0e5db0456bff3a85e8274440ee
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify and apply mobile release changes
+        run: |
+          set -euo pipefail
+          git show HEAD:.github/workflows/beatcut-mobile-0.6.0.patch > "$RUNNER_TEMP/beatcut-mobile.patch"
+          echo "$PATCH_SHA256  $RUNNER_TEMP/beatcut-mobile.patch" | sha256sum -c -
+          git checkout --detach "$BASE"
+          git apply --index "$RUNNER_TEMP/beatcut-mobile.patch"
+          test "$(git write-tree)" = "$EXPECTED_TREE"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Ensure Android SDK Platform 35 and Build Tools 35.0.0
+        run: |
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          if [[ ! -f "$SDK/platforms/android-35/android.jar" || ! -x "$SDK/build-tools/35.0.0/aapt2" ]]; then
+            yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+            "$SDK/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          fi
+      - run: npm --prefix mobile ci
+      - run: bash mobile/tools/build-android.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BeatCut-Mobile-Android-APK
+          path: mobile/out/beatcut-mobile-0.6.0.apk
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: BeatCut-Mobile-Android-APK
+          path: "${{ runner.temp }}/beatcut-mobile"
+      - name: Update main and publish the verified APK
+        env:
+          GH_TOKEN: "${{ github.token }}"
+        run: |
+          set -euo pipefail
+          git show HEAD:.github/workflows/beatcut-mobile-0.6.0.patch > "$RUNNER_TEMP/beatcut-mobile.patch"
+          echo "$PATCH_SHA256  $RUNNER_TEMP/beatcut-mobile.patch" | sha256sum -c -
+          git fetch origin main
+          git checkout --detach origin/main
+          if [ "$(git rev-parse HEAD)" = "$BASE" ]; then
+            git apply --index "$RUNNER_TEMP/beatcut-mobile.patch"
+            test "$(git write-tree)" = "$EXPECTED_TREE"
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m 'Release BeatCut Mobile 0.6.0 for Android'
+            git push origin HEAD:main
+          else
+            test "$(git rev-parse HEAD^{tree})" = "$EXPECTED_TREE"
+          fi
+          if ! gh release view mobile-v0.6.0 >/dev/null 2>&1; then
+            apk="$RUNNER_TEMP/beatcut-mobile/beatcut-mobile-0.6.0.apk"
+            test -s "$apk"
+            (cd "$(dirname "$apk")" && sha256sum "$(basename "$apk")") > "$RUNNER_TEMP/SHA256SUMS.txt"
+            gh release create mobile-v0.6.0 "$apk" "$RUNNER_TEMP/SHA256SUMS.txt" \
+              --target "$(git rev-parse HEAD)" --title 'BeatCut Mobile 0.6.0 · Android' --notes-file mobile/RELEASE_NOTES.md
+          fi
