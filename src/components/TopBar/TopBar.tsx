@@ -37,6 +37,7 @@ import {
 } from '../../services/projectService';
 import { IconButton } from '../common/IconButton';
 import { PeakMeter } from './PeakMeter';
+import { UpdateBanner, useWindowsUpdate } from './UpdateBanner';
 import { QuickStart } from './QuickStart';
 import { SettingsMenu } from './SettingsMenu';
 
@@ -58,6 +59,7 @@ function TransportPosition({ beatsPerBar }: { beatsPerBar: number }) {
 }
 
 export function TopBar() {
+  const { update, check, dismiss } = useWindowsUpdate();
   const project = useProjectStore((s) => s.project);
   const dirty = useProjectStore((s) => s.dirty);
   const canUndo = useProjectStore((s) => s.canUndo);
@@ -101,6 +103,8 @@ export function TopBar() {
   const scaleKey = `${project.musicalScale.root}:${project.musicalScale.mode}`;
 
   return (
+    <>
+    {update && <UpdateBanner update={update} onDismiss={dismiss} />}
     <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-line bg-panel px-2 xl:px-3">
       <div className="flex shrink-0 items-center gap-1.5">
         <div className="flex shrink-0 items-center gap-2 pr-0.5">
@@ -305,8 +309,9 @@ export function TopBar() {
           </div>
         </details>
         <SettingsMenu />
-        <QuickStart />
+        <QuickStart onCheckUpdate={() => void check(true)} />
       </div>
     </header>
+    </>
   );
 }
