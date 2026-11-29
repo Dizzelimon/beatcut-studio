@@ -1,0 +1,66 @@
+name: Android APK build & release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/android.yml'
+    tags:
+      - 'mobile-v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Ensure Android SDK Platform 35 and Build Tools 35.0.0
+        run: |
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          if [[ ! -f "$SDK/platforms/android-35/android.jar" || ! -x "$SDK/build-tools/35.0.0/aapt2" ]]; then
+            yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+            "$SDK/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          fi
+      - name: Install mobile dependencies
+        run: npm --prefix mobile ci
+      - name: Build & verify Android APK
+        run: bash mobile/tools/build-android.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BeatCut-Mobile-Android-APK
+          path: mobile/out/*.apk
+          if-no-files-found: error
+      - name: Publish GitHub Release for BeatCut Mobile
+        if: startsWith(github.ref, 'refs/tags/mobile-v') || github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER=$(node -p "require('./mobile/package.json').version")
+          TAG=$([[ "${GITHUB_REF}" == refs/tags/mobile-v* ]] && echo "${GITHUB_REF_NAME}" || echo "mobile-v${VER}")
+          APK=$(ls mobile/out/*.apk | head -n 1)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            if [[ "${GITHUB_REF}" == refs/tags/mobile-v* ]]; then
+              gh release upload "$TAG" "$APK" --clobber
+            else
+              echo "Release $TAG already exists; skipping."
+            fi
+          else
+            gh release create "$TAG" "$APK" \
+              --target "${GITHUB_SHA}" \
+              --title "BeatCut Mobile $VER · Android" \
+              --notes-file mobile/RELEASE_NOTES.md
+          fi

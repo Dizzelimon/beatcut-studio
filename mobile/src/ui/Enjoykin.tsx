@@ -5,6 +5,7 @@ import { ENJOYKIN_MELODY_PRESETS, getScaleNotesInRange, midiToNoteName } from '@
 import { MIN_CLIP_BEATS } from '@shared/defaults';
 import type { AudioClip, MusicalScale } from '@shared/types/project';
 import type { MobileSession, SessionSnapshot } from '../core/session';
+import { sliceAudioRange } from '../core/voice';
 import type { Operation } from './TimelineEditor';
 
 interface Phrase {
@@ -24,10 +25,13 @@ export function Enjoykin({ session, state, clip, disabled, run }: {
   const [active, setActive] = useState(0);
   const [strength, setStrength] = useState(0.85);
   const [melody, setMelody] = useState(ENJOYKIN_MELODY_PRESETS[0].id);
+  const [rhythmic, setRhythmic] = useState(false);
+  const [stepBeats, setStepBeats] = useState(0.5);
   const valid = phrase?.clip === clip && phrase.scale === scale && phrase.bpm === bpm ? phrase : null;
   const syllable = valid?.plan[active];
   const originalId = `voice-original-${clip.id}`;
   const singingId = `voice-singing-${clip.id}`;
+  const syllableId = `voice-syllable-${clip.id}-${active}`;
   const analyze = async (): Promise<Phrase> => {
     const source = AudioEngine.instance.getBuffer(clip.assetId);
     if (!source) throw new Error('Звук клипа недоступен.');
@@ -45,7 +49,7 @@ export function Enjoykin({ session, state, clip, disabled, run }: {
     const plan = preset ? melodyFor(candidate.plan, scale, preset.degrees) :
       scaleOnly ? await (await import('../core/voice')).detectPhrase(candidate.original, scale) : candidate.plan;
     if (scaleOnly) setMelody('custom');
-    const output = await singPhrase(candidate.original, plan, strength);
+    const output = await singPhrase(candidate.original, plan, strength, rhythmic ? bpm : undefined, stepBeats);
     setPhrase({ ...candidate, plan });
     if (!valid) setActive(0);
     setSinging(output);
@@ -61,8 +65,17 @@ export function Enjoykin({ session, state, clip, disabled, run }: {
           {ENJOYKIN_MELODY_PRESETS.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
           <option value="custom">Ноты слогов / автотюн</option>
         </select></label>
-        <label>Сила обработки<input type="range" min={0} max={1} step={0.05} value={strength}
+        <label>Сила обработки ({Math.round(strength * 100)}%)<input type="range" min={0} max={1} step={0.05} value={strength}
           onChange={(event) => { setStrength(event.currentTarget.valueAsNumber); setSinging(null); }} /></label>
+      </div>
+      <div className="fields">
+        <label className="check-line"><input type="checkbox" checked={rhythmic}
+          onChange={(e) => { setRhythmic(e.target.checked); setSinging(null); }} /> В ритм (YTPMV)</label>
+        {rhythmic && <label>Шаг слогов<select value={stepBeats} onChange={(e) => { setStepBeats(Number(e.target.value)); setSinging(null); }}>
+          <option value={0.25}>¼ доли (быстро)</option>
+          <option value={0.5}>½ доли</option>
+          <option value={1}>1 доля (ровно)</option>
+        </select></label>}
       </div>
       <div className="toolbar">
         <button className="secondary" onClick={() => void run(async () => {
@@ -92,10 +105,18 @@ export function Enjoykin({ session, state, clip, disabled, run }: {
               .map((note) => <option key={note} value={note}>{midiToNoteName(note)}</option>)}
           </select></label>}
         </div>
-        {syllable && <button className="secondary" onClick={() => {
-          const beat = clip.startBeat + syllable.startSeconds * bpm / 60 / clip.playbackRate;
-          if (beat - clip.startBeat >= MIN_CLIP_BEATS) session.seek(beat);
-        }}>К началу слога</button>}
+        {syllable && <div className="toolbar">
+          <button type="button" className="secondary" onClick={() => {
+            const slice = sliceAudioRange(valid.original, syllable.startSeconds, syllable.endSeconds);
+            void run(() => session.preview(syllableId, slice));
+          }}>
+            {state.previewId === syllableId ? 'Стоп слог' : 'Послушать слог'}
+          </button>
+          <button type="button" className="secondary" onClick={() => {
+            const beat = clip.startBeat + syllable.startSeconds * bpm / 60 / clip.playbackRate;
+            if (beat - clip.startBeat >= MIN_CLIP_BEATS) session.seek(beat);
+          }}>К началу слога</button>
+        </div>}
         <div className="toolbar">
           <button className="secondary" onClick={() => void run(() => session.preview(originalId, valid.original))}>
             {state.previewId === originalId ? 'Стоп' : 'Оригинал'}</button>
@@ -106,8 +127,11 @@ export function Enjoykin({ session, state, clip, disabled, run }: {
             void run(async () => {
               session.stop();
               const beatsPerSourceSecond = bpm / 60 / clip.playbackRate;
+              const targetDuration = rhythmic
+                ? Math.min(1024 - clip.startBeat, singing.duration * beatsPerSourceSecond)
+                : Math.min(clip.durationBeats, singing.duration * beatsPerSourceSecond);
               session.saveProcessedClip(clip.id, `${clip.name.replace(/ \(Enjoykin\)$/, '')} (Enjoykin)`, singing, {
-                durationBeats: Math.min(clip.durationBeats, singing.duration * beatsPerSourceSecond),
+                durationBeats: targetDuration,
                 enjoykinData: {
                   autoTuneEnabled: true,
                   pitchCurve: valid.plan.map((part) => ({

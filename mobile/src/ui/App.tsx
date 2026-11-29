@@ -4,10 +4,12 @@ import { BEAT_GENRES, BEAT_PRESETS, type BeatGenre } from '@audio/BeatCatalog';
 import { AudioEngine } from '@audio/AudioEngine';
 import { NOTE_NAMES } from '@audio/dsp/MusicTheory';
 import { MAX_BPM, MIN_BPM, MOOD_PRESETS } from '@shared/defaults';
+import type { ExportLoudnessMode } from '@shared/types/audio';
 import type { MediaAsset, NoteName, Project, ScaleMode } from '@shared/types/project';
 import { EDITOR_DEFAULTS, readPreferences, savePreferences, type EditorPreferences, type MobileTheme, type SnapGrid } from '../core/editorPreferences';
 import { MAX_PROJECT_BYTES, readBundle, safeName, writeBundle } from '../core/projectArchive';
 import { MobileSession, type AudioFormat } from '../core/session';
+import { MOBILE_TEMPLATES } from '../core/templates';
 import { Slider, TimelineEditor } from './TimelineEditor';
 import { InstrumentPanel } from './InstrumentPanel';
 import { SoundLibrary } from './SoundLibrary';
@@ -35,18 +37,26 @@ const PAGES = [
 
 function PeakMeter() {
   const ref = useRef<HTMLSpanElement>(null);
+  const limRef = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     let frame = 0;
     let level = 0;
     const draw = () => {
       level = Math.max(level * 0.92, AudioEngine.instance.readMasterPeak());
       if (ref.current) ref.current.style.transform = `scaleX(${Math.min(1, level)})`;
+      if (limRef.current) {
+        const hot = AudioEngine.instance.readLimiterReduction() < -3;
+        limRef.current.className = `lim-badge ${hot ? 'hot' : ''}`;
+      }
       frame = requestAnimationFrame(draw);
     };
     frame = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(frame);
   }, []);
-  return <div className="meter" aria-hidden="true"><span ref={ref} /></div>;
+  return <div style={{ display: 'flex', alignItems: 'center', gap: '.45rem' }}>
+    <div className="meter" style={{ flex: 1 }} aria-hidden="true"><span ref={ref} /></div>
+    <span ref={limRef} className="lim-badge" title="Лимитер мастер-шины защищает от клиппинга">LIM</span>
+  </div>;
 }
 
 const SCALES: Record<ScaleMode, string> = { major: 'Мажор', minor: 'Минор', phrygian: 'Фригийский', pentatonic_minor: 'Минорная пентатоника' };
@@ -117,12 +127,16 @@ const ACCENT_OPTIONS = [
 export function App() {
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const { project, mode, pads, recording } = state;
-  const pattern = project.beatPatterns[0];
+  const activePatternIdx = Math.min(state.activePatternIndex, Math.max(0, project.beatPatterns.length - 1));
+  const pattern = project.beatPatterns[activePatternIdx] ?? project.beatPatterns[0];
   const [page, setPage] = useState<Page>('beat');
   const [genre, setGenre] = useState<BeatGenre | 'all'>('all');
   const [presetId, setPresetId] = useState('');
   const [step, setStep] = useState(-1);
   const [selected, setSelected] = useState('');
+  const [editingBeatId, setEditingBeatId] = useState<string | null>(null);
+  const [stepVelMode, setStepVelMode] = useState(false);
+  const [adaptTempo, setAdaptTempo] = useState(false);
   const [preferences, setPreferences] = useState(readPreferences);
   const format = preferences.format;
   const [instrumentRequest, setInstrumentRequest] = useState<{ id: string } | null>(null);
@@ -165,6 +179,7 @@ export function App() {
   useEffect(() => {
     setInstrumentRequest(null);
     setInstrumentSample(null);
+    setEditingBeatId(null);
   }, [project.id]);
 
   const report = async (action: Operation): Promise<void> => {
@@ -281,7 +296,7 @@ export function App() {
 
   const exportAudio = (kind: 'beat' | 'project' | 'jam') => run(async () => {
     const name = kind === 'beat' ? pattern.name : kind === 'jam' ? `${project.name} — джем` : project.name;
-    const bytes = kind === 'beat' ? await session.exportBeat(format) : await session.exportProject(format, kind === 'jam');
+    const bytes = kind === 'beat' ? await session.exportBeat(format) : await session.exportProject(format, kind === 'jam', preferences.exportNormalize);
     return saveFile(`${safeName(name)}.${format}`, format === 'mp3' ? 'audio/mpeg' : 'audio/wav', bytes);
   });
   const hasClips = project.tracks.some(({ clips }) => clips.length > 0);
@@ -299,7 +314,7 @@ export function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <div className="brand"><span className="brand-icon"><AudioLines size={20} /></span><div><strong>BeatCut</strong><small>Mobile</small></div></div>
+        <div className="brand"><span className="brand-icon"><AudioLines size={20} /></span><div><strong>BeatCut</strong><small>Mobile 0.4</small></div></div>
         <label className="tempo">
           <span>BPM</span>
           <input
@@ -307,7 +322,7 @@ export function App() {
             disabled={busy || recording} key={project.bpm} defaultValue={project.bpm}
             onBlur={(event) => {
               const input = event.currentTarget;
-              if (input.valueAsNumber !== project.bpm) session.setTempo(input.valueAsNumber);
+              if (input.valueAsNumber !== project.bpm) session.setTempo(input.valueAsNumber, adaptTempo);
               input.value = String(session.getSnapshot().project.bpm);
             }}
             onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
@@ -321,8 +336,21 @@ export function App() {
         {help && <section className="panel project-panel guide" aria-label="Быстрый старт">
           <h2>Собери первый трек</h2>
           <ol><li>Открой <b>Звуки</b> и загрузи стартовый набор или свой аудио- или видеофайл.</li>
-            <li>В <b>Битах</b> выбери ритм. В <b>Синтезаторе</b> нажми «Пример» или расставь свои ноты.</li>
-            <li>В <b>Проекте</b> выбери клип, открой <b>Режим Enjoykin</b> и нажми «Спеть фразу!».</li></ol>
+            <li>В <b>Битах</b> выбери ритм. В <b>Синтезаторе</b> выбери штамп аккордов или расставь ноты в тон.</li>
+            <li>В <b>Проекте</b> коснись клипа (долгое нажатие выделяет несколько), открой <b>Enjoykin</b> или накрути EQ в микшере.</li></ol>
+          <div className="toolbar">
+            {MOBILE_TEMPLATES.map((tpl) => (
+              <button key={tpl.id} type="button" className="secondary" disabled={busy || recording}
+                onClick={() => void run(async () => {
+                  await session.applyTemplate(tpl);
+                  setPage('project');
+                  hideHelp();
+                  return `Шаблон «${tpl.title}» готов! Нажми «Слушать проект».`;
+                })}>
+                {tpl.title}
+              </button>
+            ))}
+          </div>
           <button className="primary" onClick={hideHelp}>Поехали!</button>
         </section>}
         {details && <section className="panel project-panel">
@@ -331,6 +359,8 @@ export function App() {
             <button className="secondary" disabled={busy || recording || !state.canRedo} onClick={() => session.redo()}><Redo2 size={17} /> Повторить</button>
             <button className="secondary" disabled={busy || recording} onClick={() => session.tapTempo()}>Натапать BPM</button>
           </div>
+          <label className="check-line"><input type="checkbox" checked={adaptTempo}
+            onChange={(e) => setAdaptTempo(e.target.checked)} /> Подгонять длину клипов при смене BPM</label>
           <div className="fields">
             <label>Основная нота<select value={project.musicalScale.root} disabled={busy || recording}
               onChange={(event) => changeScale(event.target.value as NoteName, project.musicalScale.mode)}>
@@ -367,6 +397,14 @@ export function App() {
                 onChange={(e) => updatePreferences({ clipEdges: e.target.checked })} /> Привязка к клипам и курсору</label>
               <label className="check-line"><input type="checkbox" checked={preferences.startupGuide}
                 onChange={(e) => updatePreferences({ startupGuide: e.target.checked })} /> Подсказки при запуске</label>
+              <label className="check-line"><input type="checkbox" checked={preferences.beginnerGuide}
+                onChange={(e) => updatePreferences({ beginnerGuide: e.target.checked })} /> Гид новичка в проекте</label>
+              <label>Громкость экспорта<select value={preferences.exportNormalize}
+                onChange={(e) => updatePreferences({ exportNormalize: e.target.value as ExportLoudnessMode })}>
+                <option value="lufs14">-14 LUFS (стриминг / TikTok / YouTube)</option>
+                <option value="peak">Пик -1 дБ (максимум без клипа)</option>
+                <option value="off">Без нормализации</option>
+              </select></label>
               <label>Тема интерфейса<select value={preferences.theme}
                 onChange={(e) => updatePreferences({ theme: e.target.value as MobileTheme })}>
                 <option value="studio">Студия (тёмная)</option>
@@ -425,6 +463,19 @@ export function App() {
             </section>
 
             <div className="toolbar">
+              {project.beatPatterns.map((pat, idx) => (
+                <button key={pat.id} type="button" className="secondary"
+                  aria-pressed={idx === activePatternIdx}
+                  onClick={() => session.selectPattern(idx)}>
+                  {idx + 1}. {pat.name}
+                </button>
+              ))}
+              <button type="button" className="secondary" disabled={busy} onClick={() => session.addBeatPattern()}>+ Копия</button>
+              {project.beatPatterns.length > 1 && <button type="button" className="danger" disabled={busy}
+                onClick={() => session.removeBeatPattern()}>Удалить</button>}
+            </div>
+
+            <div className="toolbar">
               <button className="primary" aria-pressed={mode === 'beat'} disabled={busy || recording} onClick={() => void report(() => session.togglePlayback('beat'))}>
                 {mode === 'beat' ? <Square size={17} /> : <Play size={17} />}{mode === 'beat' ? 'Остановить' : 'Слушать бит'}
               </button>
@@ -434,6 +485,8 @@ export function App() {
             <div className="toolbar">
               <button className="secondary" disabled={busy} onClick={() => session.addBeatLane()}>Добавить звук</button>
               <button className="secondary" disabled={busy} onClick={() => session.clearSteps()}>Очистить шаги</button>
+              <button className="secondary" disabled={busy} aria-pressed={stepVelMode}
+                onClick={() => setStepVelMode((v) => !v)}>Сила шагов</button>
               <button className="secondary" disabled={busy} aria-pressed={state.beatLive} onClick={() => session.setBeatLive(!state.beatLive)}>Играть бит вместе с проектом</button>
             </div>
             <fieldset disabled={busy}>
@@ -448,18 +501,25 @@ export function App() {
                     <SoundPicker label="Звук дорожки" value={lane.assetId} assets={project.assets} disabled={busy} onChange={(id) => session.assignLane(lane.id, id)} />
                   </header>
                   <div className="steps" role="group" aria-label={lane.name}>
-                    {lane.steps.map((value, index) => (
-                      <button
-                        key={index} type="button" aria-label={`${lane.name}, шаг ${index + 1}`}
-                        aria-pressed={value.active} disabled={busy}
-                        className={`step ${value.active ? 'enabled' : ''} ${step === index ? 'playing' : ''}`}
-                        onClick={() => session.toggleStep(lane.id, index)}
-                      >{index + 1}</button>
-                    ))}
+                    {lane.steps.map((value, index) => {
+                      const velClass = value.active
+                        ? value.velocity < 0.5 ? 'vel-low' : value.velocity < 0.8 ? 'vel-mid' : ''
+                        : '';
+                      return (
+                        <button
+                          key={index} type="button" aria-label={`${lane.name}, шаг ${index + 1}`}
+                          aria-pressed={value.active} disabled={busy}
+                          className={`step ${value.active ? 'enabled' : ''} ${velClass} ${step === index ? 'playing' : ''}`}
+                          onClick={() => stepVelMode ? session.cycleStepVelocity(lane.id, index) : session.toggleStep(lane.id, index)}
+                        >{stepVelMode && value.active ? `${Math.round(value.velocity * 100)}` : index + 1}</button>
+                      );
+                    })}
                   </div>
                   <details><summary>Настройки звука</summary>
                     <div className="toolbar">
                       <button className="secondary" disabled={busy || recording} onClick={() => void report(() => session.previewBeatLane(laneIndex))}>Послушать звук</button>
+                      <button type="button" className="secondary" disabled={busy} onClick={() => session.fillBeatLaneInterval(lane.id, 2)}>Заполнить ½</button>
+                      <button type="button" className="secondary" disabled={busy} onClick={() => session.fillBeatLaneInterval(lane.id, 4)}>Заполнить ¼</button>
                       <button className="secondary" disabled={busy} aria-pressed={lane.muted} onClick={() => session.updateBeatLane(lane.id, { muted: !lane.muted })}>Приглушить</button>
                       <button className="secondary" disabled={busy} onClick={() => session.removeBeatLane(lane.id)}>Убрать звук</button>
                     </div>
@@ -471,10 +531,19 @@ export function App() {
             </section>
             <div className="toolbar">
               <button className="secondary" disabled={busy} onClick={() => void run(async () => {
-                await session.addBeatToProject();
+                const clipId = await session.addBeatToProject();
+                setEditingBeatId(clipId);
+                setSelected(clipId);
                 setPage('project');
                 return 'Два такта добавлены в проект.';
               })}><Plus size={18} /> В проект</button>
+              {editingBeatId && project.tracks.some((t) => t.clips.some((c) => c.id === editingBeatId)) && (
+                <button className="primary" disabled={busy} onClick={() => void run(async () => {
+                  await session.addBeatToProject(editingBeatId);
+                  setPage('project');
+                  return 'Бит-клип обновлён!';
+                })}>Обновить клип бита</button>
+              )}
               <button className="secondary" disabled={busy} onClick={() => void exportAudio('beat')}><Download size={18} /> Скачать бит</button>
               {formatPicker}
             </div>
@@ -526,6 +595,9 @@ export function App() {
                         session.updatePad(pad.id, { loopBars: Number(event.target.value) })}>
                         {Array.from({ length: 16 }, (_, index) => <option key={index} value={index + 1}>{index + 1} такт.</option>)}
                       </select></label>
+                      <Slider label={`Громкость пэда (${Math.round((pad.volume ?? 0.9) * 100)}%)`}
+                        value={pad.volume ?? 0.9} max={1.5} step={0.05}
+                        onValue={(volume) => session.updatePad(pad.id, { volume })} />
                       <label>Играть по очереди<select value={pad.group ?? ''} disabled={busy || recording} onChange={(event) =>
                         session.updatePad(pad.id, { group: event.target.value || null })}>
                         <option value="">Без группы</option>
@@ -592,10 +664,56 @@ export function App() {
                   if (mayReplace()) void run(async () => { await session.reset(); setSelected(''); return 'Новый проект открыт.'; });
                 }}><Plus size={17} /> Новый</button>
               </div>
+              <details>
+                <summary>Шаблон трека в 1 клик</summary>
+                <div className="toolbar">
+                  {MOBILE_TEMPLATES.map((tpl) => (
+                    <button key={tpl.id} type="button" className="secondary" disabled={busy || recording}
+                      onClick={() => {
+                        if (mayReplace()) void run(async () => {
+                          await session.applyTemplate(tpl);
+                          setSelected('');
+                          return `Шаблон «${tpl.title}» готов!`;
+                        });
+                      }}>
+                      {tpl.title}
+                    </button>
+                  ))}
+                </div>
+              </details>
               <button className="secondary fill" disabled={busy} onClick={() => void run(async () => saveFile(
                 `${safeName(project.name)}.zip`, 'application/zip', writeBundle(session.bundle()),
               ))}><Download size={17} /> ZIP для переноса на ПК</button>
             </section>
+
+            {preferences.beginnerGuide && (() => {
+              const hasAssets = project.assets.length > 0;
+              const hasAnyClips = project.tracks.some((t) => t.clips.length > 0);
+              const hasMelOrVoice = project.tracks.some((t) =>
+                t.clips.some((c) => c.enjoykinData?.autoTuneEnabled || project.assets.find((a) => a.id === c.assetId)?.instrument));
+              const hasMix = project.tracks.some((t) => t.effects.some((fx) => fx.enabled) || t.eq?.enabled || t.compressor?.enabled);
+              const guideSteps = [
+                { done: hasAssets, label: '1. Добавь звуки или видео', go: () => setPage('sounds') },
+                { done: hasAnyClips, label: '2. Поставь бит или сэмпл', go: () => setPage('beat') },
+                { done: hasMelOrVoice, label: '3. Напиши мелодию / Enjoykin', go: () => setPage('instrument') },
+                { done: hasMix, label: '4. Включи эффект или EQ в микшере', go: () => {} },
+              ];
+              const doneCount = guideSteps.filter((s) => s.done).length;
+              if (doneCount === guideSteps.length) return null;
+              return <section className="panel project-panel guide" aria-label="Гид новичка">
+                <div className="section-heading">
+                  <h2>Гид новичка ({doneCount}/{guideSteps.length})</h2>
+                  <button type="button" className="secondary" onClick={() => updatePreferences({ beginnerGuide: false })}>Скрыть</button>
+                </div>
+                <div className="toolbar">
+                  {guideSteps.map((s) => (
+                    <button key={s.label} type="button" className="secondary" aria-pressed={s.done} onClick={s.go}>
+                      {s.done ? '✓ ' : ''}{s.label}
+                    </button>
+                  ))}
+                </div>
+              </section>;
+            })()}
 
             <div className="toolbar">
               <button className="primary" disabled={busy || !hasClips || recording} aria-pressed={mode === 'project'}
@@ -607,7 +725,14 @@ export function App() {
               {formatPicker}
             </div>
             <TimelineEditor session={session} state={state} disabled={busy || recording} run={run} selected={selected} setSelected={setSelected}
-              preferences={preferences} onPreferences={updatePreferences} onInstrument={(id) => { setInstrumentRequest({ id }); setPage('instrument'); }} />
+              preferences={preferences} onPreferences={updatePreferences}
+              onInstrument={(id) => { setInstrumentRequest({ id }); setPage('instrument'); }}
+              onBeatPattern={(clipId) => {
+                if (session.loadBeatPatternFromClip(clipId)) {
+                  setEditingBeatId(clipId);
+                  setPage('beat');
+                }
+              }} />
           </>
         )}
       </main>

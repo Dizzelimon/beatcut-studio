@@ -147,10 +147,11 @@ export function Slider({ label, value, min = 0, max = 1, step = 0.01, onValue }:
     onChange={(event) => onValue(event.currentTarget.valueAsNumber)} /></label>;
 }
 
-export function TimelineEditor({ session, state, disabled, run, selected, setSelected, preferences, onPreferences, onInstrument }: {
+export function TimelineEditor({ session, state, disabled, run, selected, setSelected, preferences, onPreferences, onInstrument, onBeatPattern }: {
   session: MobileSession; state: SessionSnapshot; disabled: boolean; run: Operation;
   selected: string; setSelected: (id: string) => void; preferences: EditorPreferences;
   onPreferences: (patch: Partial<EditorPreferences>) => void; onInstrument: (id: string) => void;
+  onBeatPattern?: (clipId: string) => void;
 }) {
   const { project, cursor, loop, mode } = state;
   const { zoom } = preferences;
@@ -360,19 +361,21 @@ export function TimelineEditor({ session, state, disabled, run, selected, setSel
       <fieldset disabled={disabled}>
         <div className="toolbar">
           <button className="secondary" onClick={() => void run(async () => {
-            session.reverseClip(selected); return 'Клип развёрнут. Исходник остался в звуках.';
+            session.reverseClip(selection.clip.id); return 'Клип развёрнут. Исходник остался в звуках.';
           })}>Развернуть звук</button>
           <button className="secondary" onClick={() => void run(async () => {
-            session.normalizeClip(selected); return 'Громкость клипа выровнена.';
+            session.normalizeClip(selection.clip.id); return 'Громкость клипа выровнена.';
           })}>Выровнять громкость</button>
           {assets.get(selection.clip.assetId)?.instrument && <button className="primary"
-            onClick={() => onInstrument(selected)}>Открыть ноты клипа</button>}
-          <button className="secondary" onClick={() => void run(async () => { session.splitClip(selected); })}>Разрезать у курсора</button>
-          <button className="secondary" onClick={() => void run(async () => session.duplicateClip(selected))}>Копировать рядом</button>
-          <button className="secondary" onClick={() => void run(async () => session.trimSilence(selected))}>Убрать тишину</button>
-          <button className="danger" onClick={() => session.removeClip(selected)}>Удалить клип</button>
+            onClick={() => onInstrument(selection.clip.id)}>Открыть ноты клипа</button>}
+          {assets.get(selection.clip.assetId)?.beatPattern && onBeatPattern && <button className="primary"
+            onClick={() => onBeatPattern(selection.clip.id)}>Открыть бит клипа</button>}
+          <button className="secondary" onClick={() => void run(async () => { session.splitClip(selection.clip.id); })}>Разрезать у курсора</button>
+          <button className="secondary" onClick={() => void run(async () => session.duplicateClip(selection.clip.id))}>Копировать рядом</button>
+          <button className="secondary" onClick={() => void run(async () => session.trimSilence(selection.clip.id))}>Убрать тишину</button>
+          <button className="danger" onClick={() => session.removeClip(selection.clip.id)}>Удалить клип</button>
         </div>
-        <label>Дорожка<select value={selection.track.id} onChange={(event) => session.moveClipToTrack(selected, event.target.value)}>
+        <label>Дорожка<select value={selection.track.id} onChange={(event) => session.moveClipToTrack(selection.clip.id, event.target.value)}>
           {project.tracks.map(({ id, name }) => <option value={id} key={id}>{name}</option>)}
         </select></label>
         <ClipSettings clip={selection.clip} bpm={project.bpm} session={session} run={run} />
@@ -430,7 +433,29 @@ function ClipSettings({ clip, bpm, session, run }: { clip: AudioClip; bpm: numbe
         return 'Скорость применена с сохранением тона.';
       })}>Применить скорость без смены тона</button>
     </div>
-  </details></>;
+  </details>
+  {clip.video && <details><summary>Видео-настройки (перенос с ПК)</summary>
+    <div className="toolbar">
+      <button type="button" className="secondary" aria-pressed={!!clip.video.muted}
+        onClick={() => session.updateClip(clip.id, { video: { ...clip.video!, muted: !clip.video!.muted } })}>
+        {clip.video.muted ? 'Звук видео выкл' : 'Приглушить звук видео'}
+      </button>
+      <button type="button" className="secondary" aria-pressed={!!clip.video.pulseToBeat}
+        onClick={() => session.updateClip(clip.id, { video: { ...clip.video!, pulseToBeat: !clip.video!.pulseToBeat } })}>
+        Beat Pulse
+      </button>
+    </div>
+    <label>Видеофильтр<select value={clip.video.filter ?? 'none'}
+      onChange={(e) => session.updateClip(clip.id, { video: { ...clip.video!, filter: e.target.value as NonNullable<AudioClip['video']>['filter'] } })}>
+      <option value="none">Оригинал</option>
+      <option value="bw">Ч/Б</option>
+      <option value="warm">Тёплый</option>
+      <option value="cool">Холодный</option>
+      <option value="contrast">Контраст</option>
+      <option value="vivid">Насыщенный</option>
+      <option value="vignette">Виньетка</option>
+    </select></label>
+  </details>}</>;
 }
 
 function Mixer({ track, session, disabled, assets, run }: {

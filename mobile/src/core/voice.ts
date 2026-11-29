@@ -1,8 +1,11 @@
-import { EnjoykinPitchEngine, type SyllablePitchPlan } from '@audio/dsp/EnjoykinPitchEngine';
+import type { SyllablePitchPlan } from '@audio/dsp/EnjoykinPitchEngine';
 import { scaleDegreeToMidi } from '@audio/dsp/MusicTheory';
+import {
+  buildSyllablePlanAsync,
+  renderSyllablePlanAsync,
+  stretchAudioBufferAsync,
+} from '@audio/dsp/pitchWorkerClient';
 import type { AudioClip, MusicalScale } from '@shared/types/project';
-
-const engine = new EnjoykinPitchEngine();
 
 export function extractClipAudio(source: AudioBuffer, clip: AudioClip, bpm: number, limit = 30): AudioBuffer {
   const start = Math.floor(clip.offsetSeconds * source.sampleRate);
@@ -20,14 +23,13 @@ export function extractClipAudio(source: AudioBuffer, clip: AudioClip, bpm: numb
 }
 
 export async function detectPhrase(buffer: AudioBuffer, scale: MusicalScale): Promise<SyllablePitchPlan[]> {
-  // The analysis uses mono at a lower rate. Rendering retains the original stereo and sample rate.
   const sampleRate = 12000;
   const ctx = new OfflineAudioContext(1, Math.ceil(buffer.duration * sampleRate), sampleRate);
   const input = ctx.createBufferSource();
   input.buffer = buffer;
   input.connect(ctx.destination);
   input.start();
-  return engine.buildSyllablePlan(await ctx.startRendering(), scale);
+  return buildSyllablePlanAsync(await ctx.startRendering(), scale);
 }
 
 export function melodyFor(
@@ -41,11 +43,28 @@ export function melodyFor(
   });
 }
 
-export function singPhrase(buffer: AudioBuffer, plan: SyllablePitchPlan[], strength: number): Promise<AudioBuffer> {
-  return engine.renderSyllablePlan(buffer, plan, strength);
+export function singPhrase(
+  buffer: AudioBuffer,
+  plan: SyllablePitchPlan[],
+  strength: number,
+  rhythmicBpm?: number,
+  stepBeats = 0.5,
+): Promise<AudioBuffer> {
+  return renderSyllablePlanAsync(buffer, plan, strength, rhythmicBpm, stepBeats);
+}
+
+export function sliceAudioRange(buffer: AudioBuffer, startSeconds: number, endSeconds: number): AudioBuffer {
+  const s0 = Math.max(0, Math.floor(startSeconds * buffer.sampleRate));
+  const s1 = Math.min(buffer.length, Math.ceil(endSeconds * buffer.sampleRate));
+  const length = Math.max(1, s1 - s0);
+  const out = new AudioBuffer({ length, numberOfChannels: buffer.numberOfChannels, sampleRate: buffer.sampleRate });
+  for (let c = 0; c < buffer.numberOfChannels; c++) {
+    out.copyToChannel(buffer.getChannelData(c).subarray(s0, s0 + length), c);
+  }
+  return out;
 }
 
 export function stretchClipAudio(buffer: AudioBuffer, playbackRate: number, pitchSemitones: number): Promise<AudioBuffer> {
   if (buffer.duration / playbackRate > 180) throw new Error('Результат должен быть не длиннее трёх минут.');
-  return engine.processBuffer({ buffer, playbackRate, pitchSemitones, preservePitch: true });
+  return stretchAudioBufferAsync(buffer, playbackRate, pitchSemitones, true);
 }

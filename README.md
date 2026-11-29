@@ -7,7 +7,7 @@
 | Платформа | Скачать | Исходники и инструкция |
 | --- | --- | --- |
 | Windows | [BeatCut Studio 1.3.0](https://github.com/Dizzelimon/beatcut-studio/releases/tag/v1.3.0) | В корне репозитория |
-| Android | [BeatCut Mobile 0.3.0](https://github.com/Dizzelimon/beatcut-studio/releases/tag/mobile-v0.3.0) | [Мобильная версия 0.4.0 (исходники)](mobile/) |
+| Android | [BeatCut Mobile 0.4.0](https://github.com/Dizzelimon/beatcut-studio/releases/tag/mobile-v0.4.0) | [Мобильная версия 0.4.0](mobile/) |
 
 Для Windows выбери **Setup** для установки или **Portable** для запуска из любой папки. Сборки Windows выпускаются без цифровой подписи. Для переноса проекта между Windows и Android используй ZIP проекта.
 

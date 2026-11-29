@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { strToU8 } from 'fflate';
+import { BEAT_PRESETS } from '../mobile/src/audio/BeatCatalog';
+import { INSTRUMENT_PRESETS } from '../mobile/src/audio/InstrumentEngine';
+import { EFFECT_PRESETS } from '../mobile/src/audio/dsp/EffectPresets';
 import { decodeProject, readBundle, writeBundle } from '../mobile/src/core/projectArchive';
 import { nextClip, resizeClip } from '../mobile/src/core/projectEdits';
+import { EDITOR_DEFAULTS, readPreferences } from '../mobile/src/core/editorPreferences';
+import { MOBILE_TEMPLATES } from '../mobile/src/core/templates';
 import { createDefaultBeatPattern } from '../mobile/src/audio/BeatMakerEngine';
 import { createDefaultJamPads } from '../mobile/src/audio/JamPadsEngine';
-import { createClipDefaults, createEmptyProject, createTrack } from '../mobile/src/shared/defaults';
+import { MOOD_PRESETS, createClipDefaults, createEmptyProject, createTrack } from '../mobile/src/shared/defaults';
 
 test('mobile nextClip and resizeClip preserve split fade-in and clamp left edge', () => {
   const clip = {
@@ -104,4 +109,25 @@ test('decodeProject accepts legacy v1 project JSON without optional new fields',
   assert.equal(decoded.id, 'prj_legacy');
   assert.ok(decoded.jamPads.length > 0);
   assert.ok(decoded.beatPatterns.length > 0);
+});
+
+test('mobile templates reference valid beat, synth, scale, and effect presets', () => {
+  assert.ok(MOBILE_TEMPLATES.length >= 3);
+  for (const tpl of MOBILE_TEMPLATES) {
+    assert.ok(tpl.bpm >= 60 && tpl.bpm <= 200);
+    assert.ok(MOOD_PRESETS[tpl.scaleIndex], `Missing scaleIndex ${tpl.scaleIndex}`);
+    assert.ok(BEAT_PRESETS.some((p) => p.id === tpl.presetId), `Missing beat preset ${tpl.presetId}`);
+    assert.ok(INSTRUMENT_PRESETS[tpl.synthPresetIndex], `Missing synthPresetIndex ${tpl.synthPresetIndex}`);
+    if (tpl.addEffectId) {
+      assert.ok(EFFECT_PRESETS.some((fx) => fx.id === tpl.addEffectId), `Missing effect ${tpl.addEffectId}`);
+    }
+  }
+});
+
+test('readPreferences returns safe defaults without storage and includes new 0.4.0 fields', () => {
+  const prefs = readPreferences();
+  assert.equal(prefs.exportNormalize, EDITOR_DEFAULTS.exportNormalize);
+  assert.equal(prefs.beginnerGuide, true);
+  assert.equal(prefs.theme, 'studio');
+  assert.equal(prefs.accent, '#8a70ff');
 });

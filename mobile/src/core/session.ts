@@ -1,20 +1,22 @@
 import { AudioEngine } from '@audio/AudioEngine';
 import { BEAT_PRESETS, makeCatalogPattern, type BeatGenre, type BeatPreset } from '@audio/BeatCatalog';
-import { createDefaultBeatPattern, renderBeatPatternToBuffer, stepSwingOffsetBeats, triggerLaneStep } from '@audio/BeatMakerEngine';
+import { createDefaultBeatPattern, isBeatPattern, renderBeatPatternToBuffer, stepSwingOffsetBeats, triggerLaneStep } from '@audio/BeatMakerEngine';
 import { renderStarterSample, STARTER_SAMPLES, starterSampleKey, type StarterSample } from '@audio/BuiltInSamplePack';
 import { createDefaultJamPads, JamPadsEngine, type PadRuntimeState } from '@audio/JamPadsEngine';
-import { renderInstrument } from '@audio/InstrumentEngine';
+import { INSTRUMENT_PRESETS, playLiveNote, renderInstrument } from '@audio/InstrumentEngine';
+import { scaleDegreeToMidi } from '@audio/dsp/MusicTheory';
 import { Scheduler } from '@audio/Scheduler';
 import { encodeWav16, renderProjectToBuffer } from '@audio/WavExporter';
 import { computePeaks } from '@audio/WaveformGenerator';
 import { EFFECT_PRESETS, registerAllEffectPresets } from '@audio/dsp/EffectPresets';
-import { clamp, createClipDefaults, createEmptyProject, createId, createTrack, DEFAULT_TRACK_COMPRESSOR, DEFAULT_TRACK_EQ, MAX_BPM, MIN_BPM } from '@shared/defaults';
+import { MOOD_PRESETS, clamp, createClipDefaults, createEmptyProject, createId, createTrack, DEFAULT_TRACK_COMPRESSOR, DEFAULT_TRACK_EQ, MAX_BPM, MIN_BPM } from '@shared/defaults';
 import type { AudioClip, BeatPattern, JamPadSlot, MediaAsset, MusicalScale, Project, Track, TrackCompressorSettings, TrackEqSettings, TrackType } from '@shared/types/project';
 import { measureSilence } from '@audio/SilenceTrimmer';
-import { isInstrumentSequence, type InstrumentSequence } from '@shared/types/instrument';
-import type { LoopRegion } from '@shared/types/audio';
+import { isInstrumentSequence, type InstrumentPatch, type InstrumentSequence } from '@shared/types/instrument';
+import type { ExportLoudnessMode, LoopRegion } from '@shared/types/audio';
 import { endBeat, findClip, fitClip, MAX_TRACK_BEATS, minimumClipBeats, nextClip, offsetClip, resizeClip, type ClipGesture } from './projectEdits';
 import { MAX_AUDIO_BYTES, MAX_AUDIO_SECONDS, MAX_PROJECT_BYTES, type ProjectBundle } from './projectArchive';
+import type { MobileTemplate } from './templates';
 
 type Mode = 'beat' | 'pads' | 'project' | 'jam';
 export type AudioFormat = 'wav' | 'mp3';
@@ -47,6 +49,7 @@ export interface SessionSnapshot {
   metronome: boolean;
   beatLive: boolean;
   jamIsolated: boolean;
+  activePatternIndex: number;
 }
 
 const STARTER_PADS = [
@@ -78,7 +81,7 @@ export class MobileSession {
       project: newProject(),
       mode: null, pads: {}, recording: false, recordedCount: 0, unavailable: 0,
       canUndo: false, canRedo: false, soloPadId: null, previewId: null, cursor: 0,
-      loop: NO_LOOP, metronome: false, beatLive: false, jamIsolated: true,
+      loop: NO_LOOP, metronome: false, beatLive: false, jamIsolated: true, activePatternIndex: 0,
     };
     this.jam = new JamPadsEngine(
       () => {
@@ -134,7 +137,9 @@ export class MobileSession {
   }
 
   private get pattern(): BeatPattern {
-    return this.snapshot.project.beatPatterns[0];
+    const list = this.snapshot.project.beatPatterns;
+    const idx = clamp(this.snapshot.activePatternIndex, 0, Math.max(0, list.length - 1));
+    return list[idx] ?? list[0];
   }
 
   private audioProject(): Project {
@@ -145,7 +150,8 @@ export class MobileSession {
 
   private setProject(project: Project): void {
     this.audio.setMasterVolume(project.masterVolume ?? 1);
-    this.publish({ project, canUndo: this.past.length > 0, canRedo: this.future.length > 0,
+    const activePatternIndex = clamp(this.snapshot.activePatternIndex, 0, Math.max(0, project.beatPatterns.length - 1));
+    this.publish({ project, activePatternIndex, canUndo: this.past.length > 0, canRedo: this.future.length > 0,
       unavailable: project.assets.filter(({ id }) => !this.audio.hasBuffer(id)).length });
     if (this.snapshot.mode === 'project' && !project.tracks.some((track) => track.clips.length)) this.stop();
     else if (this.snapshot.mode) this.scheduler.syncProject();
@@ -236,13 +242,30 @@ export class MobileSession {
     await this.load({ project: newProject(), files: new Map() });
   }
 
-  setTempo(bpm: number): boolean {
+  setTempo(bpm: number, adaptClips = false): boolean {
     if (!Number.isFinite(bpm)) return false;
     if (this.snapshot.recording) return false;
+    const { project } = this.snapshot;
     const tempo = clamp(Math.round(bpm), MIN_BPM, MAX_BPM);
-    if (tempo !== this.snapshot.project.bpm) {
+    if (tempo !== project.bpm) {
       this.stop();
-      this.change({ ...this.snapshot.project, bpm: tempo }, 'tempo');
+      if (!adaptClips) {
+        this.change({ ...project, bpm: tempo }, 'tempo');
+      } else {
+        const ratio = tempo / project.bpm;
+        this.change({
+          ...project,
+          bpm: tempo,
+          tracks: project.tracks.map((track) => ({
+            ...track,
+            clips: track.clips.map((clip) => fitClip({
+              ...clip,
+              startBeat: clip.startBeat * ratio,
+              durationBeats: clip.loop ? clip.durationBeats : clip.durationBeats * ratio,
+            }, tempo)),
+          })),
+        }, 'tempo');
+      }
     }
     return true;
   }
@@ -251,12 +274,90 @@ export class MobileSession {
     const { project, recording } = this.snapshot;
     if (recording) return;
     this.stop();
-    this.change({ ...project, bpm: preset.bpm, beatPatterns: [makeCatalogPattern(preset, this.pattern), ...project.beatPatterns.slice(1)] });
+    const idx = clamp(this.snapshot.activePatternIndex, 0, Math.max(0, project.beatPatterns.length - 1));
+    const updated = makeCatalogPattern(preset, this.pattern);
+    this.change({
+      ...project,
+      bpm: preset.bpm,
+      beatPatterns: project.beatPatterns.map((pat, i) => (i === idx ? updated : pat)),
+    });
   }
 
   private changePattern(pattern: BeatPattern): void {
     const { project } = this.snapshot;
-    this.change({ ...project, beatPatterns: [pattern, ...project.beatPatterns.slice(1)] });
+    const idx = clamp(this.snapshot.activePatternIndex, 0, Math.max(0, project.beatPatterns.length - 1));
+    this.change({
+      ...project,
+      beatPatterns: project.beatPatterns.map((pat, i) => (i === idx ? pattern : pat)),
+    });
+  }
+
+  selectPattern(index: number): void {
+    const maxIdx = Math.max(0, this.snapshot.project.beatPatterns.length - 1);
+    this.publish({ activePatternIndex: clamp(Math.floor(index), 0, maxIdx) });
+  }
+
+  addBeatPattern(): void {
+    const { project } = this.snapshot;
+    if (project.beatPatterns.length >= 16) return;
+    const base = this.pattern;
+    const copy: BeatPattern = {
+      ...structuredClone(base),
+      id: createId('pat'),
+      name: `Паттерн ${project.beatPatterns.length + 1}`,
+      lanes: base.lanes.map((lane) => ({ ...structuredClone(lane), id: createId('ln') })),
+    };
+    const nextIdx = project.beatPatterns.length;
+    this.change({ ...project, beatPatterns: [...project.beatPatterns, copy] });
+    this.publish({ activePatternIndex: nextIdx });
+  }
+
+  removeBeatPattern(): void {
+    const { project } = this.snapshot;
+    if (project.beatPatterns.length <= 1) return;
+    const idx = clamp(this.snapshot.activePatternIndex, 0, project.beatPatterns.length - 1);
+    const nextPatterns = project.beatPatterns.filter((_, i) => i !== idx);
+    this.change({ ...project, beatPatterns: nextPatterns });
+    this.publish({ activePatternIndex: clamp(idx - 1, 0, nextPatterns.length - 1) });
+  }
+
+  fillBeatLaneInterval(laneId: string, interval: number): void {
+    const current = this.pattern;
+    this.changePattern({
+      ...current,
+      lanes: current.lanes.map((lane) => lane.id !== laneId ? lane : {
+        ...lane,
+        steps: lane.steps.map((_, idx) => ({
+          active: idx % interval === 0,
+          velocity: idx % 4 === 0 ? 1 : 0.78,
+        })),
+      }),
+    });
+  }
+
+  cycleStepVelocity(laneId: string, index: number): void {
+    const current = this.pattern;
+    this.changePattern({
+      ...current,
+      lanes: current.lanes.map((lane) => lane.id !== laneId ? lane : {
+        ...lane,
+        steps: lane.steps.map((st, idx) => {
+          if (idx !== index) return st;
+          if (!st.active) return { active: true, velocity: 1 };
+          const nextVel = st.velocity > 0.85 ? 0.65 : st.velocity > 0.45 ? 0.35 : 1;
+          return { ...st, velocity: nextVel };
+        }),
+      }),
+    });
+  }
+
+  loadBeatPatternFromClip(clipId: string): boolean {
+    const found = findClip(this.snapshot.project, clipId);
+    const asset = found && this.snapshot.project.assets.find((item) => item.id === found.clip.assetId);
+    if (!found || !isBeatPattern(asset?.beatPattern)) return false;
+    const cloned = structuredClone(asset.beatPattern);
+    this.changePattern({ ...cloned, id: this.pattern.id });
+    return true;
   }
 
   toggleStep(laneId: string, index: number): void {
@@ -296,15 +397,23 @@ export class MobileSession {
   updateBeatLane(laneId: string, patch: Partial<Pick<BeatPattern['lanes'][number], 'gain' | 'muted' | 'name'>>): void {
     const current = this.pattern;
     const { project } = this.snapshot;
+    const idx = clamp(this.snapshot.activePatternIndex, 0, Math.max(0, project.beatPatterns.length - 1));
     const next = { ...current, lanes: current.lanes.map((lane) => lane.id === laneId ? { ...lane, ...patch } : lane) };
-    this.change({ ...project, beatPatterns: [next, ...project.beatPatterns.slice(1)] }, 'gain' in patch ? laneId + 'gain' : undefined);
+    this.change({
+      ...project,
+      beatPatterns: project.beatPatterns.map((pat, i) => (i === idx ? next : pat)),
+    }, 'gain' in patch ? laneId + 'gain' : undefined);
   }
 
   setPatternSwing(swing: number): void {
     const current = this.pattern;
     const { project } = this.snapshot;
+    const idx = clamp(this.snapshot.activePatternIndex, 0, Math.max(0, project.beatPatterns.length - 1));
     const next = { ...current, swing: clamp(swing, 0, 0.6) };
-    this.change({ ...project, beatPatterns: [next, ...project.beatPatterns.slice(1)] }, 'swing');
+    this.change({
+      ...project,
+      beatPatterns: project.beatPatterns.map((pat, i) => (i === idx ? next : pat)),
+    }, 'swing');
   }
 
   async previewBeatLane(index: number): Promise<void> {
@@ -337,11 +446,15 @@ export class MobileSession {
       ? { ...pad, assetId, label: asset?.name ?? `Пэд ${project.jamPads.indexOf(pad) + 1}` } : pad) });
   }
 
-  updatePad(padId: string, patch: Partial<Pick<JamPadSlot, 'loopBars' | 'group' | 'label'>>): void {
+  updatePad(padId: string, patch: Partial<Pick<JamPadSlot, 'loopBars' | 'group' | 'label' | 'volume'>>): void {
     if (this.snapshot.recording) return;
-    if (this.snapshot.mode === 'pads') this.stop();
+    const volumeOnly = Object.keys(patch).length === 1 && 'volume' in patch;
+    if (this.snapshot.mode === 'pads' && !volumeOnly) this.stop();
     const { project } = this.snapshot;
-    this.change({ ...project, jamPads: project.jamPads.map((pad) => pad.id === padId ? { ...pad, ...patch } : pad) });
+    this.change({
+      ...project,
+      jamPads: project.jamPads.map((pad) => pad.id === padId ? { ...pad, ...patch } : pad),
+    }, volumeOnly ? padId + 'volume' : undefined);
   }
 
   private async currentAudioStart(mode: Mode): Promise<void> {
@@ -581,12 +694,84 @@ export class MobileSession {
     return encode(await this.renderBeat(), format);
   }
 
-  async addBeatToProject(): Promise<void> {
+  async addBeatToProject(replaceClipId?: string): Promise<string> {
     const project = this.snapshot.project;
     const rendered = await this.renderBeat();
-    const asset = this.storeSound(`${this.pattern.name} (2 такта)`, rendered, undefined, undefined, structuredClone(this.pattern));
-    try { this.addClip(asset, project.timeSignature[0] * 2, true, 'beat'); }
+    const beatsPerBar = project.timeSignature[0] || 4;
+    const patternSnapshot = structuredClone(this.pattern);
+    if (replaceClipId && findClip(project, replaceClipId)) {
+      this.saveProcessedClip(replaceClipId, `${this.pattern.name} (2 такта)`, rendered, {
+        durationBeats: beatsPerBar * 2,
+        playbackRate: 1,
+        pitchSemitones: 0,
+      }, undefined, patternSnapshot);
+      return replaceClipId;
+    }
+    const asset = this.storeSound(`${this.pattern.name} (2 такта)`, rendered, undefined, undefined, patternSnapshot);
+    try { return this.addClip(asset, beatsPerBar * 2, true, 'beat'); }
     catch (error) { this.rollbackStagedSounds(); throw error; }
+  }
+
+  async applyTemplate(template: MobileTemplate): Promise<void> {
+    if (this.snapshot.recording) throw new Error('Сначала останови запись джема.');
+    this.stop();
+    const scale = MOOD_PRESETS[template.scaleIndex] ?? MOOD_PRESETS[0];
+    const preset = BEAT_PRESETS.find((p) => p.id === template.presetId) ?? BEAT_PRESETS[0];
+    const pattern = makeCatalogPattern(preset);
+    const beatBuf = await renderBeatPatternToBuffer(pattern, template.bpm, 2, 44100, 4);
+    const instPreset = INSTRUMENT_PRESETS[template.synthPresetIndex] ?? INSTRUMENT_PRESETS[0];
+    const octave = template.synthPresetIndex === 0 ? 4 : 2;
+    const sequence: InstrumentSequence = {
+      name: instPreset.name,
+      patch: structuredClone(instPreset.patch),
+      bars: 2,
+      notes: template.bassDegrees.flatMap((deg, barIdx) => [
+        { midi: scaleDegreeToMidi(scale, deg, octave), startStep: barIdx * 8, lengthSteps: 6, velocity: 0.85 },
+        { midi: scaleDegreeToMidi(scale, deg + 2, octave), startStep: barIdx * 8 + 6, lengthSteps: 2, velocity: 0.7 },
+      ]),
+    };
+    const synthBuf = await renderInstrument(sequence, template.bpm, 4);
+
+    await this.reset();
+    try {
+      const beatAsset = this.storeSound(`${preset.name} (2 такт.)`, beatBuf, undefined, undefined, structuredClone(pattern));
+      const synthAsset = this.storeSound(sequence.name, synthBuf, undefined, structuredClone(sequence));
+      const base = this.snapshot.project;
+      const beatTrack = base.tracks.find((t) => t.type === 'beat') ?? createTrack('beat');
+      const melodyTrack = base.tracks.find((t) => t.type === 'melody') ?? createTrack('melody');
+      const vocalTrack = base.tracks.find((t) => t.type === 'vocal_enjoykin') ?? createTrack('vocal_enjoykin', 'Голос / Видео');
+      const effectPreset = template.addEffectId ? EFFECT_PRESETS.find((e) => e.id === template.addEffectId) : undefined;
+      const updatedBeatTrack: Track = {
+        ...beatTrack,
+        effects: effectPreset
+          ? [...beatTrack.effects, { id: createId('fx'), presetId: effectPreset.id, enabled: true, intensity: 0.45 }]
+          : beatTrack.effects,
+        clips: [{ ...createClipDefaults(beatAsset.id, beatAsset.name, 0, 8), loop: true }],
+      };
+      const updatedMelodyTrack: Track = {
+        ...melodyTrack,
+        clips: [{ ...createClipDefaults(synthAsset.id, synthAsset.name, 0, 8), loop: true }],
+      };
+      const trackIds = new Set([updatedBeatTrack.id, updatedMelodyTrack.id, vocalTrack.id]);
+      const tracks = [
+        updatedBeatTrack,
+        updatedMelodyTrack,
+        vocalTrack,
+        ...base.tracks.filter((t) => !trackIds.has(t.id)),
+      ];
+      this.change({
+        ...base,
+        name: template.title,
+        bpm: template.bpm,
+        musicalScale: scale,
+        beatPatterns: [pattern],
+        assets: [beatAsset, synthAsset],
+        tracks,
+      });
+    } catch (error) {
+      this.rollbackStagedSounds();
+      throw error;
+    }
   }
 
   addAssetClip(asset: MediaAsset, trackId?: string): void {
@@ -612,12 +797,12 @@ export class MobileSession {
     return jam ? [{ ...jam, solo: false, muted: false }] : [];
   }
 
-  async exportProject(format: AudioFormat = 'wav', jamOnly = false): Promise<Uint8Array> {
+  async exportProject(format: AudioFormat = 'wav', jamOnly = false, normalize: ExportLoudnessMode = 'peak'): Promise<Uint8Array> {
     const current = this.snapshot.project;
     const project = jamOnly ? { ...current, tracks: this.jamTracks() } : current;
     const beat = project.tracks.reduce((end, track) => Math.max(end, endBeat(track)), 0);
     if (beat * 60 / project.bpm > MAX_AUDIO_SECONDS) throw new Error('Для экспорта на телефоне проект должен быть не длиннее трёх минут.');
-    return encode(await renderProjectToBuffer(project), format);
+    return encode(await renderProjectToBuffer(project, { normalize }), format);
   }
 
   addTrack(type: TrackType): void {
@@ -799,12 +984,17 @@ export class MobileSession {
   }
 
   saveProcessedClip(
-    id: string, name: string, buffer: AudioBuffer, patch: Partial<AudioClip> = {}, instrument?: InstrumentSequence,
+    id: string,
+    name: string,
+    buffer: AudioBuffer,
+    patch: Partial<AudioClip> = {},
+    instrument?: InstrumentSequence,
+    beatPattern?: BeatPattern,
   ): void {
     const { project } = this.snapshot;
     const found = findClip(project, id);
     if (!found) throw new Error('Выбери клип заново.');
-    const asset = this.storeSound(name, buffer, undefined, instrument);
+    const asset = this.storeSound(name, buffer, undefined, instrument, beatPattern);
     const replacement = fitClip({ ...found.clip, offsetSeconds: 0, ...patch, assetId: asset.id, name }, project.bpm);
     this.change({ ...project, assets: [...project.assets, asset], tracks: project.tracks.map((track) => track !== found.track
       ? track : { ...track, clips: track.clips.map((clip) => clip.id === id ? replacement : clip) }) });
@@ -899,6 +1089,13 @@ export class MobileSession {
     return renderInstrument(sequence, project.bpm, project.timeSignature[0], sample);
   }
 
+  async playLiveSynth(midi: number, patch: InstrumentPatch, velocity = 0.8): Promise<void> {
+    if (this.snapshot.recording) return;
+    await this.audio.resume();
+    const sample = patch.sampleAssetId ? this.audio.getBuffer(patch.sampleAssetId) : undefined;
+    playLiveNote(this.audio.context, this.audio.masterInput, midi, velocity, patch, 0.24, sample);
+  }
+
   async previewInstrument(sequence: InstrumentSequence, midi?: number): Promise<void> {
     const id = midi === undefined ? 'instrument' : 'instrument-key';
     if (midi === undefined && this.snapshot.previewId === id) { this.stop(); return; }
@@ -980,7 +1177,10 @@ export class MobileSession {
         ...track, name: name(track.name), clips: track.clips.map((clip) => ({ ...clip, name: name(clip.name) })),
       })),
       assets: project.assets.map((asset) => ({
-        ...asset, name: name(asset.name), instrument: isInstrumentSequence(asset.instrument) ? asset.instrument : undefined,
+        ...asset,
+        name: name(asset.name),
+        instrument: isInstrumentSequence(asset.instrument) ? asset.instrument : undefined,
+        beatPattern: isBeatPattern(asset.beatPattern) ? asset.beatPattern : undefined,
       })),
       jamPads: project.jamPads.map((pad) => ({ ...pad, label: name(pad.label) })),
       beatPatterns: project.beatPatterns.map((pattern) => ({

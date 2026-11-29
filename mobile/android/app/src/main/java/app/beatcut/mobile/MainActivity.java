@@ -186,7 +186,7 @@ public final class MainActivity extends Activity {
             InputStream data = getAssets().open("web/" + path.substring("/beatcut/".length()));
             Map<String, String> headers = new HashMap<>();
             headers.put("Content-Security-Policy",
-                "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'");
+                "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'");
             headers.put("X-Content-Type-Options", "nosniff");
             return new WebResourceResponse(mime, mime.startsWith("text/") ? "UTF-8" : null, 200, "OK", headers, data);
         } catch (IOException exception) {
