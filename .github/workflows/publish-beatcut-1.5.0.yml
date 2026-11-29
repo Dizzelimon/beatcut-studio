@@ -1,0 +1,86 @@
+name: Publish BeatCut Studio 1.5.0
+on:
+  push:
+    branches: [windows-1.5.0-publish]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: beatcut-windows-1.5.0
+  cancel-in-progress: false
+
+env:
+  BASE: 9e384097337ae90a01014bc4d6f9c6e55c8b63ad
+  EXPECTED_TREE: 334fbb671387bf73e41dc774938e1fb299e3c273
+  PATCH_SHA256: 9bc0f73d58a5a96060971aad52ded3d890e1f2f082fdf7f503b034dd1d8a8669
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify and apply release changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          git show HEAD:.github/workflows/beatcut-1.5.0.patch > "$RUNNER_TEMP/beatcut.patch"
+          echo "$PATCH_SHA256  $RUNNER_TEMP/beatcut.patch" | sha256sum -c -
+          git checkout --detach "$BASE"
+          git config core.autocrlf false
+          git apply --cached "$RUNNER_TEMP/beatcut.patch"
+          test "$(git write-tree)" = "$EXPECTED_TREE"
+          git checkout-index -a -f
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run build -- --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BeatCut-Studio-Windows-x64
+          path: release/1.5.0/*.exe
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: BeatCut-Studio-Windows-x64
+          path: "${{ runner.temp }}/beatcut-build"
+      - name: Update main and publish the Windows downloads
+        env:
+          GH_TOKEN: "${{ github.token }}"
+        run: |
+          set -euo pipefail
+          git show HEAD:.github/workflows/beatcut-1.5.0.patch > "$RUNNER_TEMP/beatcut.patch"
+          echo "$PATCH_SHA256  $RUNNER_TEMP/beatcut.patch" | sha256sum -c -
+          git fetch origin main
+          git checkout --detach origin/main
+          if [ "$(git rev-parse HEAD)" = "$BASE" ]; then
+            git apply --index "$RUNNER_TEMP/beatcut.patch"
+            test "$(git write-tree)" = "$EXPECTED_TREE"
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m 'Release BeatCut Studio 1.5.0 with layered audio visualizer'
+            git push origin HEAD:main
+          else
+            test "$(git rev-parse HEAD^{tree})" = "$EXPECTED_TREE"
+          fi
+          if ! gh release view v1.5.0 >/dev/null 2>&1; then
+            setup=$(find "$RUNNER_TEMP/beatcut-build" -name 'BeatCut-Studio-1.5.0-Setup-x64.exe' -print -quit)
+            portable=$(find "$RUNNER_TEMP/beatcut-build" -name 'BeatCut-Studio-1.5.0-Portable-x64.exe' -print -quit)
+            test -s "$setup" && test -s "$portable"
+            sha256sum "$setup" "$portable" | sed 's#  .*/#  #' > "$RUNNER_TEMP/SHA256SUMS.txt"
+            gh release create v1.5.0 "$setup" "$portable" "$RUNNER_TEMP/SHA256SUMS.txt" \
+              --target "$(git rev-parse HEAD)" --title 'BeatCut Studio 1.5.0 · Windows x64' --notes-file RELEASE_NOTES.md
+          fi
