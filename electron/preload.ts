@@ -23,6 +23,10 @@ const api: BeatCutApi = {
   exportWav: (bytes, suggestedName) => ipcRenderer.invoke(IPC.exportWav, bytes, suggestedName),
   exportMp3: (bytes, suggestedName) => ipcRenderer.invoke(IPC.exportMp3, bytes, suggestedName),
   exportMp4: (options) => ipcRenderer.invoke(IPC.exportMp4, options),
+  openRecordedSoundSource: (id) => ipcRenderer.invoke(IPC.recordedSoundOpenSource, id),
+  readRecordedSound: (name) => ipcRenderer.invoke(IPC.recordedSoundRead, name),
+  checkUpdate: (manual) => ipcRenderer.invoke(IPC.updateCheck, manual),
+  openUpdate: (action) => ipcRenderer.invoke(IPC.updateOpen, action),
   confirmUnsaved: () => ipcRenderer.invoke(IPC.projectConfirmUnsaved),
   onCloseRequested: (listener) => {
     const handler = (): void => listener();
