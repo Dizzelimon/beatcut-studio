@@ -19,10 +19,16 @@ fi
 java_bin=${JAVA_HOME:+$JAVA_HOME/bin/}java
 keytool_bin=${JAVA_HOME:+$JAVA_HOME/bin/}keytool
 preview_key=${BCUT_ANDROID_KEYSTORE:-"$PWD/.beatcut-preview.keystore"}
-output="$PWD/out/beatcut-mobile-0.4.0.apk"
+version=$(node -p "require('./package.json').version")
+output="$PWD/out/beatcut-mobile-${version}.apk"
 android_src="$PWD/android/app/src/main"
 temporary=$(mktemp -d)
 trap 'rm -rf "$temporary"' EXIT
+
+if ! grep -Fq "android:versionName=\"$version\"" "$android_src/AndroidManifest.xml"; then
+  echo 'The Android manifest and mobile package have different versions.' >&2
+  exit 1
+fi
 
 npm run build
 mkdir -p "$temporary/classes" "$temporary/dex" "$temporary/assets/web" out
