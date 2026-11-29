@@ -87,17 +87,25 @@ public final class MainActivity extends Activity {
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                return !APP_URL.equals(request.getUrl().toString());
+                if (APP_URL.equals(request.getUrl().toString())) return false;
+                if (request.isForMainFrame() && request.hasGesture()) MobileLinks.open(MainActivity.this, request.getUrl());
+                return true;
             }
 
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                return !APP_URL.equals(url);
+                if (APP_URL.equals(url)) return false;
+                MobileLinks.open(MainActivity.this, Uri.parse(url));
+                return true;
             }
 
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                return localResource(request.getUrl());
+                Uri url = request.getUrl();
+                if ("GET".equals(request.getMethod()) && ("https://" + HOST + "/beatcut/releases.json").equals(url.toString())) {
+                    return MobileLinks.releases();
+                }
+                return localResource(url);
             }
         });
         webView.setWebChromeClient(new WebChromeClient() {
@@ -173,13 +181,20 @@ public final class MainActivity extends Activity {
                 return notFound();
             }
         }
-        if (!path.equals("/beatcut/index.html") && !path.matches("/beatcut/assets/[a-zA-Z0-9._-]+")) return notFound();
+        boolean sound = path.matches("/beatcut/sounds/[a-z0-9-]+\\.(wav|flac|ogg|mp3)");
+        if (!sound && !path.equals("/beatcut/index.html") && !path.matches("/beatcut/assets/[a-zA-Z0-9._-]+")) {
+            return notFound();
+        }
 
         String mime;
         if (path.endsWith(".html")) mime = "text/html";
         else if (path.endsWith(".js")) mime = "text/javascript";
         else if (path.endsWith(".css")) mime = "text/css";
         else if (path.endsWith(".png")) mime = "image/png";
+        else if (sound && path.endsWith(".wav")) mime = "audio/wav";
+        else if (sound && path.endsWith(".flac")) mime = "audio/flac";
+        else if (sound && path.endsWith(".ogg")) mime = "audio/ogg";
+        else if (sound && path.endsWith(".mp3")) mime = "audio/mpeg";
         else return notFound();
 
         try {

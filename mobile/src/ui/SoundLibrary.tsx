@@ -2,22 +2,34 @@ import { useState } from 'react';
 import { Headphones, Plus, Upload } from 'lucide-react';
 import type { MobileSession, SessionSnapshot } from '../core/session';
 import type { Operation } from './TimelineEditor';
+import { RecordedSoundList } from './RecordedSoundList';
 import { VoiceRecorder } from './VoiceRecorder';
 
 export function SoundLibrary({ session, state, disabled, onImport, onProject, run }: {
   session: MobileSession; state: SessionSnapshot; disabled: boolean;
   onImport: () => void; onProject: () => void; run: Operation;
 }) {
+  const [view, setView] = useState<'packs' | 'project'>(state.project.assets.length ? 'project' : 'packs');
   const [query, setQuery] = useState('');
   const found = state.project.assets.filter(({ name }) => name.toLowerCase().includes(query.trim().toLowerCase()));
   return <>
     <div className="toolbar">
-      <button className="primary" disabled={disabled} onClick={onImport}><Upload size={17} /> Аудио или видео</button>
+      <button className="primary" disabled={disabled} onClick={() => { setView('project'); onImport(); }}><Upload size={17} /> Аудио или видео</button>
       <button className="secondary" disabled={disabled} onClick={() => void run(async () => {
         const count = await session.loadStarterSounds();
+        setView('project');
         return count ? `Добавлено звуков: ${count}.` : 'Стартовый набор уже в библиотеке.';
       })}>Загрузить стартовый набор</button>
     </div>
+    <div className="pack-switch">
+      <button type="button" className="secondary" aria-pressed={view === 'packs'} onClick={() => setView('packs')}>Пакеты</button>
+      <button type="button" className="secondary" aria-pressed={view === 'project'} onClick={() => setView('project')}>В проекте</button>
+    </div>
+    {view === 'packs' ? <RecordedSoundList session={session} state={state} disabled={disabled} run={run}
+      addLabel="Добавить" onAdd={async (sound) => {
+        await session.addRecordedSound(sound);
+        return `«${sound.name}» добавлен в проект.`;
+      }} /> : <>
     <VoiceRecorder session={session} disabled={disabled} run={run} />
     <section className="panel project-panel">
       <label>Поиск звуков<input value={query} placeholder="Бочка, бас, голос…" onChange={(event) => setQuery(event.target.value)} /></label>
@@ -30,5 +42,6 @@ export function SoundLibrary({ session, state, disabled, onImport, onProject, ru
           onClick={() => void run(async () => { session.addAssetClip(asset); onProject(); })}><Plus size={17} /></button>
       </div>)}
     </section>
+    </>}
   </>;
 }

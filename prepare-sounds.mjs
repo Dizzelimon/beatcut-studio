@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 
 const manifest = JSON.parse(await readFile(new URL('./src/audio/recorded-sounds.json', import.meta.url), 'utf8'));
-const output = new URL('./public/sounds/', import.meta.url);
+const output = new URL(process.argv.includes('--mobile') ? './mobile/public/sounds/' : './public/sounds/', import.meta.url);
 const sourceHosts = new Set(['raw.githubusercontent.com', 'opengameart.org']);
 const maxSize = 16 * 1024 * 1024;
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');

@@ -1,3 +1,9 @@
+import {
+  ARRANGEMENT_LAYERS, ARRANGEMENT_SECTIONS, JAM_BANK_SLOTS, loadRecordedBuffer, renderArrangementLoop,
+  type RecordedArrangement, type RecordedSound,
+} from '@audio/RecordedSounds';
+import { partId, renderArrangementPreview, type ArrangementPart } from '@audio/MobileArrangements';
+import { stretchAudioBufferAsync } from '@audio/dsp/pitchWorkerClient';
 import { AudioEngine } from '@audio/AudioEngine';
 import { BEAT_PRESETS, makeCatalogPattern, type BeatGenre, type BeatPreset } from '@audio/BeatCatalog';
 import { createDefaultBeatPattern, isBeatPattern, renderBeatPatternToBuffer, stepSwingOffsetBeats, triggerLaneStep } from '@audio/BeatMakerEngine';
@@ -92,6 +98,7 @@ export class MobileSession {
       (pads, recordedCount) => this.publish({ pads, recordedCount }),
       (pad) => {
         const asset = this.snapshot.project.assets.find(({ id }) => id === pad.assetId);
+        if (asset?.starterSample?.startsWith('live-loop:') || asset?.starterSample?.startsWith('recorded-pad:')) return true;
         const sample = asset?.starterSample?.split(':')[2];
         return !!sample && Object.hasOwn(STARTER_SAMPLES, sample) &&
           STARTER_SAMPLES[sample as StarterSample].bars > 0;
@@ -560,7 +567,7 @@ export class MobileSession {
         track.clips = events.map((event) => ({
           ...createClipDefaults(event.assetId, event.label, event.startBeat - firstBeat, event.durationBeats),
           playbackRate: event.playbackRate,
-          gain: 0.9,
+          gain: event.gain,
           fadeInBeats: 0.012,
           fadeOutBeats: 0.025,
         }));
@@ -588,6 +595,198 @@ export class MobileSession {
     return this.snapshot.mode === 'beat'
       ? Math.floor(this.scheduler.getCurrentBeat() * this.pattern.stepCount / this.snapshot.project.timeSignature[0]) % this.pattern.stepCount
       : -1;
+  }
+
+  async previewRecordedSound(sound: RecordedSound): Promise<void> {
+    await this.audio.resume();
+    const id = 'recording-preview:' + sound.id;
+    await this.preview(id, this.snapshot.previewId === id ? undefined : await loadRecordedBuffer(sound.id));
+  }
+
+  async previewArrangement(arrangement: RecordedArrangement): Promise<void> {
+    await this.audio.resume();
+    const id = 'arrangement-preview:' + arrangement.id;
+    const buffer = this.snapshot.previewId === id ? undefined : await renderArrangementPreview(arrangement);
+    await this.preview(id, buffer);
+  }
+
+  async previewJamLoop(arrangement: RecordedArrangement, part: ArrangementPart): Promise<void> {
+    await this.audio.resume();
+    const { bpm, timeSignature } = this.snapshot.project;
+    const id = this.jamLoopPreviewId(arrangement, part);
+    const buffer = this.snapshot.previewId === id
+      ? undefined : await renderArrangementLoop(arrangement, part.layer, part.variation, bpm, timeSignature[0]);
+    await this.preview(id, buffer);
+  }
+
+  jamLoopPreviewId(arrangement: RecordedArrangement, part: ArrangementPart): string {
+    return `jam-loop-preview:${arrangement.id}:${partId(part)}`;
+  }
+
+  async addRecordedSound(sound: RecordedSound, padId?: string): Promise<void> {
+    const project = this.snapshot.project;
+    const pad = padId ? project.jamPads.find(({ id }) => id === padId) : undefined;
+    if (padId && !pad) throw new Error('Пэд больше недоступен.');
+    const { bpm, timeSignature } = project;
+    const beatsPerBar = timeSignature[0];
+    const loop = sound.loop;
+    const bars = loop ? clamp(Math.round(loop.beats / beatsPerBar), 1, 4) : sound.category === 'loops' ? 4 : 1;
+    const key = pad && loop ? `recorded-pad:1:${sound.id}:${bpm}:${beatsPerBar}` : `recording:1:${sound.id}`;
+    const existing = this.cachedPackAsset(project, key);
+    let buffer = existing ? this.audio.getBuffer(existing.id)! : await loadRecordedBuffer(sound.id);
+    if (pad && loop && !existing) {
+      const nativeSeconds = bars * beatsPerBar * 60 / loop.bpm;
+      if (loop.beats > bars * beatsPerBar) {
+        const frames = Math.min(buffer.length, Math.round(nativeSeconds * buffer.sampleRate));
+        const cropped = this.audio.context.createBuffer(buffer.numberOfChannels, frames, buffer.sampleRate);
+        for (let ch = 0; ch < buffer.numberOfChannels; ch++) cropped.getChannelData(ch).set(buffer.getChannelData(ch).subarray(0, frames));
+        buffer = cropped;
+      }
+      const rate = clamp(buffer.duration / (bars * beatsPerBar * 60 / bpm), 0.25, 4);
+      if (Math.abs(rate - 1) > 0.01) buffer = await stretchAudioBufferAsync(buffer, rate, 0, true);
+    }
+    this.verifyPackTarget(project);
+    if (!existing && project.assets.length >= 512) throw new Error('В проекте достигнут предел звуков.');
+    try {
+      const asset = existing ?? this.storeSound(sound.name, buffer, key);
+      const assets = existing ? project.assets : [...project.assets, asset];
+      if (pad) {
+        this.stop();
+        const jamPads = project.jamPads.map((slot) => slot.id === pad.id
+          ? { ...slot, assetId: asset.id, loopBars: bars, label: asset.name } : slot);
+        this.change({ ...project, assets, jamPads });
+        return;
+      }
+      const track = project.tracks.find(({ type }) => type === 'meme_sfx') ?? createTrack('meme_sfx');
+      const naturalBeats = buffer.duration * bpm / 60;
+      const rate = loop ? clamp(naturalBeats / loop.beats, 0.25, 4) : 1;
+      const start = endBeat(track);
+      const duration = naturalBeats / rate;
+      if (start + duration > MAX_TRACK_BEATS) throw new Error('На дорожке закончились свободные такты.');
+      const clip = {
+        ...createClipDefaults(asset.id, asset.name, start, duration),
+        playbackRate: rate, preservePitch: !!loop,
+      };
+      const updated = { ...track, clips: [...track.clips, clip] };
+      const tracks = project.tracks.includes(track)
+        ? project.tracks.map((entry) => entry === track ? updated : entry) : [...project.tracks, updated];
+      this.change({ ...project, assets, tracks });
+    } catch (error) {
+      this.rollbackStagedSounds();
+      throw error;
+    }
+  }
+
+  async loadRecordedJamBank(kit: RecordedArrangement, replace: boolean): Promise<void> {
+    const project = this.snapshot.project;
+    if (!replace && project.jamPads.slice(0, JAM_BANK_SLOTS.length).some(({ assetId }) => assetId)) {
+      throw new Error('Подтверди замену звуков на пэдах.');
+    }
+    const loops = await this.preparePackLoops(project, kit, JAM_BANK_SLOTS);
+    this.verifyPackTarget(project);
+    try {
+      const { ids, assets } = this.commitPackLoops(loops);
+      const pads: JamPadSlot[] = JAM_BANK_SLOTS.map((slot, index) => ({
+        id: project.jamPads[index]?.id ?? createId('pad'),
+        label: slot.label, color: slot.color, group: slot.group,
+        loopBars: 2, volume: 0.75, assetId: ids.get(partId(slot))!,
+      }));
+      this.stop();
+      this.change({ ...project, assets, jamPads: [...pads, ...project.jamPads.slice(pads.length)] });
+    } catch (error) {
+      this.rollbackStagedSounds();
+      throw error;
+    }
+  }
+
+  async assignRecordedJamLoop(padId: string, kit: RecordedArrangement, slot: (typeof JAM_BANK_SLOTS)[number]): Promise<void> {
+    const project = this.snapshot.project;
+    if (!project.jamPads.some(({ id }) => id === padId)) throw new Error('Пэд больше недоступен.');
+    const loops = await this.preparePackLoops(project, kit, [slot]);
+    this.verifyPackTarget(project);
+    try {
+      const { ids, assets } = this.commitPackLoops(loops);
+      const jamPads = project.jamPads.map((pad) => pad.id === padId
+        ? { ...pad, label: `${slot.label} · ${kit.name}`, assetId: ids.get(partId(slot))!, loopBars: 2 } : pad);
+      this.stop();
+      this.change({ ...project, assets, jamPads });
+    } catch (error) {
+      this.rollbackStagedSounds();
+      throw error;
+    }
+  }
+
+  async addRecordedArrangement(kit: RecordedArrangement): Promise<string> {
+    const project = this.snapshot.project;
+    const bar = project.timeSignature[0];
+    const length = bar * 2;
+    const end = Math.max(0, ...project.tracks.map(endBeat));
+    let start = Math.ceil(end / bar) * bar;
+    const span = ARRANGEMENT_SECTIONS.reduce((sum, section) => sum + section.repeats * length, 0);
+    if (start + span > MAX_TRACK_BEATS) throw new Error('Для аранжировки нужно ещё 16 свободных тактов.');
+    if (project.tracks.length + ARRANGEMENT_LAYERS.length > 128) throw new Error('В проекте достигнут предел дорожек.');
+    const loops = await this.preparePackLoops(project, kit, ARRANGEMENT_SECTIONS.flatMap(({ parts }) => parts));
+    this.verifyPackTarget(project);
+    try {
+      const { ids, assets } = this.commitPackLoops(loops);
+      const tracks = new Map(ARRANGEMENT_LAYERS.map((layer) => [
+        layer, createTrack(layer === 'Барабаны' || layer === 'Перкуссия' ? 'beat' : 'melody', `${kit.name} · ${layer}`),
+      ]));
+      let first = '';
+      for (const section of ARRANGEMENT_SECTIONS) {
+        for (let repeat = 0; repeat < section.repeats; repeat++) {
+          for (const part of section.parts) {
+            const clip = createClipDefaults(ids.get(partId(part))!, `${section.name} · ${part.layer}`, start, length);
+            clip.gain = 0.75;
+            first ||= clip.id;
+            tracks.get(part.layer)!.clips.push(clip);
+          }
+          start += length;
+        }
+      }
+      this.change({ ...project, assets, tracks: [...project.tracks, ...tracks.values()] });
+      return first;
+    } catch (error) {
+      this.rollbackStagedSounds();
+      throw error;
+    }
+  }
+
+  private verifyPackTarget(project: Project): void {
+    if (this.snapshot.recording) throw new Error('Сначала останови запись джема.');
+    if (this.snapshot.project !== project) throw new Error('Проект изменился. Повтори действие.');
+  }
+
+  private cachedPackAsset(project: Project, key: string): MediaAsset | undefined {
+    return project.assets.find((item) => item.starterSample === key && this.audio.hasBuffer(item.id));
+  }
+
+  private async preparePackLoops(project: Project, kit: RecordedArrangement, parts: readonly ArrangementPart[]) {
+    const { bpm, timeSignature } = project;
+    const loops: Array<{ id: string; asset: MediaAsset } | { id: string; key: string; buffer: AudioBuffer; name: string }> = [];
+    for (const [id, part] of new Map(parts.map((entry) => [partId(entry), entry]))) {
+      const key = `live-loop:1:${kit.id}:${id}:${bpm}:${timeSignature[0]}`;
+      const asset = this.cachedPackAsset(project, key);
+      if (asset) loops.push({ id, asset });
+      else {
+        const suffix = part.variation === 'alt' ? ' · вариант' : part.variation === 'fill' ? ' · сбивка' : '';
+        const buffer = await renderArrangementLoop(kit, part.layer, part.variation, bpm, timeSignature[0]);
+        loops.push({ id, key, buffer, name: `${kit.name} · ${part.layer}${suffix}` });
+      }
+    }
+    return loops;
+  }
+
+  private commitPackLoops(loops: Awaited<ReturnType<MobileSession['preparePackLoops']>>) {
+    const assets = [...this.snapshot.project.assets];
+    const ids = new Map<string, string>();
+    for (const loop of loops) {
+      const asset = 'asset' in loop ? loop.asset : this.storeSound(loop.name, loop.buffer, loop.key);
+      if (!('asset' in loop)) assets.push(asset);
+      ids.set(loop.id, asset.id);
+    }
+    if (assets.length > 512) throw new Error('В проекте достигнут предел звуков.');
+    return { ids, assets };
   }
 
   private storeSound(

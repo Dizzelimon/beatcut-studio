@@ -131,3 +131,25 @@ test('readPreferences returns safe defaults without storage and includes new 0.4
   assert.equal(prefs.theme, 'studio');
   assert.equal(prefs.accent, '#8a70ff');
 });
+
+test('Android update only selects a newer stable mobile APK', async () => {
+  const { findAndroidUpdate } = await import('../mobile/src/core/androidUpdates');
+  const release = (tag: string, apk: string, prerelease = false) => ({
+    tag_name: tag, draft: false, prerelease, assets: [{ name: apk, browser_download_url: 'https://example.org/bogus.apk' }],
+  });
+  const feed = [
+    release('v9.1.0', 'BeatCut-Studio-9.1.0-Setup-x64.exe'),
+    release('mobile-v7.0.0', 'beatcut-mobile-7.0.0.apk', true),
+    release('mobile-v6.0.0', 'wrong-asset.apk'),
+    release('mobile-v0.9.0', 'beatcut-mobile-0.9.0.apk'),
+    release('mobile-v0.10.0', 'beatcut-mobile-0.10.0.apk'),
+    release('mobile-v1.2.3/other', 'beatcut-mobile-1.2.3/other.apk'),
+  ];
+  assert.deepEqual(findAndroidUpdate(feed, '0.5.0'), {
+    version: '0.10.0',
+    notes: 'https://github.com/Dizzelimon/beatcut-studio/releases/tag/mobile-v0.10.0',
+    apk: 'https://github.com/Dizzelimon/beatcut-studio/releases/download/mobile-v0.10.0/beatcut-mobile-0.10.0.apk',
+  });
+  assert.equal(findAndroidUpdate(feed, '0.10.0'), null);
+  assert.equal(findAndroidUpdate({ status: 503 }, '0.5.0'), null);
+});

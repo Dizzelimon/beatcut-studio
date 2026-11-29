@@ -5,3 +5,6 @@ release
 *.log
 
 /public/sounds/
+/mobile/public/sounds/
+/mobile/.beatcut-preview.keystore
+/mobile/out/

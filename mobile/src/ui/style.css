@@ -188,3 +188,36 @@ audio { width: 100%; }
 .check-line { display: flex; align-items: center; gap: .55rem; min-height: 35px; }
 .check-line input { width: 19px; height: 19px; min-height: 0; padding: 0; accent-color: var(--accent); }
 @media (max-width: 360px) { .bottom-nav button { font-size: .66rem; } .bottom-nav { padding-inline: .3rem; gap: .1rem; } }
+
+.pack-switch, .pack-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; }
+.pack-filters select { min-width: 0; }
+.recorded-row, .arrangement-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .4rem .5rem;
+  align-items: center; border: 1px solid var(--line); border-radius: .8rem;
+  padding: .5rem; background: var(--panel-raised);
+}
+.recorded-title strong, .recorded-title small { display: block; overflow-wrap: anywhere; }
+.recorded-title strong, .arrangement-row > strong { font-size: .87rem; }
+.recorded-title small { color: var(--muted); margin-top: .2rem; font-size: .71rem; }
+.recorded-source { color: var(--muted); font-size: .72rem; overflow-wrap: anywhere; }
+.recorded-source svg { display: inline; vertical-align: middle; }
+.recorded-commands { display: flex; align-items: center; gap: .3rem; }
+.recorded-commands button, .recorded-row > button { padding-inline: .55rem; }
+.jam-bank { border-color: var(--accent); }
+.jam-sound-picker {
+  width: min(34rem, calc(100% - 1rem)); max-height: min(75vh, 680px); padding: 0;
+  color: var(--ink); background: var(--panel); border: 1px solid var(--accent);
+  border-radius: 1rem; overflow-y: auto;
+}
+.jam-sound-picker::backdrop { background: rgb(0 0 0 / .65); }
+.jam-picker-header { position: sticky; top: 0; z-index: 1; padding: .5rem .7rem; background: var(--panel); }
+.jam-picker-header h2 { font-size: 1rem; }
+.jam-picker-body { padding: .4rem .7rem .7rem; }
+.mobile-update { border-color: var(--accent); }
+.mobile-update > strong { display: flex; align-items: center; gap: .5rem; font-size: .9rem; }
+.mobile-update > strong svg { flex: none; color: var(--accent); }
+.update-link {
+  display: inline-flex; align-items: center; justify-content: center; gap: .35rem;
+  min-height: 44px; border-radius: .7rem; padding: .5rem .8rem;
+  text-decoration: none; font-weight: 650; font-size: .87rem;
+}
