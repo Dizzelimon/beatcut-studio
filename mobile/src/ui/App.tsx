@@ -12,6 +12,9 @@ import { MobileSession, type AudioFormat } from '../core/session';
 import { MOBILE_TEMPLATES } from '../core/templates';
 import { Slider, TimelineEditor } from './TimelineEditor';
 import { InstrumentPanel } from './InstrumentPanel';
+import { JamSoundPicker, RecordedJamBank } from './RecordedJamPads';
+import { AndroidUpdateBanner, mobileVersion, useAndroidUpdate } from './AndroidUpdateBanner';
+import { RecordedArrangements } from './RecordedArrangements';
 import { SoundLibrary } from './SoundLibrary';
 import { readLocal, saveFile, saveLocal } from '../core/storage';
 
@@ -125,11 +128,15 @@ const ACCENT_OPTIONS = [
 ];
 
 export function App() {
+  const update = useAndroidUpdate();
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const { project, mode, pads, recording } = state;
   const activePatternIdx = Math.min(state.activePatternIndex, Math.max(0, project.beatPatterns.length - 1));
   const pattern = project.beatPatterns[activePatternIdx] ?? project.beatPatterns[0];
   const [page, setPage] = useState<Page>('beat');
+  const [beatView, setBeatView] = useState<'patterns' | 'arrangements'>('patterns');
+  const [padPickerId, setPadPickerId] = useState<string | null>(null);
+  const pickerPad = project.jamPads.find(({ id }) => id === padPickerId);
   const [genre, setGenre] = useState<BeatGenre | 'all'>('all');
   const [presetId, setPresetId] = useState('');
   const [step, setStep] = useState(-1);
@@ -259,10 +266,10 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (mode !== 'beat' || page !== 'beat') { setStep(-1); return; }
+    if (mode !== 'beat' || page !== 'beat' || beatView !== 'patterns') { setStep(-1); return; }
     const timer = window.setInterval(() => setStep(session.getStep()), 35);
     return () => window.clearInterval(timer);
-  }, [mode, page]);
+  }, [mode, page, beatView]);
 
   useEffect(() => {
     if (busy || wasSaved === project) return;
@@ -314,7 +321,7 @@ export function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <div className="brand"><span className="brand-icon"><AudioLines size={20} /></span><div><strong>BeatCut</strong><small>Mobile 0.4</small></div></div>
+        <div className="brand"><span className="brand-icon"><AudioLines size={20} /></span><div><strong>BeatCut</strong><small>Mobile {mobileVersion}</small></div></div>
         <label className="tempo">
           <span>BPM</span>
           <input
@@ -333,10 +340,11 @@ export function App() {
       </header>
 
       <main className="page">
+        {update.update && <AndroidUpdateBanner update={update.update} dismiss={update.dismiss} />}
         {help && <section className="panel project-panel guide" aria-label="Быстрый старт">
           <h2>Собери первый трек</h2>
-          <ol><li>Открой <b>Звуки</b> и загрузи стартовый набор или свой аудио- или видеофайл.</li>
-            <li>В <b>Битах</b> выбери ритм. В <b>Синтезаторе</b> выбери штамп аккордов или расставь ноты в тон.</li>
+          <ol><li>Открой <b>Звуки → Пакеты</b> или добавь свой аудио- или видеофайл.</li>
+            <li>Загрузи аранжировку в <b>Битах</b> или готовый набор в <b>Пэдах</b>.</li>
             <li>В <b>Проекте</b> коснись клипа (долгое нажатие выделяет несколько), открой <b>Enjoykin</b> или накрути EQ в микшере.</li></ol>
           <div className="toolbar">
             {MOBILE_TEMPLATES.map((tpl) => (
@@ -351,7 +359,13 @@ export function App() {
               </button>
             ))}
           </div>
-          <button className="primary" onClick={hideHelp}>Поехали!</button>
+          <div className="toolbar">
+            <button type="button" className="primary" onClick={hideHelp}>Поехали!</button>
+            <button type="button" className="secondary" disabled={update.checking} onClick={() => void update.check(true)}>
+              {update.checking ? 'Проверяю…' : 'Проверить обновления'}
+            </button>
+          </div>
+          {update.message && <p className="muted" role="status">{update.message}</p>}
         </section>}
         {details && <section className="panel project-panel">
           <div className="toolbar">
@@ -436,6 +450,15 @@ export function App() {
         {page === 'beat' && (
           <>
             <SectionHeading title="Бит-машина">{pattern.name !== 'Основной бит' && <span className="current-pattern">{pattern.name}</span>}</SectionHeading>
+            <div className="pack-switch">
+              <button type="button" className="secondary" aria-pressed={beatView === 'patterns'} onClick={() => {
+                if (session.getSnapshot().previewId?.startsWith('arrangement-preview:')) session.stop();
+                setBeatView('patterns');
+              }}>Бит-паттерны</button>
+              <button type="button" className="secondary" aria-pressed={beatView === 'arrangements'} onClick={() => setBeatView('arrangements')}>Аранжировки</button>
+            </div>
+            {beatView === 'arrangements' ? <RecordedArrangements session={session} state={state} disabled={busy || recording} run={run}
+              onAdded={(id) => { setSelected(id); setPage('project'); }} /> : <>
             <section className="panel presets" aria-label="Готовые ритмы">
               <div className="fields">
                 <label>Жанр<select value={genre} onChange={(event) => {setGenre(event.target.value as BeatGenre | 'all'); setPresetId('');}}>
@@ -547,12 +570,16 @@ export function App() {
               <button className="secondary" disabled={busy} onClick={() => void exportAudio('beat')}><Download size={18} /> Скачать бит</button>
               {formatPicker}
             </div>
+            </>}
           </>
         )}
 
         {page === 'pads' && (
           <>
             <SectionHeading title="Джем-пэды" />
+            <RecordedJamBank session={session} state={state} disabled={busy || recording} run={run} />
+            {pickerPad && <JamSoundPicker session={session} state={state} pad={pickerPad} disabled={busy || recording}
+              run={run} onClose={() => setPadPickerId(null)} />}
             <div className="toolbar">
               <button className="primary" disabled={busy || recording} onClick={() => void run(async () => {
                 const count = await session.fillStarterPads();
@@ -588,6 +615,8 @@ export function App() {
                         disabled={!pad.assetId || busy || recording} onClick={() => void report(() => session.soloPad(pad))}>
                         {state.soloPadId === pad.id ? 'Стоп соло' : 'Соло'}</button>
                     </div>
+                    <button type="button" className="secondary" disabled={busy || recording}
+                      aria-label={`Пакеты для пэда ${pad.label}`} onClick={() => setPadPickerId(pad.id)}>Пакеты</button>
                     <SoundPicker label="Звук пэда"  value={pad.assetId} assets={project.assets} disabled={busy || recording} onChange={(id) => session.assignPad(pad.id, id)} />
                     {pad.assetId && <details>
                       <summary>Настройки пэда</summary>
