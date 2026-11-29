@@ -2,6 +2,8 @@ import { app, BrowserWindow, ipcMain, Menu, net, protocol } from 'electron';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { IPC } from '../src/shared/types/ipc';
+import { registerRecordedSoundHandlers } from './ipc/recordedSoundHandlers';
+import { registerUpdateHandlers } from './ipc/updateHandlers';
 import { registerProjectTransferHandlers } from './ipc/projectTransferHandlers';
 import { cleanupTempAudio, isAuthorizedMediaPath, registerMediaHandlers } from './ipc/mediaHandlers';
 
@@ -117,6 +119,8 @@ if (!app.requestSingleInstanceLock()) {
     });
 
     registerMediaHandlers();
+    registerUpdateHandlers();
+    registerRecordedSoundHandlers();
     registerProjectTransferHandlers();
     createWindow();
 

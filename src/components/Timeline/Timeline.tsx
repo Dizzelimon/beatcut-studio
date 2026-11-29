@@ -1,3 +1,4 @@
+import { insertRecordedSound, RECORDED_SOUND_DRAG } from '../../services/recordedSoundService';
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import {
   CheckSquare,
@@ -472,11 +473,13 @@ export function Timeline() {
 
   const handleTrackDrop = (e: React.DragEvent, track: Track): void => {
     const assetId = e.dataTransfer.getData('application/x-bcut-asset');
-    if (!assetId) return;
+    const recordingId = e.dataTransfer.getData(RECORDED_SOUND_DRAG);
+    if (!assetId && !recordingId) return;
     e.preventDefault();
     e.stopPropagation();
     const dropBeat = snapBeat(clientXToBeat(e.clientX), snapMode, beatsPerBar);
-    addAssetToTimeline(assetId, track.id, dropBeat);
+    if (recordingId) void insertRecordedSound(recordingId, track.id, dropBeat);
+    else addAssetToTimeline(assetId, track.id, dropBeat);
     setSelectedTrack(track.id);
   };
 
@@ -815,7 +818,7 @@ export function Timeline() {
                     key={track.id}
                     style={{ height: trackHeight }}
                     onDragOver={(e) => {
-                      if (e.dataTransfer.types.includes('application/x-bcut-asset')) {
+                      if (e.dataTransfer.types.includes('application/x-bcut-asset') || e.dataTransfer.types.includes(RECORDED_SOUND_DRAG)) {
                         e.preventDefault();
                         e.dataTransfer.dropEffect = 'copy';
                       }

@@ -19,7 +19,7 @@ const HOTKEYS = [
   ['Ctrl+S / Ctrl+O / Ctrl+E', 'Сохранить / открыть / быстрый экспорт'],
 ];
 
-export function QuickStart() {
+export function QuickStart({ onCheckUpdate }: { onCheckUpdate: () => void }) {
   const [showGuide, setShowGuide] = useState(false);
   const helpDialog = useRef<HTMLDialogElement>(null);
 
@@ -65,6 +65,10 @@ export function QuickStart() {
           onClick={() => { helpDialog.current?.close(); setShowGuide(true); }}
         >
           Показать подсказку новичка
+        </button>
+        <button type="button" className="mt-3 block rounded-lg bg-panel2 px-3 py-2 text-sm hover:bg-line"
+          onClick={() => { helpDialog.current?.close(); onCheckUpdate(); }}>
+          Проверить обновления
         </button>
       </dialog>
 

@@ -6,13 +6,15 @@ export function BeginnerChecklist() {
   const project = useProjectStore((s) => s.project);
   const beginnerMode = useUIStore((s) => s.beginnerMode);
   const guideDismissed = useUIStore((s) => s.guideDismissed);
+  const libraryTab = useUIStore((s) => s.libraryTab);
+  const editingPads = useUIStore((s) => s.drawerOpen && s.drawerTab === 'pads');
   const welcomeOpen = useUIStore((s) => s.welcomeOpen);
   const setGuideDismissed = useUIStore((s) => s.setGuideDismissed);
   const setDrawerTab = useUIStore((s) => s.setDrawerTab);
   const setDrawerOpen = useUIStore((s) => s.setDrawerOpen);
   const setLibraryTab = useUIStore((s) => s.setLibraryTab);
 
-  if (!beginnerMode || guideDismissed || welcomeOpen) return null;
+  if (!beginnerMode || guideDismissed || welcomeOpen || libraryTab === 'pads' || editingPads) return null;
 
   const hasSounds = project.assets.length > 0;
   const hasClips = project.tracks.some((t) => t.clips.length > 0);

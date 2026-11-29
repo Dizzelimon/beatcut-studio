@@ -32,6 +32,10 @@ export const IPC = {
   exportMp3: 'export:mp3',
   exportMp4: 'export:mp4',
   projectConfirmUnsaved: 'project:confirm-unsaved',
+  recordedSoundOpenSource: 'sounds:open-source',
+  recordedSoundRead: 'sounds:read-recording',
+  updateCheck: 'update:check',
+  updateOpen: 'update:open',
   windowCloseReady: 'window:close-ready',
   windowCloseRequested: 'window:close-requested',
   windowCloseResponse: 'window:close-response',
@@ -85,7 +89,16 @@ export interface ExportVideoOptions {
   totalDurationSeconds: number;
 }
 
+export interface WindowsUpdate {
+  version: string;
+  filename: string;
+}
+
 export interface BeatCutApi {
+  openRecordedSoundSource(id: string): Promise<void>;
+  readRecordedSound(name: string): Promise<Uint8Array | null>;
+  checkUpdate(manual: boolean): Promise<IpcResult<WindowsUpdate | null>>;
+  openUpdate(action: 'notes' | 'download'): Promise<boolean>;
   pickMediaFiles(multiple?: boolean): Promise<IpcResult<string[]>>;
   getPathForFile(file: File): string;
   prepareMedia(filePath: string): Promise<IpcResult<PreparedMedia>>;

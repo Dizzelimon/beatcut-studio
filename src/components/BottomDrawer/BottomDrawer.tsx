@@ -32,7 +32,9 @@ export function BottomDrawer() {
             ? 'h-[min(450px,56vh)]'
             : drawerTab === 'mixer'
               ? 'h-72'
-              : 'h-64'
+              : drawerTab === 'pads'
+                ? 'h-[min(370px,48vh)]'
+                : 'h-64'
           : 'h-10',
       ].join(' ')}
     >

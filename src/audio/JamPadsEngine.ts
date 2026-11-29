@@ -11,6 +11,7 @@ export interface RecordedJamEvent {
   startBeat: number;
   durationBeats: number;
   playbackRate: number;
+  gain: number;
 }
 
 export function createDefaultJamPads(): JamPadSlot[] {
@@ -170,6 +171,7 @@ export class JamPadsEngine {
         startBeat,
         durationBeats,
         playbackRate,
+        gain: padLevel,
       });
       this.emit();
     }

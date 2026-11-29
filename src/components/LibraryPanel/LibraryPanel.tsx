@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { SoundPacksPanel } from './SoundPacksPanel';
 import { BeatCatalogPanel } from './BeatCatalogPanel';
 import {
   Drum,
@@ -31,6 +32,7 @@ function formatDuration(sec: number): string {
 }
 
 export function LibraryPanel() {
+  const [soundView, setSoundView] = useState<'project' | 'packs'>('packs');
   const [search, setSearch] = useState('');
   const project = useProjectStore((s) => s.project);
   const removeAsset = useProjectStore((s) => s.removeAsset);
@@ -84,13 +86,22 @@ export function LibraryPanel() {
         <div className="flex min-h-0 flex-1 flex-col p-3">
           <button
             type="button"
-            onClick={() => void importFromDialog()}
+            onClick={() => { setSoundView('project'); void importFromDialog(); }}
             className="mb-3 flex w-full items-center justify-center gap-2 rounded-xl2 border border-dashed border-accent/70 bg-accent/10 py-3 text-sm font-semibold text-ink transition-colors hover:bg-accent/20"
           >
             <Upload size={16} className="text-accent" />
             <span>{importing > 0 ? `Загружаю (${importing})...` : 'Добавить свои файлы'}</span>
           </button>
 
+          <div className="mb-3 grid shrink-0 grid-cols-2 gap-1">
+            {([['packs', 'Пакеты'], ['project', 'В проекте']] as const).map(([value, label]) => (
+              <button key={value} type="button" aria-pressed={soundView === value} onClick={() => setSoundView(value)}
+                className={`rounded-lg py-2 text-xs font-semibold ${soundView === value ? 'bg-accent text-white' : 'bg-panel2 hover:bg-line'}`}>
+                {label}
+              </button>
+            ))}
+          </div>
+          {soundView === 'packs' ? <SoundPacksPanel /> : <>
           <button
             type="button"
             onClick={() => void loadStarterPack()}
@@ -185,6 +196,7 @@ export function LibraryPanel() {
               })
             )}
           </div>
+          </>}
         </div>
       )}
 
