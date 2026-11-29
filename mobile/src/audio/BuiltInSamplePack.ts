@@ -1,3 +1,4 @@
+import { loadRecordedBuffer } from './RecordedSounds';
 import type { Project } from '@shared/types/project';
 import { triggerSynthDrum, type SynthDrumKind } from './BeatMakerEngine';
 import { midiToFreq, scaleDegreeToMidi } from './dsp/MusicTheory';
@@ -37,7 +38,7 @@ export function starterSampleKey(sample: StarterSample, settings: PackSettings):
   const timing = STARTER_SAMPLES[sample].bars ? `:${bpm}:${timeSignature.join('/')}` : '';
   const root = (sample.startsWith('bass') && sample !== 'bassLoop') || sample === 'cowbell' ? `:${musicalScale.root}` : '';
   const scale = ['bassLoop', 'chords', 'pluckLoop', 'cowbellLoop'].includes(sample) ? `:${musicalScale.root}:${musicalScale.mode}` : '';
-  return `starter:1:${sample}${timing}${root}${scale}`;
+  return `starter:${sample === 'cowbell' || sample === 'cowbellLoop' ? 2 : 1}:${sample}${timing}${root}${scale}`;
 }
 
 interface Voice {
@@ -96,12 +97,27 @@ function drum(ctx: OfflineAudioContext, kind: SynthDrumKind, start: number, leve
   }
 }
 
-export function renderStarterSample(sample: StarterSample, settings: PackSettings): Promise<AudioBuffer> {
+function recordedHit(ctx: OfflineAudioContext, buffer: AudioBuffer, start: number, midi: number, length: number) {
+  const source = ctx.createBufferSource();
+  const gain = ctx.createGain();
+  const rate = 2 ** ((midi - 73) / 12);
+  const end = start + Math.min(length, buffer.duration / rate);
+  source.buffer = buffer;
+  source.playbackRate.value = rate;
+  gain.gain.setValueAtTime(.87, start);
+  gain.gain.setValueAtTime(.87, Math.max(start, end - .016));
+  gain.gain.linearRampToValueAtTime(0, end);
+  source.connect(gain).connect(ctx.destination);
+  source.start(start);
+  source.stop(end);
+}
+
+export async function renderStarterSample(sample: StarterSample, settings: PackSettings): Promise<AudioBuffer> {
   const { bpm, musicalScale, timeSignature } = settings;
   const beatsPerBar = timeSignature[0];
   const barSeconds = beatsPerBar * 60 / bpm;
   const bars = STARTER_SAMPLES[sample].bars;
-  const oneShotLength = { bass808: 1.1, bass808Long: 2.65, bass808Drive: 1.55, bassSub: 1.8, bassReese: 1.8, bassAcid: 0.63, bassPluck: 0.47, kick: 0.28, snare: 0.21, hihat: 0.085, clap: 0.25, cowbell: 0.39, impact: 1.35, shaker: 0.13, rim: 0.09, tom: 0.45, openHat: 0.42 };
+  const oneShotLength = { bass808: 1.1, bass808Long: 2.65, bass808Drive: 1.55, bassSub: 1.8, bassReese: 1.8, bassAcid: 0.63, bassPluck: 0.47, kick: 0.28, snare: 0.21, hihat: 0.085, clap: 0.25, cowbell: 1, impact: 1.35, shaker: 0.13, rim: 0.09, tom: 0.45, openHat: 0.42 };
   const seconds = bars ? bars * barSeconds : oneShotLength[sample as keyof typeof oneShotLength];
   const stereo = sample === 'chords' || sample === 'pluckLoop';
   const ctx = new OfflineAudioContext(stereo ? 2 : 1, Math.round(seconds * SAMPLE_RATE), SAMPLE_RATE);
@@ -150,13 +166,8 @@ export function renderStarterSample(sample: StarterSample, settings: PackSetting
       drum(ctx, sample, 0, sample === 'hihat' ? 1.35 : 0.85);
       break;
     case 'cowbell': {
-      const hz = midiToFreq(scaleDegreeToMidi(musicalScale, 0, 4));
-      const lowpass = ctx.createBiquadFilter();
-      lowpass.type = 'lowpass';
-      lowpass.frequency.value = 4900;
-      lowpass.connect(ctx.destination);
-      tone(ctx, lowpass, { start: 0, duration: 0.38, frequency: hz, level: 0.27, type: 'square' });
-      tone(ctx, lowpass, { start: 0, duration: 0.27, frequency: hz * 1.49, level: 0.14, type: 'square' });
+      const recording = await loadRecordedBuffer('tr808-cowbell');
+      recordedHit(ctx, recording, 0, scaleDegreeToMidi(musicalScale, 0, 5), seconds);
       break;
     }
     case 'impact':
@@ -194,25 +205,32 @@ export function renderStarterSample(sample: StarterSample, settings: PackSetting
       tone(ctx, ctx.destination, { start: 0, duration: 0.43, frequency: 176, endFrequency: 79, glide: 0.09, level: 0.78 });
       tone(ctx, ctx.destination, { start: 0, duration: 0.14, frequency: 272, endFrequency: 128, level: 0.25, type: 'triangle' });
       break;
-    case 'pluckLoop':
     case 'cowbellLoop': {
-      const pluck = sample === 'pluckLoop';
+      const recording = await loadRecordedBuffer('tr808-cowbell');
       const step = barSeconds / 16;
-      const hits = pluck ? [0, 3, 6, 9, 14, 16, 20, 23, 26, 29] : [0, 3, 6, 8, 10, 13];
-      const degrees = pluck ? [0, 2, 4, 5, 4, 0, -2, 2, 3, -1] : [0, -2, 0, 3, 2, -1];
+      const degrees = [0, -2, 0, 3, 2, -1];
+      for (const [i, hit] of [0, 3, 6, 8, 10, 13].entries()) {
+        recordedHit(ctx, recording, hit * step, scaleDegreeToMidi(musicalScale, degrees[i], 5), step * 1.85);
+      }
+      break;
+    }
+    case 'pluckLoop': {
+      const step = barSeconds / 16;
+      const hits = [0, 3, 6, 9, 14, 16, 20, 23, 26, 29];
+      const degrees = [0, 2, 4, 5, 4, 0, -2, 2, 3, -1];
       const filter = ctx.createBiquadFilter();
       filter.type = 'lowpass';
-      filter.frequency.value = pluck ? 2200 : 4300;
+      filter.frequency.value = 2200;
       filter.connect(ctx.destination);
       for (const [i, hit] of hits.entries()) {
         const start = hit * step;
         const hz = midiToFreq(scaleDegreeToMidi(musicalScale, degrees[i], 4));
-        const duration = Math.min(seconds - start, step * (pluck ? 2.6 : 1.85));
+        const duration = Math.min(seconds - start, step * 2.6);
         const pan = ctx.createStereoPanner();
-        pan.pan.value = pluck ? (i % 2 ? 0.32 : -0.32) : 0;
+        pan.pan.value = i % 2 ? 0.32 : -0.32;
         pan.connect(filter);
-        tone(ctx, pan, { start, duration, frequency: hz, level: pluck ? 0.25 : 0.19, type: pluck ? 'triangle' : 'square' });
-        tone(ctx, pan, { start, duration: duration * 0.72, frequency: hz * (pluck ? 2 : 1.49), level: 0.075 });
+        tone(ctx, pan, { start, duration, frequency: hz, level: .25, type: 'triangle' });
+        tone(ctx, pan, { start, duration: duration * 0.72, frequency: hz * 2, level: 0.075 });
       }
       break;
     }

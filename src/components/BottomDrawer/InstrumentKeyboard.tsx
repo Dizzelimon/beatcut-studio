@@ -7,8 +7,9 @@ function keyAt(x: number, y: number): number | null {
   return value === undefined ? null : Number(value);
 }
 
-export function InstrumentKeyboard({ baseMidi, allowed, pressed, press, release, audition }: {
+export function InstrumentKeyboard({ baseMidi, allowed, pressed, press, release, audition, octaves = 2 }: {
   baseMidi: number;
+  octaves?: 1 | 2;
   allowed: ReadonlySet<number> | null;
   pressed: ReadonlySet<number>;
   press: (midi: number) => void;
@@ -43,11 +44,11 @@ export function InstrumentKeyboard({ baseMidi, allowed, pressed, press, release,
         if (midi !== null && available(midi)) press(midi);
       }}
       onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish}>
-      {Array.from({ length: 24 }, (_, index) => {
+      {Array.from({ length: 12 * octaves }, (_, index) => {
         const midi = baseMidi + index;
         const black = !WHITE.includes(index % 12);
-        const left = (black ? white - .28 : white++) / 14 * 100;
-        const width = (black ? .56 : 1) / 14 * 100;
+        const left = (black ? white - .28 : white++) / (7 * octaves) * 100;
+        const width = (black ? .56 : 1) / (7 * octaves) * 100;
         const name = midiToNoteName(midi);
         return <button key={midi} type="button" className={black ? 'piano-black' : 'piano-white'}
           data-instrument-key={midi} aria-label={`Клавиша ${name}`} aria-pressed={pressed.has(midi)}

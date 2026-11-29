@@ -1,3 +1,4 @@
+import { VISUAL_FFT } from '@visualizer/audio';
 export interface MasterBus {
   input: GainNode;
   limiter: DynamicsCompressorNode;
@@ -54,6 +55,7 @@ export class AudioEngine {
   private _ctx: AudioContext | null = null;
   private _bus: MasterBus | null = null;
   private analyser: AnalyserNode | null = null;
+  private visualAnalyser: AnalyserNode | null = null;
   private readonly meterSamples = new Float32Array(1024);
   private readonly buffers = new Map<string, AudioBuffer>();
   private previewSource: AudioBufferSourceNode | null = null;
@@ -104,6 +106,18 @@ export class AudioEngine {
   setMasterVolume(volume: number): void {
     const out = this.bus.output;
     out.gain.setTargetAtTime(Math.min(1.5, Math.max(0, volume)), this.context.currentTime, 0.02);
+  }
+
+  getVisualizerAnalyser(): AnalyserNode {
+    const context = this.context;
+    if (!this.visualAnalyser) {
+      const analyser = context.createAnalyser();
+      analyser.fftSize = VISUAL_FFT;
+      analyser.smoothingTimeConstant = 0;
+      this.bus.output.connect(analyser);
+      this.visualAnalyser = analyser;
+    }
+    return this.visualAnalyser;
   }
 
   readMasterPeak(): number {

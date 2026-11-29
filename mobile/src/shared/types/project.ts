@@ -1,3 +1,4 @@
+import type { VisualizerScene } from '@shared/visualizer';
 import type { InstrumentSequence } from './instrument';
 
 /**
@@ -159,6 +160,7 @@ export interface Project {
   version: number;
   bpm: number;
   masterVolume?: number;
+  visualizer?: VisualizerScene;
   timeSignature: [number, number];
   musicalScale: MusicalScale;
   tracks: Track[];

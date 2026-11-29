@@ -1,13 +1,16 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
-import { AudioEngine } from '@audio/AudioEngine';
-import { useTransportStore } from '@store/useTransportStore';
 import { createVisualSignal } from '../../visualizer/audio';
 import { renderContourGuide, VisualizerRenderer } from '../../visualizer/render';
 import type { VisualLayer, VisualPoint, VisualizerScene } from '@shared/visualizer';
 
+export interface VisualPreviewSource {
+  analyser: () => AnalyserNode;
+  transport: () => { playing: boolean; previewing: boolean; positionBeat: number };
+}
+
 export type VisualCanvasMode = 'preview' | 'move' | 'draw';
 
-export function VisualizerCanvas({ scene, selected, mode, demo, closeContour, bpm, suspended, onDraw, onMove }: {
+export function VisualizerCanvas({ scene, selected, mode, demo, closeContour, bpm, suspended, source, mobile = false, onDraw, onMove }: {
   scene: VisualizerScene;
   selected: VisualLayer | undefined;
   mode: VisualCanvasMode;
@@ -15,6 +18,8 @@ export function VisualizerCanvas({ scene, selected, mode, demo, closeContour, bp
   closeContour: boolean;
   bpm: number;
   suspended: boolean;
+  source: VisualPreviewSource;
+  mobile?: boolean;
   onDraw: (points: VisualPoint[], aspect: number) => void;
   onMove: (id: string, x: number, y: number) => void;
 }) {
@@ -47,22 +52,21 @@ export function VisualizerCanvas({ scene, selected, mode, demo, closeContour, bp
     const node = canvas.current;
     const ctx = node?.getContext('2d', { alpha: false });
     if (!node || !ctx) return;
-    const analyser = AudioEngine.instance.getVisualizerAnalyser();
+    const analyser = source.analyser();
     const signal = createVisualSignal(analyser.context.sampleRate);
     const clockStart = performance.now();
     let frame = 0;
     let last = 0;
     const display = (now: number) => {
       frame = requestAnimationFrame(display);
-      if (now - last < 13) return;
+      if (now - last < (mobile ? 24 : 13)) return;
       const time = (now - clockStart) / 1000;
       const elapsed = (now - (last || now - 16)) / 1000;
       last = now;
       const current = state.current;
       if (current.suspended) return;
-      const transport = useTransportStore.getState();
-      const running = transport.status === 'playing';
-      const showExample = current.demo && !running && !AudioEngine.instance.isPreviewing;
+      const transport = source.transport();
+      const showExample = current.demo && !transport.playing && !transport.previewing;
       const timelineTime = transport.positionBeat * 60 / current.bpm;
       if (showExample) {
         const hit = Math.exp(-4.2 * ((time * 1.91) % 1));
@@ -99,7 +103,7 @@ export function VisualizerCanvas({ scene, selected, mode, demo, closeContour, bp
     };
     frame = requestAnimationFrame(display);
     return () => cancelAnimationFrame(frame);
-  }, []);
+  }, [source, mobile]);
 
   function point(event: PointerEvent<HTMLCanvasElement>): VisualPoint {
     const box = event.currentTarget.getBoundingClientRect();
@@ -136,7 +140,7 @@ export function VisualizerCanvas({ scene, selected, mode, demo, closeContour, bp
     if (editing.type === 'move') onMove(editing.layer.id, editing.position.x, editing.position.y);
     else if (editing.points.length > 2) onDraw(editing.points, size.w / size.h);
   }
-  const density = Math.min(2, window.devicePixelRatio || 1, 1440 / Math.max(size.w, size.h));
+  const density = Math.min(mobile ? 1.5 : 2, window.devicePixelRatio || 1, (mobile ? 960 : 1440) / Math.max(size.w, size.h));
   return <div ref={area} className="viz-stage">
     <canvas ref={canvas} aria-label="Предпросмотр визуализации" data-mode={mode}
       width={Math.max(1, Math.round(size.w * density))} height={Math.max(1, Math.round(size.h * density))}

@@ -1,0 +1,47 @@
+.mobile-viz { padding: 0; overflow: hidden; }
+.mobile-viz-title { padding: .75rem .8rem; display: flex; align-items: center; justify-content: space-between; gap: .45rem; }
+.mobile-viz-title > div { display: flex; align-items: center; gap: .5rem; min-width: 0; }
+.mobile-viz-title strong, .mobile-viz-title small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mobile-viz-title small { color: var(--muted); }
+.mobile-viz-title > div > svg { color: var(--accent); flex: none; }
+.mobile-viz-workarea { min-width: 0; display: grid; border-top: 1px solid var(--line); }
+.mobile-viz-preview { min-width: 0; padding: .55rem; background: var(--bg); }
+.mobile-viz-preview-head { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; gap: .35rem; margin-bottom: .55rem; }
+.mobile-viz-preview-head > div { display: flex; gap: .3rem; }
+.mobile-viz-preview-head .secondary { padding: .35rem .48rem; font-size: .72rem; }
+.mobile-viz .viz-aspects button { min-width: 2.6rem; min-height: 2rem; font-size: .75rem; }
+.mobile-viz-stage { height: clamp(190px, 57vw, 365px); display: flex; min-width: 0; }
+.mobile-viz-stage[data-aspect="9:16"] { height: clamp(230px, 45dvh, 410px); }
+.mobile-viz-stage canvas { overscroll-behavior: contain; }
+.mobile-viz-stage canvas[data-mode="preview"] { touch-action: pan-y; }
+.mobile-viz-play { margin: .55rem 0 0; justify-content: center; }
+.mobile-viz-information { min-width: 0; border-top: 1px solid var(--line); }
+.mobile-viz-tabs { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: .35rem; padding: .55rem; }
+.mobile-viz-tabs button { justify-content: center; }
+.mobile-viz-files, .mobile-viz-layer-actions { padding: .35rem .55rem; }
+.mobile-viz-add { display: flex; align-items: center; flex-direction: row; color: var(--accent); gap: .3rem; }
+.mobile-viz-add select { color: var(--ink); min-width: 0; }
+.mobile-viz .viz-layer-list { max-height: 285px; }
+.mobile-viz .viz-layer { min-height: 45px; }
+.mobile-viz .viz-layer > button:first-child { min-height: 43px; }
+.mobile-viz .viz-layer .viz-icon { min-width: 42px; min-height: 37px; }
+.mobile-viz .viz-layer strong { font-size: .83rem; }
+.mobile-viz .viz-layer small { font-size: .72rem; }
+.mobile-viz .viz-background-layer { min-height: 38px; }
+.mobile-viz .viz-form-group { padding: .65rem .8rem; }
+.mobile-viz .viz-field, .mobile-viz .viz-slider, .mobile-viz .viz-toggle, .mobile-viz .viz-color { font-size: .8rem; }
+.mobile-viz .viz-field input, .mobile-viz .viz-field select, .mobile-viz .viz-field textarea { font-size: .9rem; min-height: 36px; }
+.mobile-viz .viz-slider input { min-height: 29px; }
+.mobile-viz .viz-inspector summary { font-size: .83rem; padding: .55rem .8rem; }
+.mobile-viz .viz-inspector .viz-button { min-height: 37px; }
+.mobile-viz-presets { padding: .6rem .55rem; display: flex; flex-wrap: wrap; gap: .3rem; border-top: 1px solid var(--line); }
+.mobile-viz-presets button { font-size: .72rem; min-height: 34px; }
+.mobile-viz-presets i { width: 9px; height: 9px; border-radius: 50%; }
+.mobile-viz-export { padding: .45rem .8rem .85rem; display: grid; gap: .6rem; }
+.mobile-viz-notice { padding: 0 .8rem .5rem; margin: .4rem 0 0; overflow-wrap: anywhere; }
+.mobile-viz-progress { display: flex; gap: .5rem; align-items: center; border-top: 1px solid var(--line); padding: .55rem .8rem; }
+.mobile-viz-progress progress { min-width: 0; flex: 1; accent-color: var(--accent); }
+@media (min-width: 840px) {
+  .mobile-workspace[data-layout="single"] .mobile-viz-workarea { grid-template-columns: minmax(360px, 1.5fr) minmax(250px, 1fr); }
+  .mobile-workspace[data-layout="single"] .mobile-viz-information { border-top: 0; border-left: 1px solid var(--line); }
+}

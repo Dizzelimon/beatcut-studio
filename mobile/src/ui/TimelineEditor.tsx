@@ -1,3 +1,4 @@
+import { WaveformCanvas } from '@wave-ui';
 import { memo, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { AudioEngine } from '@audio/AudioEngine';
 import { EFFECT_PRESETS } from '@audio/dsp/EffectPresets';
@@ -11,40 +12,14 @@ import { Enjoykin } from './Enjoykin';
 
 export type Operation = (action: () => Promise<string | void>) => Promise<void>;
 
-const Wave = memo(function Wave({ asset, clip, bpm }: { asset?: MediaAsset; clip: AudioClip; bpm: number }) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const canvas = ref.current;
-    const ctx = canvas?.getContext('2d');
-    if (!canvas || !ctx) return;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    if (!asset?.peaks.length) return;
-    ctx.fillStyle = '#ede3ff';
-    const length = clip.durationBeats * 60 / bpm * clip.playbackRate;
-    const unit = Math.max(0.001, asset.durationSeconds - clip.offsetSeconds);
-    for (let x = 0; x < canvas.width; x++) {
-      const elapsed = x * length / canvas.width;
-      const time = clip.offsetSeconds + (clip.loop ? elapsed % unit : elapsed);
-      if (time >= asset.durationSeconds) break;
-      const first = Math.floor(time * asset.peaksPerSecond);
-      const last = Math.min(asset.peaks.length, Math.max(first + 1, Math.ceil((time + length / canvas.width) * asset.peaksPerSecond)));
-      let peak = 0;
-      for (let i = first; i < last; i++) peak = Math.max(peak, asset.peaks[i]);
-      const height = Math.min(canvas.height, Math.max(1, peak * canvas.height));
-      ctx.fillRect(x, (canvas.height - height) / 2, 1, height);
-    }
-  }, [asset, clip.durationBeats, clip.offsetSeconds, clip.playbackRate, clip.loop, bpm]);
-  return <canvas aria-hidden="true" ref={ref} width={192} height={22} />;
-});
-
 interface DragControls {
   begin: (event: PointerEvent<HTMLButtonElement>, clip: AudioClip, kind: ClipGesture) => void;
   move: (event: PointerEvent<HTMLButtonElement>) => void;
   end: (event: PointerEvent<HTMLButtonElement>, commit: boolean) => void;
 }
 
-const ClipTile = memo(function ClipTile({ clip, asset, zoom, bpm, selected, onSelect, onLongPress, controls }: {
-  clip: AudioClip; asset?: MediaAsset; zoom: number; bpm: number; selected: boolean;
+const ClipTile = memo(function ClipTile({ clip, asset, zoom, bpm, view, selected, onSelect, onLongPress, controls }: {
+  clip: AudioClip; asset?: MediaAsset; zoom: number; bpm: number; selected: boolean; view: { left: number; right: number };
   onSelect: (id: string) => void; onLongPress?: (id: string) => void; controls?: DragControls;
 }) {
   const timerRef = useRef<number | null>(null);
@@ -61,8 +36,12 @@ const ClipTile = memo(function ClipTile({ clip, asset, zoom, bpm, selected, onSe
 
   useEffect(() => clearHold, []);
 
+  const left = clip.startBeat * zoom;
+  const width = Math.max(selected ? 48 : 17, clip.durationBeats * zoom);
+  const offset = Math.max(0, Math.floor(view.left - left));
+  const segment = Math.min(width - offset, Math.ceil(view.right - left - offset));
   return <div className="clip-tile-frame" data-clip={clip.id} data-selected={selected ? 'true' : undefined}
-    style={{ left: clip.startBeat * zoom, width: Math.max(selected ? 48 : 17, clip.durationBeats * zoom) }}>
+    style={{ left, width }}>
     <button className="clip-tile" type="button" aria-label={clip.name} aria-pressed={selected}
       onClick={() => {
         if (longFiredRef.current) {
@@ -101,7 +80,9 @@ const ClipTile = memo(function ClipTile({ clip, asset, zoom, bpm, selected, onSe
         clearHold();
         controls?.end(event, false);
       }}>
-      <span>{clip.name}</span><Wave asset={asset} clip={clip} bpm={bpm} />
+      <span>{clip.name}</span>
+      <div className="clip-wave" aria-hidden="true">{segment > 0 && <WaveformCanvas asset={asset} clip={clip} bpm={bpm}
+        color="#ede3ff" clipWidth={width} offset={offset} width={segment} height={16} />}</div>
     </button>
     {controls && (['trimLeft', 'trimRight'] as const).map((kind) =>
       <button type="button" className={`clip-edge ${kind}`} key={kind}
@@ -160,6 +141,22 @@ export function TimelineEditor({ session, state, disabled, run, selected, setSel
   const [multiIds, setMultiIds] = useState<string[]>([]);
   const drag = useRef<{ pointerId: number; x: number; clip: AudioClip; tile: HTMLDivElement; kind: ClipGesture } | null>(null);
   const ruler = useRef<HTMLDivElement>(null);
+  const scroll = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState({ left: 0, right: 512 });
+  useEffect(() => {
+    const container = scroll.current;
+    if (!container) return;
+    const measure = () => {
+      const left = Math.max(0, Math.floor(container.scrollLeft / 256) * 256 - 256);
+      const right = Math.ceil((container.scrollLeft + container.clientWidth) / 256) * 256 + 256;
+      setView((current) => current.left === left && current.right === right ? current : { left, right });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(container);
+    container.addEventListener('scroll', measure, { passive: true });
+    return () => { observer.disconnect(); container.removeEventListener('scroll', measure); };
+  }, []);
   const allClipIds = useMemo(() => project.tracks.flatMap((track) => track.clips.map((clip) => clip.id)), [project.tracks]);
   const existingSet = useMemo(() => new Set(allClipIds), [allClipIds]);
   const activeIds = useMemo(() => (multiMode
@@ -273,6 +270,24 @@ export function TimelineEditor({ session, state, disabled, run, selected, setSel
       setMultiIds(selected && existingSet.has(selected) ? [selected] : []);
     }
   };
+  const splitSelection = () => void run(async () => {
+    const count = session.splitClips(activeIds);
+    return `Сделано разрезов: ${count}.`;
+  });
+  useEffect(() => {
+    if (disabled || !activeIds.length) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || event.altKey || event.isComposing ||
+        event.target instanceof HTMLElement && event.target.closest('input,textarea,select,[contenteditable="true"]')) return;
+      const command = event.ctrlKey || event.metaKey;
+      if ((!command && event.code === 'KeyS') || (command && event.code === 'KeyB')) {
+        event.preventDefault();
+        splitSelection();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
   return <section className="panel project-panel">
     <div className="section-heading"><h2>Таймлайн</h2><span className="muted">
       {preferences.ruler === 'time' ? `${Math.round(cursor * 60000 / project.bpm)} мс` : `Доля ${cursor.toFixed(2)}`}
@@ -281,6 +296,8 @@ export function TimelineEditor({ session, state, disabled, run, selected, setSel
     <div className="toolbar">
       <button type="button" className="secondary" aria-pressed={multiMode} onClick={toggleMultiMode}>Выбор нескольких</button>
       <button type="button" className="secondary" disabled={!allClipIds.length} onClick={handleSelectAll}>Выделить всё</button>
+      {activeIds.length > 0 && <button type="button" className="secondary" disabled={disabled}
+        onClick={splitSelection}>Разрезать у курсора ({activeIds.length})</button>}
       {activeIds.length > 0 && <button type="button" className="secondary" onClick={() => {
         setMultiMode(false); setMultiIds([]); setSelected('');
       }}>Снять ({activeIds.length})</button>}
@@ -291,7 +308,7 @@ export function TimelineEditor({ session, state, disabled, run, selected, setSel
       <Slider label="Масштаб" value={Math.log2(zoom / 16)} min={0} max={Math.log2(MAX_TIMELINE_ZOOM / 16)}
         onValue={(level) => onPreferences({ zoom: Math.round(16 * 2 ** level) })} />
     </div>
-    <div className="timeline-scroll" aria-label="Шкала времени">
+    <div ref={scroll} className="timeline-scroll" aria-label="Шкала времени">
       <div className="timeline-grid" style={{ width: gridWidth, backgroundSize: `${bar * zoom}px 100%` }}>
         <div className="timeline-ruler" ref={ruler} onPointerUp={(event) => {
           if (!disabled && (event.target === event.currentTarget || (event.target as HTMLElement).classList.contains('bar-label'))) {
@@ -316,7 +333,7 @@ export function TimelineEditor({ session, state, disabled, run, selected, setSel
           {track.clips.map((clip) => {
             const clipSelected = multiMode ? activeIds.includes(clip.id) : selected === clip.id;
             return <ClipTile key={clip.id} asset={assets.get(clip.assetId)} clip={clip}
-              selected={clipSelected} zoom={zoom} bpm={project.bpm} onSelect={handleSelectClip}
+              selected={clipSelected} zoom={zoom} bpm={project.bpm} view={view} onSelect={handleSelectClip}
               onLongPress={handleLongPressClip}
               controls={clipSelected && !multiMode && !disabled ? controls : undefined} />;
           })}

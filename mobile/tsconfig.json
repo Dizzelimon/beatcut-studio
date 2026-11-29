@@ -8,7 +8,18 @@
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
-    "paths": { "@shared/*": ["./src/shared/*"], "@audio/*": ["./src/audio/*"] }
+    "paths": {
+      "react": ["./node_modules/@types/react/index.d.ts"],
+      "react/jsx-runtime": ["./node_modules/@types/react/jsx-runtime.d.ts"],
+      "fflate": ["./node_modules/fflate"],
+      "@shared/visualizer": ["../src/shared/visualizer.ts"],
+      "@visualizer/*": ["../src/visualizer/*"],
+      "@viz-ui/*": ["../src/components/Visualizer/*"],
+      "@wave-ui": ["../src/components/Timeline/WaveformCanvas.tsx"],
+      "@piano-ui": ["../src/components/BottomDrawer/InstrumentKeyboard.tsx"],
+      "@shared/*": ["./src/shared/*"],
+      "@audio/*": ["./src/audio/*"]
+    }
   },
   "include": ["src", "vite.config.ts"]
 }

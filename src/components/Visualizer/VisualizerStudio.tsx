@@ -8,6 +8,7 @@ import {
   newVisualLayer, visualPreset, VISUAL_ASPECTS, VISUAL_IMAGE_BUDGET, VISUAL_LAYER_NAMES, VISUAL_MAX_LAYERS,
   type VisualAspect, type VisualizerScene, type VisualLayer, type VisualPoint, type VisualType,
 } from '@shared/visualizer';
+import { AudioEngine } from '@audio/AudioEngine';
 import { useProjectStore } from '@store/useProjectStore';
 import { useTransportStore } from '@store/useTransportStore';
 import { toast } from '@store/useUIStore';
@@ -16,6 +17,14 @@ import { exportVisualizerVideo } from '../../visualizer/exportVideo';
 import { downloadVisualizerFile, importSvgContours, importVisualizerImage, readVisualizerFile } from '../../visualizer/sceneFiles';
 import { VisualizerCanvas, type VisualCanvasMode } from './VisualizerCanvas';
 import { VisualizerInspector } from './VisualizerInspector';
+
+const visualSource = {
+  analyser: () => AudioEngine.instance.getVisualizerAnalyser(),
+  transport: () => {
+    const { status, positionBeat } = useTransportStore.getState();
+    return { playing: status === 'playing', previewing: AudioEngine.instance.isPreviewing, positionBeat };
+  },
+};
 
 const PRESETS = [
   { id: 'orbit', label: 'Орбита', a: '#8C63FF', b: '#40EBD8' },
@@ -288,7 +297,7 @@ export default function VisualizerStudio({ close }: { close: () => void }) {
                 disabled={reachedLimit && mode !== 'draw'} onClick={() => mode === 'draw' ? setMode('preview') : startDraw()}><Pencil size={14} /> Рисовать контур</button>
             </div>
           </div>
-          <VisualizerCanvas scene={scene} selected={selected} bpm={project.bpm} mode={mode} demo={demo} closeContour={closedContour} suspended={exportActive}
+          <VisualizerCanvas scene={scene} selected={selected} bpm={project.bpm} mode={mode} demo={demo} closeContour={closedContour} suspended={exportActive} source={visualSource}
             onDraw={commitDraw} onMove={(id, x, y) => changeLayer(id, { x, y }, 'position')} />
           {mode === 'draw' && <div className="viz-canvas-tip">
             <span>Зажми кнопку мыши и проведи по кадру.</span>

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { newVisualLayer, visualPreset } from '../src/shared/visualizer';
 import { strToU8 } from 'fflate';
 import { BEAT_PRESETS } from '../mobile/src/audio/BeatCatalog';
 import { INSTRUMENT_PRESETS } from '../mobile/src/audio/InstrumentEngine';
@@ -80,6 +81,20 @@ test('mobile archive ZIP round-trip preserves new EQ, compressor, video, swing, 
   assert.equal(unpacked.project.jamPads[0].volume, 0.72);
   assert.equal(unpacked.project.assets[0].beatPattern?.swing, 0.28);
   assert.deepEqual(unpacked.files.get('ast_beat'), files.get('ast_beat'));
+});
+
+test('mobile project archive preserves desktop visualizers, embedded images and freehand paths', () => {
+  const project = createEmptyProject('Desktop to Android');
+  const path = newVisualLayer('path', { contours: [{ points: [{ x: -.3, y: .1 }, { x: .2, y: -.3 }], closed: true }] });
+  const photo = newVisualLayer('image', { image: 'data:image/png;base64,AAAB' });
+  const badImage = newVisualLayer('image', { image: 'https://example.invalid/image.png' });
+  const scene = { ...visualPreset('orbit'), aspect: '9:16' as const, layers: [photo, badImage, path] };
+  project.visualizer = scene;
+  const reopened = readBundle(writeBundle({ project, files: new Map() }), true).project;
+  assert.equal(reopened.visualizer?.aspect, '9:16');
+  assert.equal(reopened.visualizer?.layers[0].image, photo.image);
+  assert.equal(reopened.visualizer?.layers[1].image, undefined);
+  assert.deepEqual(reopened.visualizer?.layers[2].contours, path.contours);
 });
 
 test('decodeProject accepts legacy v1 project JSON without optional new fields', () => {

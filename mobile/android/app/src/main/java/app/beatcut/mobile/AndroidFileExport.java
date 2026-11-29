@@ -78,6 +78,14 @@ public final class AndroidFileExport {
         return true;
     }
 
+    synchronized boolean publishVideo(File file, String name) {
+        if (stage != null || !allowed(name, "video/mp4") || !file.isFile() || file.length() == 0) return false;
+        stage = file;
+        pending = true;
+        activity.runOnUiThread(() -> activity.openSaveDialog(name, "video/mp4"));
+        return true;
+    }
+
     void complete(Uri destination, boolean cancelled) {
         final File saved;
         synchronized (this) {
@@ -128,6 +136,8 @@ public final class AndroidFileExport {
         String lower = name.toLowerCase(Locale.ROOT);
         return (lower.endsWith(".wav") && mime.equals("audio/wav"))
             || (lower.endsWith(".mp3") && mime.equals("audio/mpeg"))
-            || (lower.endsWith(".zip") && mime.equals("application/zip"));
+            || (lower.endsWith(".zip") && mime.equals("application/zip"))
+            || (lower.endsWith(".viz") && mime.equals("application/octet-stream"))
+            || (lower.endsWith(".mp4") && mime.equals("video/mp4"));
     }
 }

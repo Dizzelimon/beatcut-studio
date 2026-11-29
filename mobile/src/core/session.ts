@@ -1,3 +1,5 @@
+import type { VisualizerScene } from '@shared/visualizer';
+import { detectSampleRoot } from '@audio/SamplePitch';
 import {
   ARRANGEMENT_LAYERS, ARRANGEMENT_SECTIONS, JAM_BANK_SLOTS, loadRecordedBuffer, renderArrangementLoop,
   type RecordedArrangement, type RecordedSound,
@@ -156,12 +158,14 @@ export class MobileSession {
   }
 
   private setProject(project: Project): void {
+    const previous = this.snapshot.project;
     this.audio.setMasterVolume(project.masterVolume ?? 1);
     const activePatternIndex = clamp(this.snapshot.activePatternIndex, 0, Math.max(0, project.beatPatterns.length - 1));
     this.publish({ project, activePatternIndex, canUndo: this.past.length > 0, canRedo: this.future.length > 0,
       unavailable: project.assets.filter(({ id }) => !this.audio.hasBuffer(id)).length });
     if (this.snapshot.mode === 'project' && !project.tracks.some((track) => track.clips.length)) this.stop();
-    else if (this.snapshot.mode) this.scheduler.syncProject();
+    else if (this.snapshot.mode && (project.tracks !== previous.tracks || project.bpm !== previous.bpm ||
+      project.timeSignature !== previous.timeSignature || project.beatPatterns !== previous.beatPatterns)) this.scheduler.syncProject();
     const retained = new Set<string>();
     for (const snapshot of [project, ...this.past, ...this.future]) {
       for (const asset of snapshot.assets) retained.add(asset.id);
@@ -1135,23 +1139,37 @@ export class MobileSession {
   }
 
   splitClip(id: string, cuts = [this.snapshot.cursor]): number {
+    if (!findClip(this.snapshot.project, id)) return 0;
+    const count = this.splitClips([id], cuts);
+    return count ? count + 1 : 0;
+  }
+
+  splitClips(ids: readonly string[], cuts = [this.snapshot.cursor]): number {
     const { project } = this.snapshot;
-    const found = findClip(project, id);
-    if (!found) return 0;
-    const { clip, track } = found;
-    const sourceDuration = this.audio.getBuffer(clip.assetId)?.duration ?? 0;
-    const parts: AudioClip[] = [];
-    let tail = clip;
+    const selection = new Set(ids);
+    const points = [...cuts].filter(Number.isFinite).sort((a, b) => a - b);
     const minimum = minimumClipBeats(project.bpm);
-    for (const beat of [...cuts].sort((a, b) => a - b)) {
-      if (beat < tail.startBeat + minimum || beat > tail.startBeat + tail.durationBeats - minimum) continue;
-      parts.push(fitClip({ ...tail, durationBeats: beat - tail.startBeat, fadeOutBeats: 0 }, project.bpm));
-      tail = nextClip(clip, beat, project.bpm, sourceDuration);
-    }
-    if (parts.length === 0) throw new Error('Внутри клипа нет подходящей точки разреза.');
-    parts.push(tail);
-    this.updateTrack(track.id, { clips: track.clips.flatMap((item) => item.id === id ? parts : [item]) });
-    return parts.length;
+    let count = 0;
+    const tracks = project.tracks.map((track) => {
+      if (!track.clips.some(({ id }) => selection.has(id))) return track;
+      const clips = track.clips.flatMap((clip) => {
+        if (!selection.has(clip.id)) return [clip];
+        const duration = this.audio.getBuffer(clip.assetId)?.duration ?? project.assets.find((asset) => asset.id === clip.assetId)?.durationSeconds ?? 0;
+        const pieces: AudioClip[] = [];
+        let tail = clip;
+        for (const beat of points) {
+          if (beat < tail.startBeat + minimum || beat > tail.startBeat + tail.durationBeats - minimum) continue;
+          pieces.push(fitClip({ ...tail, durationBeats: beat - tail.startBeat, fadeOutBeats: 0 }, project.bpm));
+          tail = nextClip(clip, beat, project.bpm, duration);
+        }
+        count += pieces.length;
+        return [...pieces, tail];
+      });
+      return { ...track, clips };
+    });
+    if (!count) throw new Error('Поставь курсор внутрь выделенного клипа.');
+    this.change({ ...project, tracks });
+    return count;
   }
 
   trimSilence(id: string): void {
@@ -1288,11 +1306,21 @@ export class MobileSession {
     return renderInstrument(sequence, project.bpm, project.timeSignature[0], sample);
   }
 
-  async playLiveSynth(midi: number, patch: InstrumentPatch, velocity = 0.8): Promise<void> {
-    if (this.snapshot.recording) return;
-    await this.audio.resume();
+  setVisualizer(visualizer: VisualizerScene, changeKey?: string): void {
+    const { project } = this.snapshot;
+    if (project.visualizer !== visualizer) this.change({ ...project, visualizer }, changeKey && `visualizer-${changeKey}`);
+  }
+
+  tuneSample(id: string): number | null {
+    const buffer = this.audio.getBuffer(id);
+    return buffer ? detectSampleRoot(buffer) : null;
+  }
+
+  async playLiveSynth(midi: number, patch: InstrumentPatch, velocity = .8, seconds = .24): Promise<() => void> {
+    if (this.snapshot.recording) return () => undefined;
+    if (this.audio.context.state !== 'running') await this.audio.resume();
     const sample = patch.sampleAssetId ? this.audio.getBuffer(patch.sampleAssetId) : undefined;
-    playLiveNote(this.audio.context, this.audio.masterInput, midi, velocity, patch, 0.24, sample);
+    return playLiveNote(this.audio.context, this.audio.masterInput, midi, velocity, patch, seconds, sample);
   }
 
   async previewInstrument(sequence: InstrumentSequence, midi?: number): Promise<void> {

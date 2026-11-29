@@ -2,6 +2,8 @@ import type { ExportLoudnessMode } from '@shared/types/audio';
 
 export type SnapGrid = 'sixteenth' | 'eighth' | 'beat' | 'bar';
 export type Format = 'wav' | 'mp3';
+export type DockMode = 'single' | 'left' | 'right' | 'floating';
+export type WorkspaceTool = 'instrument' | 'visualizer' | 'pads' | 'sounds' | 'beat';
 export type MobileTheme = 'studio' | 'midnight' | 'light';
 
 export interface EditorPreferences {
@@ -16,6 +18,13 @@ export interface EditorPreferences {
   beginnerGuide: boolean;
   theme: MobileTheme;
   accent: string;
+  previewNotes: boolean;
+  pianoGain: number;
+  pianoOctaves: 1 | 2;
+  keyboardPiano: boolean;
+  workspaceMode: DockMode;
+  workspaceTool: WorkspaceTool;
+  workspaceWidth: number;
 }
 
 export const EDITOR_DEFAULTS: EditorPreferences = {
@@ -30,9 +39,16 @@ export const EDITOR_DEFAULTS: EditorPreferences = {
   beginnerGuide: true,
   theme: 'studio',
   accent: '#8a70ff',
+  previewNotes: true,
+  pianoGain: .82,
+  pianoOctaves: 1,
+  keyboardPiano: true,
+  workspaceMode: 'single',
+  workspaceTool: 'instrument',
+  workspaceWidth: .43,
 };
 
-export const MAX_TIMELINE_ZOOM = 1200;
+export const MAX_TIMELINE_ZOOM = 2400;
 
 const KEY = 'beatcut-editor-preferences';
 
@@ -50,6 +66,15 @@ export function readPreferences(): EditorPreferences {
       startupGuide: saved.startupGuide === true,
       beginnerGuide: typeof saved.beginnerGuide === 'boolean' ? saved.beginnerGuide : EDITOR_DEFAULTS.beginnerGuide,
       theme: saved.theme === 'midnight' || saved.theme === 'light' ? saved.theme : 'studio',
+      previewNotes: saved.previewNotes !== false,
+      pianoGain: typeof saved.pianoGain === 'number' && saved.pianoGain >= 0 && saved.pianoGain <= 1 ? saved.pianoGain : EDITOR_DEFAULTS.pianoGain,
+      pianoOctaves: saved.pianoOctaves === 2 ? 2 : 1,
+      keyboardPiano: saved.keyboardPiano !== false,
+      workspaceMode: saved.workspaceMode === 'left' || saved.workspaceMode === 'right' || saved.workspaceMode === 'floating' ? saved.workspaceMode : 'single',
+      workspaceTool: saved.workspaceTool && ['instrument', 'visualizer', 'pads', 'sounds', 'beat'].includes(saved.workspaceTool)
+        ? saved.workspaceTool : EDITOR_DEFAULTS.workspaceTool,
+      workspaceWidth: typeof saved.workspaceWidth === 'number' && saved.workspaceWidth >= .32 && saved.workspaceWidth <= .58
+        ? saved.workspaceWidth : EDITOR_DEFAULTS.workspaceWidth,
       accent: typeof saved.accent === 'string' && /^#[0-9a-f]{6}$/i.test(saved.accent) ? saved.accent : EDITOR_DEFAULTS.accent,
     };
   } catch {

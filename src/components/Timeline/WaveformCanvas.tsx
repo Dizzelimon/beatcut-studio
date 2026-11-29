@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef } from 'react';
 import { AudioEngine } from '@audio/AudioEngine';
 import type { AudioClip, MediaAsset } from '@shared/types/project';
-import type { WaveformStyle } from '@store/useUIStore';
+
 
 interface Props {
   asset: MediaAsset | undefined;
@@ -12,7 +12,7 @@ interface Props {
   offset: number;
   height: number;
   color: string;
-  styleMode?: WaveformStyle;
+  styleMode?: 'mirror' | 'bars' | 'solid';
 }
 
 export const WaveformCanvas = memo(function WaveformCanvas({

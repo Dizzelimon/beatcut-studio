@@ -1,3 +1,4 @@
+import { parseVisualizerScene, VISUAL_IMAGE_BUDGET } from '@shared/visualizer';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { z } from 'zod';
 import { createDefaultBeatPattern } from '@audio/BeatMakerEngine';
@@ -9,7 +10,7 @@ import type { Project } from '@shared/types/project';
 export const MAX_PROJECT_BYTES = 96 * 1024 * 1024;
 export const MAX_AUDIO_BYTES = 48 * 1024 * 1024;
 export const MAX_AUDIO_SECONDS = 180;
-const MAX_JSON_BYTES = 12 * 1024 * 1024;
+const MAX_JSON_BYTES = VISUAL_IMAGE_BUDGET + 12 * 1024 * 1024;
 const MAX_TRACK_BEATS = 1024;
 
 export interface ProjectBundle {
@@ -93,6 +94,7 @@ const pad = z.object({
 });
 const projectSchema = z.object({
   id: key, name: z.string(), version: z.literal(1), bpm: scalar.min(60).max(200), masterVolume: scalar.min(0).max(1.5).optional(),
+  visualizer: z.unknown().optional().transform(parseVisualizerScene),
   timeSignature: z.tuple([z.number().int().min(1).max(16), z.number().int().min(1).max(32)]),
   musicalScale: z.object({ root: z.enum(NOTE_NAMES), mode: z.enum(['major', 'minor', 'phrygian', 'pentatonic_minor']), label: z.string() }),
   tracks: z.array(track).max(128), assets: z.array(asset).max(512),

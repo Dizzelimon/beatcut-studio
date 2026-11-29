@@ -44,6 +44,7 @@ public final class MainActivity extends Activity {
 
     private WebView webView;
     private AndroidFileExport exporter;
+    private AndroidVisualizerExport visualExporter;
     private ValueCallback<Uri[]> choosingFile;
     private PermissionRequest micRequest;
     private boolean choosingMedia;
@@ -84,6 +85,8 @@ public final class MainActivity extends Activity {
 
         exporter = new AndroidFileExport(this);
         webView.addJavascriptInterface(exporter, "BeatCutAndroid");
+        visualExporter = new AndroidVisualizerExport(this, exporter);
+        webView.addJavascriptInterface(visualExporter, "BeatCutVideo");
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
@@ -201,7 +204,7 @@ public final class MainActivity extends Activity {
             InputStream data = getAssets().open("web/" + path.substring("/beatcut/".length()));
             Map<String, String> headers = new HashMap<>();
             headers.put("Content-Security-Policy",
-                "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'");
+                "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'");
             headers.put("X-Content-Type-Options", "nosniff");
             return new WebResourceResponse(mime, mime.startsWith("text/") ? "UTF-8" : null, 200, "OK", headers, data);
         } catch (IOException exception) {
@@ -332,6 +335,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (visualExporter != null) visualExporter.cancel();
         if (choosingFile != null) choosingFile.onReceiveValue(null);
         if (exporter != null) exporter.cancelFile();
         if (micRequest != null) micRequest.deny();
@@ -341,6 +345,7 @@ public final class MainActivity extends Activity {
         videoResults.clear();
         if (webView != null) {
             webView.removeJavascriptInterface("BeatCutAndroid");
+            webView.removeJavascriptInterface("BeatCutVideo");
             webView.destroy();
             webView = null;
         }

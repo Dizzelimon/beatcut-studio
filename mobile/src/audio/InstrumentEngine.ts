@@ -77,23 +77,29 @@ export function playLiveNote(
   instPatch: InstrumentPatch,
   gateSeconds = 0.24,
   sample?: AudioBuffer,
-): void {
+): () => void {
   const mix = ctx.createGain();
   mix.gain.value = clamp(instPatch.volume, 0, 1) * 0.67;
-  if (instPatch.drive > 0) {
-    const saturator = ctx.createWaveShaper();
+  const saturator = instPatch.drive > 0 ? ctx.createWaveShaper() : null;
+  if (saturator) {
     saturator.curve = makeDriveCurve(instPatch.drive);
     saturator.oversample = '2x';
     mix.connect(saturator).connect(destination);
-  } else {
-    mix.connect(destination);
-  }
-  const release = clamp(instPatch.releaseMs / 1000, 0.008, 1.5);
-  const start = ctx.currentTime + 0.005;
-  scheduleVoice(ctx, mix, { midi, startStep: 0, lengthSteps: 2, velocity }, instPatch, start, gateSeconds, release, sample);
-  window.setTimeout(() => {
-    try { mix.disconnect(); } catch { /* ignore */ }
-  }, Math.ceil((gateSeconds + release + 0.1) * 1000));
+  } else mix.connect(destination);
+
+  const release = clamp(instPatch.releaseMs / 1000, .008, 1.5);
+  const start = ctx.currentTime + .005;
+  const endVoice = scheduleVoice(ctx, mix, { midi, startStep: 0, lengthSteps: 2, velocity }, instPatch, start, gateSeconds, release, sample);
+  const disconnect = () => { mix.disconnect(); saturator?.disconnect(); };
+  const cleanup = window.setTimeout(disconnect, Math.ceil((gateSeconds + release + .1) * 1000));
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const remaining = endVoice(ctx.currentTime, Math.min(release, .04));
+    window.clearTimeout(cleanup);
+    window.setTimeout(disconnect, Math.ceil((remaining + .08) * 1000));
+  };
 }
 
 export function renderInstrument(
@@ -124,7 +130,8 @@ export function renderInstrument(
 function scheduleVoice(
   ctx: BaseAudioContext, mix: GainNode, note: InstrumentNote, instPatch: InstrumentPatch,
   start: number, gate: number, release: number, sample?: AudioBuffer,
-): void {
+): (now: number, fade: number) => number {
+  const sources: AudioScheduledSourceNode[] = [];
   const env = ctx.createGain();
   const filter = ctx.createBiquadFilter();
   filter.type = instPatch.filter;
@@ -155,17 +162,35 @@ function scheduleVoice(
     osc.connect(level).connect(filter);
     osc.start(start);
     osc.stop(stop);
+    sources.push(osc);
   }
 
   if (sample && instPatch.sampleLevel > 0) {
     const source = ctx.createBufferSource();
     const level = ctx.createGain();
     source.buffer = sample;
-    source.playbackRate.value = clamp(2 ** ((note.midi - instPatch.sampleRootMidi) / 12), .125, 8);
+    source.playbackRate.value = 2 ** (clamp(note.midi - instPatch.sampleRootMidi, -108, 108) / 12);
     source.loop = instPatch.sampleLoop;
     level.gain.value = instPatch.sampleLevel;
     source.connect(level).connect(filter);
     source.start(start);
     source.stop(stop);
+    sources.push(source);
   }
+
+  return (now, fade) => {
+    if (now >= stop) return 0;
+    const startFade = Math.max(now, start);
+    const finish = Math.min(stop, startFade + fade);
+    const elapsed = startFade - start;
+    const sustain = gain * clamp(instPatch.sustain, 0, 1);
+    const level = elapsed < attack ? gain * elapsed / attack
+      : elapsed < attack + decay ? gain + (sustain - gain) * (elapsed - attack) / decay
+      : elapsed < gate ? sustain : sustain * (stop - startFade) / release;
+    env.gain.cancelScheduledValues(startFade);
+    env.gain.setValueAtTime(level, startFade);
+    env.gain.linearRampToValueAtTime(0, finish);
+    for (const source of sources) source.stop(finish);
+    return finish - now;
+  };
 }

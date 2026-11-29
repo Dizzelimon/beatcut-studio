@@ -1,6 +1,6 @@
 import type { ProjectBundle } from './projectArchive';
 
-export type ExportMime = 'audio/wav' | 'audio/mpeg' | 'application/zip';
+export type ExportMime = 'audio/wav' | 'audio/mpeg' | 'application/zip' | 'application/octet-stream';
 
 interface AndroidFiles {
   beginFile(name: string, mime: ExportMime, size: number): boolean;
@@ -55,7 +55,7 @@ export async function readLocal(): Promise<ProjectBundle | Uint8Array | undefine
   }
 }
 
-function base64Chunk(bytes: Uint8Array): string {
+export function base64Chunk(bytes: Uint8Array): string {
   let binary = '';
   for (let offset = 0; offset < bytes.length; offset += 8192) {
     binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));

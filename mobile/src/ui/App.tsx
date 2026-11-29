@@ -1,12 +1,12 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { AudioLines, Circle, Download, Drum, FolderOpen, Grid3X3, Headphones, HelpCircle, Library, Music2, Piano, Play, Plus, Redo2, Save, Settings, Square, Undo2, Upload } from 'lucide-react';
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
+import { AudioLines, Circle, Download, Drum, FolderOpen, Grid3X3, Headphones, HelpCircle, Library, Music2, PanelLeft, Piano, Play, Plus, Redo2, Save, Settings, Square, Undo2, Upload } from 'lucide-react';
 import { BEAT_GENRES, BEAT_PRESETS, type BeatGenre } from '@audio/BeatCatalog';
 import { AudioEngine } from '@audio/AudioEngine';
 import { NOTE_NAMES } from '@audio/dsp/MusicTheory';
 import { MAX_BPM, MIN_BPM, MOOD_PRESETS } from '@shared/defaults';
 import type { ExportLoudnessMode } from '@shared/types/audio';
 import type { MediaAsset, NoteName, Project, ScaleMode } from '@shared/types/project';
-import { EDITOR_DEFAULTS, readPreferences, savePreferences, type EditorPreferences, type MobileTheme, type SnapGrid } from '../core/editorPreferences';
+import { EDITOR_DEFAULTS, readPreferences, savePreferences, type EditorPreferences, type DockMode, type MobileTheme, type SnapGrid, type WorkspaceTool } from '../core/editorPreferences';
 import { MAX_PROJECT_BYTES, readBundle, safeName, writeBundle } from '../core/projectArchive';
 import { MobileSession, type AudioFormat } from '../core/session';
 import { MOBILE_TEMPLATES } from '../core/templates';
@@ -19,8 +19,9 @@ import { SoundLibrary } from './SoundLibrary';
 import { readLocal, saveFile, saveLocal } from '../core/storage';
 
 const session = new MobileSession();
+const Visualizer = lazy(() => import('./MobileVisualizer').then(({ MobileVisualizer }) => ({ default: MobileVisualizer })));
 
-type Page = 'beat' | 'pads' | 'project' | 'sounds' | 'instrument';
+type Page = WorkspaceTool | 'project';
 type Operation = () => Promise<string | void>;
 
 const PAD_STATUS = {
@@ -36,6 +37,7 @@ const PAGES = [
   { id: 'pads', label: 'Пэды', icon: Grid3X3 },
   { id: 'project', label: 'Проект', icon: FolderOpen },
   { id: 'sounds', label: 'Звуки', icon: Library },
+  { id: 'visualizer', label: 'Визуал', icon: AudioLines },
 ] as const;
 
 function PeakMeter() {
@@ -145,6 +147,22 @@ export function App() {
   const [stepVelMode, setStepVelMode] = useState(false);
   const [adaptTempo, setAdaptTempo] = useState(false);
   const [preferences, setPreferences] = useState(readPreferences);
+  const [wide, setWide] = useState(() => window.matchMedia('(min-width: 820px)').matches);
+  const [floatingOpen, setFloatingOpen] = useState(false);
+  const [dockPreview, setDockPreview] = useState<number | null>(null);
+  const dockRoot = useRef<HTMLDivElement>(null);
+  const dockDrag = useRef<{ pointer: number; width: number } | null>(null);
+  const effectiveLayout = page !== 'project' ? 'single'
+    : preferences.workspaceMode === 'floating' && floatingOpen ? 'floating'
+      : wide && (preferences.workspaceMode === 'right' || preferences.workspaceMode === 'left') ? preferences.workspaceMode : 'single';
+  const isDocked = effectiveLayout === 'left' || effectiveLayout === 'right';
+  const toolPage = page === 'project' && effectiveLayout !== 'single' ? preferences.workspaceTool : page;
+  useEffect(() => {
+    const media = window.matchMedia('(min-width: 820px)');
+    const change = () => setWide(media.matches);
+    media.addEventListener('change', change);
+    return () => media.removeEventListener('change', change);
+  }, []);
   const format = preferences.format;
   const [instrumentRequest, setInstrumentRequest] = useState<{ id: string } | null>(null);
   const [instrumentSample, setInstrumentSample] = useState<string | null>(null);
@@ -182,6 +200,14 @@ export function App() {
       if (key.startsWith('--')) root.style.setProperty(key, val);
     }
     root.style.setProperty('--accent', preferences.accent);
+    const toRgb = (hex: string) => {
+      const n = Number.parseInt(hex.slice(1), 16);
+      return `${n >> 16 & 255} ${n >> 8 & 255} ${n & 255}`;
+    };
+    for (const [key, value] of Object.entries({
+      bg: vars['--bg'], panel: vars['--panel'], panel2: vars['--panel-raised'], ink: vars['--ink'],
+      mute: vars['--muted'], line: vars['--line'], accent: preferences.accent,
+    })) root.style.setProperty(`--bc-${key}`, toRgb(value));
   }, [preferences]);
   useEffect(() => {
     setInstrumentRequest(null);
@@ -439,6 +465,31 @@ export function App() {
                   ))}
                 </div>
               </div>
+              <details className="mobile-editor-subsettings">
+                <summary>Панели и клавиши</summary>
+                <label>Рабочее пространство<select value={preferences.workspaceMode} onChange={(event) => {
+                  setFloatingOpen(false);
+                  updatePreferences({ workspaceMode: event.target.value as DockMode });
+                }}>
+                  <option value="single">Один раздел</option><option value="left">Панель слева на широком экране</option>
+                  <option value="right">Панель справа на широком экране</option><option value="floating">Плавающая панель в проекте</option>
+                </select></label>
+                <label>Инструмент рядом с проектом<select value={preferences.workspaceTool} onChange={(event) =>
+                  updatePreferences({ workspaceTool: event.target.value as WorkspaceTool })}>
+                  {PAGES.filter(({ id }) => id !== 'project').map(({ id, label }) =>
+                    <option key={id} value={id}>{id === 'visualizer' ? 'Визуализация' : label}</option>)}
+                </select></label>
+                <label className="check-line"><input type="checkbox" checked={preferences.previewNotes}
+                  onChange={(event) => updatePreferences({ previewNotes: event.target.checked })} /> Озвучивать ноты при постановке</label>
+                <label className="check-line"><input type="checkbox" checked={preferences.keyboardPiano}
+                  onChange={(event) => updatePreferences({ keyboardPiano: event.target.checked })} /> Играть с физической клавиатуры</label>
+                <label>Клавиши на экране<select value={preferences.pianoOctaves} onChange={(event) =>
+                  updatePreferences({ pianoOctaves: Number(event.target.value) as 1 | 2 })}>
+                  <option value={1}>Одна октава</option><option value={2}>Две октавы</option>
+                </select></label>
+                <Slider label="Громкость клавиш" min={0} value={preferences.pianoGain}
+                  onValue={(pianoGain) => updatePreferences({ pianoGain })} />
+              </details>
               {formatPicker}
               <button className="secondary" onClick={() => setPreferences(EDITOR_DEFAULTS)}>Сбросить настройки</button>
             </fieldset>
@@ -447,7 +498,20 @@ export function App() {
         {notice && <div role="status" className="notice">{notice}<button className="dismiss" aria-label="Скрыть сообщение" onClick={() => setNotice('')}>×</button></div>}
         {failure && <div role="alert" className="notice failure">{failure}<button className="dismiss" aria-label="Скрыть ошибку" onClick={() => setFailure('')}>×</button></div>}
 
-        {page === 'beat' && (
+        <div ref={dockRoot} className="mobile-workspace" data-layout={effectiveLayout}
+          style={{ '--dock-width': `${(dockPreview ?? preferences.workspaceWidth) * 100}%` } as CSSProperties}>
+        <div className="mobile-tools" hidden={toolPage === 'project'}>
+          {page === 'project' && effectiveLayout !== 'single' && <header className="mobile-dock-title">
+            <label>Панель
+              <select value={preferences.workspaceTool} onChange={(event) => updatePreferences({ workspaceTool: event.target.value as WorkspaceTool })}>
+                {PAGES.filter(({ id }) => id !== 'project').map(({ id, label }) =>
+                  <option key={id} value={id}>{id === 'visualizer' ? 'Визуализация' : label}</option>)}
+              </select>
+            </label>
+            {effectiveLayout === 'floating' && <button type="button" className="icon-button" aria-label="Закрыть плавающую панель"
+              onClick={() => setFloatingOpen(false)}>×</button>}
+          </header>}
+        {toolPage === 'beat' && (
           <>
             <SectionHeading title="Бит-машина">{pattern.name !== 'Основной бит' && <span className="current-pattern">{pattern.name}</span>}</SectionHeading>
             <div className="pack-switch">
@@ -574,7 +638,7 @@ export function App() {
           </>
         )}
 
-        {page === 'pads' && (
+        {toolPage === 'pads' && (
           <>
             <SectionHeading title="Джем-пэды" />
             <RecordedJamBank session={session} state={state} disabled={busy || recording} run={run} />
@@ -657,23 +721,57 @@ export function App() {
           </>
         )}
 
-        {page === 'sounds' && <>
+        {toolPage === 'sounds' && <>
           <SectionHeading title="Звуки" />
           <SoundLibrary session={session} state={state} disabled={busy || recording} run={run}
             onImport={() => openAudioPicker()} onProject={() => setPage('project')} />
         </>}
 
-        <div hidden={page !== 'instrument'} className="instrument-page">
+        <div hidden={toolPage !== 'instrument'} className="instrument-page">
           <SectionHeading title="Синтезатор" />
           <InstrumentPanel key={project.id} session={session} state={state} disabled={busy || recording}
             selected={selected} openRequest={instrumentRequest} importedId={instrumentSample} format={format}
+            visible={toolPage === 'instrument'} preferences={preferences}
             onImport={() => openAudioPicker('instrument')} onProject={(id) => { setSelected(id); setPage('project'); }} run={run} />
         </div>
 
+        {toolPage === 'visualizer' && <Suspense fallback={<div className="panel muted">Открываю визуализацию…</div>}>
+          <Visualizer key={project.id} session={session} state={state} preferences={preferences} disabled={busy || recording} />
+        </Suspense>}
+        </div>
+        {isDocked && <button className="mobile-dock-divider" type="button" aria-label="Изменить ширину панели"
+          onPointerDown={(event) => {
+            if (event.button !== 0) return;
+            dockDrag.current = { pointer: event.pointerId, width: preferences.workspaceWidth };
+            event.currentTarget.setPointerCapture(event.pointerId);
+          }}
+          onPointerMove={(event) => {
+            const gesture = dockDrag.current;
+            const bounds = dockRoot.current?.getBoundingClientRect();
+            if (!bounds || !gesture || event.pointerId !== gesture.pointer) return;
+            const fraction = (event.clientX - bounds.left) / bounds.width;
+            gesture.width = Math.min(.58, Math.max(.32, effectiveLayout === 'left' ? fraction : 1 - fraction));
+            setDockPreview(gesture.width);
+          }}
+          onPointerUp={(event) => {
+            if (dockDrag.current?.pointer !== event.pointerId) return;
+            updatePreferences({ workspaceWidth: dockDrag.current.width });
+            dockDrag.current = null;
+            setDockPreview(null);
+          }}
+          onPointerCancel={() => { dockDrag.current = null; setDockPreview(null); }}
+          onKeyDown={(event) => {
+            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+            event.preventDefault();
+            updatePreferences({ workspaceWidth: Math.min(.58, Math.max(.32,
+              preferences.workspaceWidth + (event.key === 'ArrowLeft' ? -.02 : .02))) });
+          }} />}
         {page === 'project' && (
-          <>
+          <div className="mobile-project-pages">
             <SectionHeading title="Проект">
               <div className="toolbar">
+                {preferences.workspaceMode === 'floating' && <button className="icon-button" aria-label="Открыть плавающую панель"
+                  onClick={() => setFloatingOpen(true)}><PanelLeft size={18} /></button>}
                 <button className="icon-button" disabled={busy || recording || !state.canUndo} aria-label="Отменить" onClick={() => session.undo()}><Undo2 size={18} /></button>
                 <button className="icon-button" disabled={busy || recording || !state.canRedo} aria-label="Повторить" onClick={() => session.redo()}><Redo2 size={18} /></button>
               </div>
@@ -762,13 +860,15 @@ export function App() {
                   setPage('beat');
                 }
               }} />
-          </>
+          </div>
         )}
+        </div>
       </main>
 
       <nav className="bottom-nav" aria-label="Разделы">
         {PAGES.map(({ id, label, icon: Icon }) => (
-          <button key={id} type="button" aria-current={page === id ? 'page' : undefined} onClick={() => setPage(id)}><Icon size={21} />{label}</button>
+          <button key={id} type="button" aria-current={page === id ? 'page' : undefined} aria-label={id === 'visualizer' ? 'Визуализация звука' : label} title={id === 'visualizer' ? 'Визуализация звука' : label}
+            onClick={() => { setFloatingOpen(false); setPage(id); }}><Icon size={21} />{label}</button>
         ))}
       </nav>
       <input ref={audioFile} aria-label="Выбрать аудио или видео" type="file" accept="audio/*,video/*,.wav,.mp3,.ogg,.flac,.m4a,.aac,.opus,.aiff,.mp4,.mov,.webm,.mkv" hidden onChange={(event) => {
