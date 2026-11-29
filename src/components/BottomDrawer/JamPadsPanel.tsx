@@ -1,3 +1,7 @@
+import { useState } from 'react';
+import { LIVE_ARRANGEMENTS } from '@audio/RecordedArrangements';
+import { loadJamBank } from '../../services/recordedArrangementService';
+import { JamSoundPicker } from './JamSoundPicker';
 import { Circle, Headphones, Play, Radio, Sparkles, Square } from 'lucide-react';
 import { AudioEngine } from '@audio/AudioEngine';
 import { renderProjectToBuffer, renderProjectToWav } from '@audio/WavExporter';
@@ -19,7 +23,20 @@ import {
   toggleJamRecording,
 } from '../../services/stage2Service';
 
+function JamBarProgress({ beatsPerBar, color }: { beatsPerBar: number; color?: string }) {
+  const progress = useTransportStore((s) => (s.positionBeat % beatsPerBar) / beatsPerBar);
+  const bar = <div className="h-full bg-track-jam transition-[width] duration-75"
+    style={{ width: `${Math.round(progress * 100)}%`, backgroundColor: color }} />;
+  return color
+    ? <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-1">{bar}</div>
+    : <div className="h-1.5 w-16 overflow-hidden rounded-full bg-panel2" title="Прогресс текущего такта">{bar}</div>;
+}
+
 export function JamPadsPanel() {
+  const [kitId, setKitId] = useState(LIVE_ARRANGEMENTS[0].id);
+  const [confirmReplace, setConfirmReplace] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [pickerPadId, setPickerPadId] = useState<string | null>(null);
   const project = useProjectStore((s) => s.project);
   const updateJamPad = useProjectStore((s) => s.updateJamPad);
 
@@ -29,25 +46,52 @@ export function JamPadsPanel() {
   const jamClipIds = useStage2Store((s) => s.jamClipIds);
   const jamOnly = useStage2Store((s) => s.jamOnly);
   const status = useTransportStore((s) => s.status);
-  const positionBeat = useTransportStore((s) => s.positionBeat);
 
   const beatsPerBar = project.timeSignature[0] || 4;
-  const barProgress = status === 'playing' ? (positionBeat % beatsPerBar) / beatsPerBar : 0;
 
   const savedJam = [...project.tracks].reverse().find((track) => track.type === 'jam' && track.clips.length);
   const recorded = selectJamRecording(project, jamClipIds.length ? jamClipIds : savedJam?.clips.map(({ id }) => id) ?? []);
   const jamRecordedCount = useStage2Store((s) => s.jamRecordedCount);
 
+  const pickerPad = project.jamPads.find(({ id }) => id === pickerPadId);
+  const applyBank = async (): Promise<void> => {
+    const bank = LIVE_ARRANGEMENTS.find(({ id }) => id === kitId);
+    if (!bank) return;
+    if (project.jamPads.slice(0, 8).some(({ assetId }) => assetId) && !confirmReplace) {
+      setConfirmReplace(true);
+      return;
+    }
+    setLoading(true);
+    setConfirmReplace(false);
+    try { await loadJamBank(bank); } finally { setLoading(false); }
+  };
+
   return (
     <div className="flex h-full flex-col gap-2.5">
+      {pickerPad && <JamSoundPicker key={pickerPad.id} pad={pickerPad} onClose={() => setPickerPadId(null)} />}
+      <div className="flex shrink-0 flex-wrap items-center gap-2 rounded-xl border border-track-jam/30 bg-track-jam/10 p-2">
+        <label className="flex items-center gap-2 text-xs font-semibold">
+          Готовый набор
+          <select value={kitId} disabled={loading || jamRecording} onChange={(event) => {
+            setKitId(event.target.value);
+            setConfirmReplace(false);
+          }} className="max-w-[250px] rounded-lg bg-panel2 px-2 py-1.5 text-xs text-ink">
+            {LIVE_ARRANGEMENTS.map((kit) => <option key={kit.id} value={kit.id}>
+              {kit.preset.genre} · {kit.name} · {kit.key}
+            </option>)}
+          </select>
+        </label>
+        <button type="button" disabled={loading || jamRecording} onClick={() => void applyBank()}
+          className="rounded-lg bg-track-jam px-2.5 py-1.5 text-xs font-semibold text-[#121216] disabled:opacity-50">
+          {loading ? 'Загружаю…' : confirmReplace ? 'Заменить звуки на 8 пэдах' : 'Загрузить на пэды'}
+        </button>
+        {confirmReplace && <button type="button" onClick={() => setConfirmReplace(false)}
+          className="rounded-lg px-2 py-1.5 text-xs text-mute hover:bg-panel2">Отмена</button>}
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-xs text-mute">
-          <span>Кликай плитки как в Incredibox — они вступают ровно в такт.</span>
-          {status === 'playing' && (
-            <div className="h-1.5 w-16 overflow-hidden rounded-full bg-panel2" title="Прогресс текущего такта">
-              <div className="h-full bg-track-jam transition-[width] duration-75" style={{ width: `${Math.round(barProgress * 100)}%` }} />
-            </div>
-          )}
+          <span>Нажми плитку, чтобы включить луп со следующего такта.</span>
+          {status === 'playing' && <JamBarProgress beatsPerBar={beatsPerBar} />}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" disabled={jamRecording} aria-pressed={jamOnly} onClick={() => setJamIsolation(!jamOnly)}
@@ -56,11 +100,12 @@ export function JamPadsPanel() {
           </button>
           <button
             type="button"
+            disabled={jamRecording || loading}
             onClick={() => void loadStarterPack(true)}
             className="flex items-center gap-1.5 rounded-lg bg-accent/25 px-3 py-1.5 text-xs font-semibold text-ink hover:bg-accent/45"
           >
             <Sparkles size={13} className="text-accent" />
-            Заполнить пэды лупами
+            Стартовые лупы
           </button>
           <button
             type="button"
@@ -130,13 +175,7 @@ export function JamPadsPanel() {
                 isQueued ? 'animate-pulse' : '',
               ].join(' ')}
             >
-              {isPlaying && status === 'playing' && (
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 top-0 h-1 transition-[width] duration-75"
-                  style={{ width: `${Math.round(barProgress * 100)}%`, backgroundColor: pad.color }}
-                />
-              )}
+              {isPlaying && status === 'playing' && <JamBarProgress beatsPerBar={beatsPerBar} color={pad.color} />}
 
               <button
                 type="button"
@@ -182,17 +221,25 @@ export function JamPadsPanel() {
                 >
                   <Radio size={11} className="inline" /> S
                 </button>
+                <button type="button" disabled={jamRecording || loading}
+                  onClick={() => setPickerPadId(pad.id)} title="Готовые лупы и звуки"
+                  className="rounded bg-accent/25 px-1.5 py-1 text-[10px] font-semibold hover:bg-accent/45 disabled:opacity-40">
+                  Пакеты
+                </button>
                 <select
+                  disabled={jamRecording || loading}
                   value={pad.assetId ?? ''}
                   onChange={async (e) => {
                     const value = e.target.value;
                     if (value !== 'import') {
+                      stopAllJamPads();
                       updateJamPad(pad.id, { assetId: value || null });
                       return;
                     }
                     const state = useProjectStore.getState();
                     const [asset] = await importFromDialog(false);
                     if (asset && useProjectStore.getState().session === state.session) {
+                      stopAllJamPads();
                       updateJamPad(pad.id, { assetId: asset.id, label: asset.name });
                     }
                   }}
@@ -214,6 +261,7 @@ export function JamPadsPanel() {
                 >
                   <option value={1}>1т</option>
                   <option value={2}>2т</option>
+                  <option value={3}>3т</option>
                   <option value={4}>4т</option>
                 </select>
               </div>
