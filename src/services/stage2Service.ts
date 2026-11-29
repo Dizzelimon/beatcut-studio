@@ -59,6 +59,7 @@ function getJamEngine(): JamPadsEngine {
       },
       (pad) => {
         const asset = useProjectStore.getState().project.assets.find((a) => a.id === pad.assetId);
+        if (asset?.starterSample?.startsWith('live-loop:') || asset?.starterSample?.startsWith('recorded-pad:')) return true;
         const sample = asset?.starterSample?.split(':')[2];
         return Boolean(sample && Object.hasOwn(STARTER_SAMPLES, sample) &&
           STARTER_SAMPLES[sample as StarterSample].bars > 0);
@@ -317,6 +318,7 @@ export async function toggleJamRecording(): Promise<void> {
       if (!store.project.assets.some((asset) => asset.id === ev.assetId)) continue;
       const clip = createClipDefaults(ev.assetId, ev.label, ev.startBeat - baseBeat, ev.durationBeats);
       clip.playbackRate = ev.playbackRate;
+      clip.gain = ev.gain;
       store.addClip(trackId, clip);
       clipIds.push(clip.id);
     }
