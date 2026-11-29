@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
-import { Download, Play, Plus, Square, Upload } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Download, Lock, Play, Plus, Square, Upload } from 'lucide-react';
 import { INSTRUMENT_PRESETS, initialSequence, MAX_INSTRUMENT_BARS, STEPS_PER_BAR } from '@audio/InstrumentEngine';
-import { getScalePitchClasses, midiToNoteName, scaleDegreeToMidi } from '@audio/dsp/MusicTheory';
+import { getScaleNotesInRange, getScalePitchClasses, midiToNoteName, scaleDegreeToMidi } from '@audio/dsp/MusicTheory';
 import type { InstrumentNote, InstrumentPatch, OscillatorSettings } from '@shared/types/instrument';
 import type { SessionSnapshot, MobileSession, AudioFormat } from '../core/session';
 import { findClip } from '../core/projectEdits';
@@ -35,13 +35,43 @@ export function InstrumentPanel({
   const [bar, setBar] = useState(0);
   const [noteLength, setNoteLength] = useState(2);
   const [velocity, setVelocity] = useState(.8);
+  const [scaleLock, setScaleLock] = useState(true);
+  const [playheadStep, setPlayheadStep] = useState(-1);
+  const playheadTimer = useRef<number | null>(null);
   const [active, setActive] = useState<Pick<InstrumentNote, 'midi' | 'startStep'> | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const clip = findClip(project, selected)?.clip;
   const selectedAsset = project.assets.find(({ id }) => id === clip?.assetId);
   const chosen = active && sequence.notes.find((note) => note.midi === active.midi && note.startStep === active.startStep);
   const scaleNotes = getScalePitchClasses(project.musicalScale);
+  const rowsMidi = useMemo(() => {
+    if (scaleLock) {
+      const min = (octave + 1) * 12;
+      return getScaleNotesInRange(project.musicalScale, min, min + 23).map((n) => n.midi).reverse();
+    }
+    return Array.from({ length: 12 }, (_, index) => (octave + 1) * 12 + 11 - index);
+  }, [scaleLock, octave, project.musicalScale]);
   const barStart = bar * STEPS_PER_BAR;
+
+  useEffect(() => {
+    if (previewId !== 'instrument') {
+      if (playheadTimer.current) { window.clearInterval(playheadTimer.current); playheadTimer.current = null; }
+      setPlayheadStep(-1);
+      return;
+    }
+    const beatsPerBar = project.timeSignature[0] || 4;
+    const stepMs = ((beatsPerBar / STEPS_PER_BAR) * 60_000) / project.bpm;
+    const started = performance.now();
+    const total = sequence.bars * STEPS_PER_BAR;
+    playheadTimer.current = window.setInterval(() => {
+      const idx = Math.floor((performance.now() - started) / stepMs);
+      setPlayheadStep(idx < total ? idx : -1);
+    }, 30);
+    return () => {
+      if (playheadTimer.current) { window.clearInterval(playheadTimer.current); playheadTimer.current = null; }
+      setPlayheadStep(-1);
+    };
+  }, [previewId, project.bpm, project.timeSignature, sequence.bars]);
   const notesByMidi = new Map<number, InstrumentNote[]>();
   for (const note of sequence.notes) {
     if (!notesByMidi.has(note.midi)) notesByMidi.set(note.midi, []);
@@ -95,6 +125,24 @@ export function InstrumentPanel({
     setActive(null);
   };
 
+  const stampChords = (kind: 'triad' | 'seventh' | 'arp') => {
+    const prog = [0, 3, 4, 2];
+    const notes: InstrumentNote[] = [];
+    prog.forEach((rootDeg, idx) => {
+      const baseStep = idx * 4;
+      const chordDegs = kind === 'seventh' ? [rootDeg, rootDeg + 2, rootDeg + 4, rootDeg + 6] : [rootDeg, rootDeg + 2, rootDeg + 4];
+      chordDegs.forEach((deg, voiceIdx) => {
+        const midi = scaleDegreeToMidi(project.musicalScale, deg, octave);
+        notes.push(kind === 'arp'
+          ? { midi, startStep: baseStep + voiceIdx, lengthSteps: 1, velocity: 0.82 }
+          : { midi, startStep: baseStep, lengthSteps: 4, velocity: 0.72 });
+      });
+    });
+    setSequence({ ...sequence, bars: 1, notes });
+    setBar(0);
+    setActive(null);
+  };
+
   const endOfNote = (midi: number, at: number) => (notesByMidi.get(midi) ?? [])
     .filter((note) => note.startStep > at)
     .reduce((end, note) => Math.min(end, note.startStep), sequence.bars * STEPS_PER_BAR);
@@ -127,6 +175,15 @@ export function InstrumentPanel({
       </div>
       <div className="toolbar">
         <button className="secondary" disabled={disabled} onClick={example}>Пример</button>
+        <label style={{ minWidth: 130 }}><select aria-label="Штамп аккордов" value="" disabled={disabled}
+          onChange={(e) => stampChords(e.target.value as 'triad' | 'seventh' | 'arp')}>
+          <option value="" disabled>Штамп аккордов…</option>
+          <option value="triad">Аккорды</option>
+          <option value="seventh">Септаккорды (лоу-фай)</option>
+          <option value="arp">Арпеджио</option>
+        </select></label>
+        <button type="button" className="secondary" aria-pressed={scaleLock}
+          onClick={() => setScaleLock((v) => !v)}><Lock size={15} /> Только в тон</button>
         <button className="primary" disabled={disabled || !sequence.notes.length}
           onClick={() => void run(() => session.previewInstrument(sequence))}>
           {previewId === 'instrument' ? <Square size={16} /> : <Play size={16} />}
@@ -167,15 +224,16 @@ export function InstrumentPanel({
         <div className="piano-board">
           <div className="piano-row piano-header"><span />{Array.from({ length: STEPS_PER_BAR }, (_, index) =>
             <span key={index}>{index + 1}</span>)}</div>
-          {Array.from({ length: 12 }, (_, index) => (octave + 1) * 12 + 11 - index).map((midi) =>
+          {rowsMidi.map((midi) =>
             <div className="piano-row" key={midi}>
               <button className={`piano-key ${scaleNotes.has(midi % 12) ? 'in-scale' : ''}`} disabled={disabled}
-                onClick={() => void run(() => session.previewInstrument(sequence, midi))}>{midiToNoteName(midi)}</button>
+                onClick={() => void session.playLiveSynth(midi, sequence.patch, velocity)}>{midiToNoteName(midi)}</button>
               {Array.from({ length: STEPS_PER_BAR }, (_, step) => {
                 const absolute = barStart + step;
                 const item = notesByMidi.get(midi)?.find(({ startStep, lengthSteps }) =>
                   absolute >= startStep && absolute < startStep + lengthSteps);
-                return <button key={step} className={`piano-cell ${item ? 'placed' : ''} ${item && item === chosen ? 'chosen' : ''}`}
+                return <button key={step}
+                  className={`piano-cell ${item ? 'placed' : ''} ${item && item === chosen ? 'chosen' : ''} ${playheadStep === absolute ? 'playing-col' : ''}`}
                   aria-label={`${midiToNoteName(midi)}, шаг ${absolute + 1}`} aria-pressed={!!item} disabled={disabled}
                   onClick={() => {
                     if (item) { setActive(item); return; }
@@ -183,6 +241,7 @@ export function InstrumentPanel({
                     const note = { midi, startStep: absolute, lengthSteps: Math.min(noteLength, endOfNote(midi, absolute) - absolute), velocity };
                     setSequence({ ...sequence, notes: [...sequence.notes, note] });
                     setActive(note);
+                    void session.playLiveSynth(midi, sequence.patch, velocity);
                   }} />;
               })}
             </div>)}
