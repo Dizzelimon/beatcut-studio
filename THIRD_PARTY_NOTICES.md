@@ -7,3 +7,14 @@
 - React, Zustand, Lucide, yazl и инструменты сборки используются на условиях своих пакетов. Полный состав доступен через `npm ls --all`.
 
 Готовые паттерны BeatCut и встроенные звуки генерируются из данных и синтезаторов проекта. Звуковые записи подключаемых пользователем файлов остаются под условиями их авторов.
+
+
+## Пакеты звуков Windows
+
+В каталоге [recorded-sounds.json](src/audio/recorded-sounds.json) у каждого файла записаны автор, страница источника, адрес аудио, лицензия и SHA-256. Все файлы этой коллекции выпущены под [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/).
+
+- Записи ударных, бас-гитары и альт-саксофона Karoryfer Samples. Ссылки ведут к исходным наборам Big Rusty Drums, Swirly Drums, Frankensnare, Big Little Bass и Weresax.
+- Мультисэмплы рояля, нейлоновой и стальной гитар из [Meta Open Sound](https://github.com/facebookincubator/Meta-open-sound).
+- Записи [FreePats World Percussion](https://freepats.zenvoid.org/Percussion/world-and-rare-percussion.html#WorldPercussion). Часть конг и клавес происходит из Versilian Community Sample Library.
+- Записи аналоговой TR-808 Майкла Фишера из [переиздания TidalCycles](https://github.com/tidalcycles/sounds-tr808-fischer).
+- Авторские мелодии и лупы с OpenGameArt. Записанные эффекты и брейкбит EatMe поставляются из коллекции [Phazite](https://github.com/august-byrne/phazite-sounds) с сохранением исходной атрибуции.

@@ -10,6 +10,7 @@
     "dist/**/*",
     "dist-electron/**/*",
     "package.json",
+    "THIRD_PARTY_NOTICES.md",
     "build/icon.ico",
     "build/icon.png"
   ],
