@@ -61,22 +61,54 @@ export function initialSequence(): InstrumentSequence {
   return { name: INSTRUMENT_PRESETS[0].name, patch: structuredClone(INIT), notes: [], bars: 1 };
 }
 
+function makeDriveCurve(drive: number): Float32Array<ArrayBuffer> {
+  const slope = 1 + clamp(drive, 0, 1) * 8;
+  const curve = new Float32Array(1025);
+  for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh(slope * (i / 512 - 1)) / Math.tanh(slope);
+  return curve;
+}
+
+/** Мгновенное проигрывание одной ноты в реальном времени без создания OfflineAudioContext (для клавиш и QWERTY). */
+export function playLiveNote(
+  ctx: AudioContext,
+  destination: AudioNode,
+  midi: number,
+  velocity: number,
+  instPatch: InstrumentPatch,
+  gateSeconds = 0.24,
+  sample?: AudioBuffer,
+): void {
+  const mix = ctx.createGain();
+  mix.gain.value = clamp(instPatch.volume, 0, 1) * 0.67;
+  if (instPatch.drive > 0) {
+    const saturator = ctx.createWaveShaper();
+    saturator.curve = makeDriveCurve(instPatch.drive);
+    saturator.oversample = '2x';
+    mix.connect(saturator).connect(destination);
+  } else {
+    mix.connect(destination);
+  }
+  const release = clamp(instPatch.releaseMs / 1000, 0.008, 1.5);
+  const start = ctx.currentTime + 0.005;
+  scheduleVoice(ctx, mix, { midi, startStep: 0, lengthSteps: 2, velocity }, instPatch, start, gateSeconds, release, sample);
+  window.setTimeout(() => {
+    try { mix.disconnect(); } catch { /* ignore */ }
+  }, Math.ceil((gateSeconds + release + 0.1) * 1000));
+}
+
 export function renderInstrument(
   sequence: InstrumentSequence, bpm: number, beatsPerBar: number, sample?: AudioBuffer,
 ): Promise<AudioBuffer> {
-  const { patch, bars } = sequence;
+  const { patch: instPatch, bars } = sequence;
   const stepSeconds = (beatsPerBar / STEPS_PER_BAR) * 60 / clamp(bpm, 60, 200);
   const totalSteps = clamp(bars, 1, MAX_INSTRUMENT_BARS) * STEPS_PER_BAR;
-  const release = clamp(patch.releaseMs / 1000, 0.008, 2);
+  const release = clamp(instPatch.releaseMs / 1000, 0.008, 2);
   const ctx = new OfflineAudioContext(2, Math.ceil((totalSteps * stepSeconds + release) * RATE), RATE);
   const mix = ctx.createGain();
-  mix.gain.value = clamp(patch.volume, 0, 1) * 0.67;
-  const saturator = ctx.createWaveShaper();
-  const slope = 1 + clamp(patch.drive, 0, 1) * 8;
-  const curve = new Float32Array(1025);
-  for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh(slope * (i / 512 - 1)) / Math.tanh(slope);
-  if (patch.drive > 0) {
-    saturator.curve = curve;
+  mix.gain.value = clamp(instPatch.volume, 0, 1) * 0.67;
+  if (instPatch.drive > 0) {
+    const saturator = ctx.createWaveShaper();
+    saturator.curve = makeDriveCurve(instPatch.drive);
     saturator.oversample = '2x';
     mix.connect(saturator).connect(ctx.destination);
   } else mix.connect(ctx.destination);
@@ -84,39 +116,39 @@ export function renderInstrument(
   for (const note of sequence.notes.slice(0, 512)) {
     if (!Number.isFinite(note.startStep) || note.startStep < 0 || note.startStep >= totalSteps) continue;
     const length = clamp(note.lengthSteps, 0.25, totalSteps - note.startStep);
-    scheduleVoice(ctx, mix, note, patch, note.startStep * stepSeconds, length * stepSeconds, release, sample);
+    scheduleVoice(ctx, mix, note, instPatch, note.startStep * stepSeconds, length * stepSeconds, release, sample);
   }
   return ctx.startRendering();
 }
 
 function scheduleVoice(
-  ctx: OfflineAudioContext, mix: GainNode, note: InstrumentNote, patch: InstrumentPatch,
+  ctx: BaseAudioContext, mix: GainNode, note: InstrumentNote, instPatch: InstrumentPatch,
   start: number, gate: number, release: number, sample?: AudioBuffer,
 ): void {
   const env = ctx.createGain();
   const filter = ctx.createBiquadFilter();
-  filter.type = patch.filter;
-  filter.frequency.value = clamp(patch.cutoffHz, 30, 18000);
-  filter.Q.value = clamp(patch.resonance, 0, 18);
+  filter.type = instPatch.filter;
+  filter.frequency.value = clamp(instPatch.cutoffHz, 30, 18000);
+  filter.Q.value = clamp(instPatch.resonance, 0, 18);
   filter.connect(env).connect(mix);
 
-  const attack = Math.min(gate * 0.7, clamp(patch.attackMs / 1000, .001, .6));
-  const decay = Math.min(gate - attack, clamp(patch.decayMs / 1000, .004, 1));
+  const attack = Math.min(gate * 0.7, clamp(instPatch.attackMs / 1000, .001, .6));
+  const decay = Math.min(gate - attack, clamp(instPatch.decayMs / 1000, .004, 1));
   const gain = clamp(note.velocity, 0, 1) * .62;
   const stop = start + gate + release;
   env.gain.setValueAtTime(0, start);
   env.gain.linearRampToValueAtTime(gain, start + attack);
-  env.gain.linearRampToValueAtTime(gain * clamp(patch.sustain, 0, 1), start + attack + decay);
-  env.gain.setValueAtTime(gain * clamp(patch.sustain, 0, 1), start + gate);
+  env.gain.linearRampToValueAtTime(gain * clamp(instPatch.sustain, 0, 1), start + attack + decay);
+  env.gain.setValueAtTime(gain * clamp(instPatch.sustain, 0, 1), start + gate);
   env.gain.linearRampToValueAtTime(0, stop);
 
-  for (const settings of patch.oscillators) {
+  for (const settings of instPatch.oscillators) {
     if (settings.wave === 'off' || settings.level <= 0) continue;
     const osc = ctx.createOscillator();
     osc.type = settings.wave;
     osc.detune.value = settings.detune;
     const hz = midiToFreq(clamp(note.midi + settings.octave * 12, 12, 120));
-    osc.frequency.setValueAtTime(hz * 2 ** (patch.glideSemitones / 12), start);
+    osc.frequency.setValueAtTime(hz * 2 ** (instPatch.glideSemitones / 12), start);
     osc.frequency.exponentialRampToValueAtTime(hz, start + Math.min(gate, .065));
     const level = ctx.createGain();
     level.gain.value = settings.level;
@@ -125,13 +157,13 @@ function scheduleVoice(
     osc.stop(stop);
   }
 
-  if (sample && patch.sampleLevel > 0) {
+  if (sample && instPatch.sampleLevel > 0) {
     const source = ctx.createBufferSource();
     const level = ctx.createGain();
     source.buffer = sample;
-    source.playbackRate.value = clamp(2 ** ((note.midi - patch.sampleRootMidi) / 12), .125, 8);
-    source.loop = patch.sampleLoop;
-    level.gain.value = patch.sampleLevel;
+    source.playbackRate.value = clamp(2 ** ((note.midi - instPatch.sampleRootMidi) / 12), .125, 8);
+    source.loop = instPatch.sampleLoop;
+    level.gain.value = instPatch.sampleLevel;
     source.connect(level).connect(filter);
     source.start(start);
     source.stop(stop);

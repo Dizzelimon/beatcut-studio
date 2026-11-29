@@ -1,3 +1,5 @@
+import type { ExportLoudnessMode } from '@shared/types/audio';
+
 export type SnapGrid = 'sixteenth' | 'eighth' | 'beat' | 'bar';
 export type Format = 'wav' | 'mp3';
 export type MobileTheme = 'studio' | 'midnight' | 'light';
@@ -9,7 +11,9 @@ export interface EditorPreferences {
   ruler: 'beats' | 'time';
   zoom: number;
   format: Format;
+  exportNormalize: ExportLoudnessMode;
   startupGuide: boolean;
+  beginnerGuide: boolean;
   theme: MobileTheme;
   accent: string;
 }
@@ -21,7 +25,9 @@ export const EDITOR_DEFAULTS: EditorPreferences = {
   ruler: 'beats',
   zoom: 36,
   format: 'wav',
+  exportNormalize: 'peak',
   startupGuide: false,
+  beginnerGuide: true,
   theme: 'studio',
   accent: '#8a70ff',
 };
@@ -40,7 +46,9 @@ export function readPreferences(): EditorPreferences {
       ruler: saved.ruler === 'time' ? 'time' : 'beats',
       zoom: typeof saved.zoom === 'number' && saved.zoom >= 16 && saved.zoom <= MAX_TIMELINE_ZOOM ? saved.zoom : EDITOR_DEFAULTS.zoom,
       format: saved.format === 'mp3' ? 'mp3' : 'wav',
+      exportNormalize: saved.exportNormalize === 'off' || saved.exportNormalize === 'lufs14' ? saved.exportNormalize : 'peak',
       startupGuide: saved.startupGuide === true,
+      beginnerGuide: typeof saved.beginnerGuide === 'boolean' ? saved.beginnerGuide : EDITOR_DEFAULTS.beginnerGuide,
       theme: saved.theme === 'midnight' || saved.theme === 'light' ? saved.theme : 'studio',
       accent: typeof saved.accent === 'string' && /^#[0-9a-f]{6}$/i.test(saved.accent) ? saved.accent : EDITOR_DEFAULTS.accent,
     };
