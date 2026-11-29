@@ -156,7 +156,7 @@ export function JamPadsPanel() {
         </div>
       </div>
 
-      <div className="grid flex-1 grid-cols-2 gap-2.5 overflow-y-auto sm:grid-cols-4">
+      <div className="grid min-h-0 flex-1 auto-rows-[minmax(110px,1fr)] grid-cols-2 gap-2.5 overflow-y-auto sm:grid-cols-4">
         {project.jamPads.map((pad) => {
           const state = padStates[pad.id] ?? 'idle';
           const isPlaying = state === 'playing';
