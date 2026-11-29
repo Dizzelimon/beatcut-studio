@@ -1,5 +1,6 @@
+import { AREA_LABELS, PANEL_IDS, PANEL_NAMES, createWorkspace, placePanel, type PanelArea, type WorkspacePreset } from '@shared/workspaceLayout';
 import { useEffect, useRef, useState } from 'react';
-import { Layout, Palette, RotateCcw, Settings, Sliders, Volume2, X } from 'lucide-react';
+import { Layout, Palette, PanelsTopLeft, RotateCcw, Settings, Sliders, Volume2, X } from 'lucide-react';
 import type { ExportLoudnessMode, SnapMode } from '@shared/types/audio';
 import {
   ACCENT_COLORS,
@@ -12,7 +13,7 @@ import {
 } from '@store/useUIStore';
 
 const SELECT = 'rounded-lg border border-line bg-bg px-2.5 py-1.5 text-xs text-ink';
-type SettingsTab = 'appearance' | 'editor' | 'audio';
+type SettingsTab = 'appearance' | 'editor' | 'audio' | 'workspace';
 
 export function SettingsMenu() {
   const ui = useUIStore();
@@ -43,7 +44,7 @@ export function SettingsMenu() {
         ref={dialogRef}
         aria-labelledby="settings-modal-title"
         onClose={() => ui.setSettingsOpen(false)}
-        className="w-[620px] max-w-[94vw] rounded-2xl border border-line bg-panel p-5 text-ink shadow-clip backdrop:bg-black/65"
+        className="max-h-[90vh] w-[650px] max-w-[94vw] overflow-y-auto rounded-2xl border border-line bg-panel p-5 text-ink shadow-clip backdrop:bg-black/65"
       >
         <header className="mb-4 flex items-center justify-between border-b border-line pb-3">
           <h2 id="settings-modal-title" className="flex items-center gap-2 text-lg font-bold">
@@ -65,6 +66,7 @@ export function SettingsMenu() {
             { id: 'appearance' as const, label: 'Интерфейс и тема', icon: <Palette size={14} /> },
             { id: 'editor' as const, label: 'Таймлайн и помощь', icon: <Layout size={14} /> },
             { id: 'audio' as const, label: 'Звук и экспорт', icon: <Volume2 size={14} /> },
+            { id: 'workspace' as const, label: 'Панели и клавиши', icon: <PanelsTopLeft size={14} /> },
           ].map((item) => (
             <button
               key={item.id}
@@ -145,18 +147,6 @@ export function SettingsMenu() {
             </div>
 
             <div className="grid grid-cols-2 gap-3">
-              <label className="grid gap-1">
-                <span className="text-mute">Расположение библиотеки звуков</span>
-                <select
-                  value={ui.libraryPosition}
-                  onChange={(e) => ui.setLibraryPosition(e.target.value as 'left' | 'right')}
-                  className={SELECT}
-                >
-                  <option value="left">Слева (классика)</option>
-                  <option value="right">Справа</option>
-                </select>
-              </label>
-
               <label className="grid gap-1">
                 <span className="text-mute">Рисунок волны на клипах</span>
                 <select
@@ -325,6 +315,58 @@ export function SettingsMenu() {
               />
               <span className="w-10 text-right font-mono">{Math.round(ui.metronomeVolume * 100)}%</span>
             </label>
+          </div>
+        )}
+
+        {tab === 'workspace' && (
+          <div className="grid gap-4 text-xs">
+            <section className="grid gap-2.5">
+              <h3 className="font-semibold">Рабочее пространство</h3>
+              <p className="text-mute">Потяни панель за название к подсвеченному краю или к заголовку другой панели. Отпусти над таймлайном, чтобы оставить её плавающей.</p>
+              <select aria-label="Готовая раскладка" value="" className={SELECT} onChange={(event) => {
+                const preset = event.target.value as WorkspacePreset;
+                ui.setWorkspace((value) => ({ ...createWorkspace(preset), locked: value.locked }));
+              }}>
+                <option value="" disabled>Выбрать готовую раскладку…</option>
+                <option value="studio">Студия</option>
+                <option value="edit">Монтаж видео</option>
+                <option value="compose">Сочинение музыки</option>
+              </select>
+              <div className="grid grid-cols-3 gap-2">
+                {PANEL_IDS.map((id) => <label key={id} className="grid gap-1">
+                  <span className="text-mute">{PANEL_NAMES[id]}</span>
+                  <select className={SELECT} value={ui.workspace.areas[id]} onChange={(event) => {
+                    const area = event.target.value as PanelArea;
+                    ui.setWorkspace((value) => placePanel(value, id, area));
+                  }}>
+                    {Object.entries(AREA_LABELS).map(([area, label]) => <option key={area} value={area}>{label}</option>)}
+                  </select>
+                </label>)}
+              </div>
+              <label className="flex cursor-pointer items-center gap-2 rounded-lg bg-bg px-3 py-2">
+                <input type="checkbox" className="accent-accent" checked={ui.workspace.locked} onChange={(event) => {
+                  const locked = event.target.checked;
+                  ui.setWorkspace((value) => ({ ...value, locked }));
+                }} /> Зафиксировать панели от случайного перетаскивания
+              </label>
+            </section>
+            <section className="grid gap-2.5 border-t border-line pt-3">
+              <h3 className="font-semibold">Синтезатор</h3>
+              <label className="flex cursor-pointer items-center gap-2 rounded-lg bg-bg px-3 py-2">
+                <input type="checkbox" className="accent-accent" checked={ui.instrumentPreviewNotes}
+                  onChange={(event) => ui.setInstrumentPreviewNotes(event.target.checked)} /> Озвучивать ноту при постановке
+              </label>
+              <label className="flex cursor-pointer items-center gap-2 rounded-lg bg-bg px-3 py-2">
+                <input type="checkbox" className="accent-accent" checked={ui.instrumentKeyboard}
+                  onChange={(event) => ui.setInstrumentKeyboard(event.target.checked)} /> Играть на клавиатуре, когда выбран синтезатор
+              </label>
+              <label className="flex items-center justify-between gap-3 rounded-lg bg-bg px-3 py-2">
+                <span>Громкость клавиш и предпросмотра нот</span>
+                <input type="range" className="bc-range w-40" min={0} max={1} step={.05} value={ui.instrumentPreviewGain}
+                  onChange={(event) => ui.setInstrumentPreviewGain(Number(event.target.value))} />
+                <span className="w-10 text-right font-mono">{Math.round(ui.instrumentPreviewGain * 100)}%</span>
+              </label>
+            </section>
           </div>
         )}
 

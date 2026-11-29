@@ -110,3 +110,133 @@ input:focus-visible {
     scroll-behavior: auto;
   }
 }
+
+.workspace {
+  position: relative;
+  display: grid;
+  grid-template-areas: "left top right" "left main right" "left bottom right";
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  isolation: isolate;
+}
+.workspace-main { grid-area: main; min-width: 0; min-height: 0; }
+.workspace-slot { position: relative; min-width: 0; min-height: 0; pointer-events: none; z-index: 5; }
+.workspace-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  margin-top: 31px;
+  background: rgb(var(--bc-panel));
+  border: 1px solid rgb(var(--bc-line));
+  overflow: hidden;
+}
+.workspace-panel[hidden] { display: none; }
+.workspace-floating {
+  position: absolute;
+  margin: 0;
+  border-radius: 10px;
+  border-color: rgb(var(--bc-accent) / .55);
+  box-shadow: 0 12px 38px rgb(0 0 0 / .5);
+}
+.workspace-content { flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
+.workspace-titlebar {
+  display: flex;
+  gap: 3px;
+  flex-shrink: 0;
+  align-items: center;
+  height: 31px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  pointer-events: auto;
+  background: rgb(var(--bc-panel2));
+  border: 1px solid rgb(var(--bc-line));
+  padding: 2px 5px;
+}
+.workspace-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 32px;
+  max-width: 220px;
+  height: 24px;
+  flex-shrink: 0;
+  padding-inline: 7px;
+  border-radius: 5px;
+  color: rgb(var(--bc-mute));
+  cursor: grab;
+  font-size: 11px;
+  font-weight: 650;
+  touch-action: none;
+}
+.workspace-tab:hover, .workspace-tab[aria-pressed=true] {
+  color: rgb(var(--bc-ink));
+  background: rgb(var(--bc-accent) / .21);
+}
+.workspace-locked .workspace-tab { cursor: default; }
+.workspace-splitter, .workspace-float-resize { position: absolute; z-index: 6; pointer-events: auto; touch-action: none; }
+.workspace-splitter:hover, .workspace-splitter:focus-visible, .workspace-float-resize:hover { background: rgb(var(--bc-accent) / .55); }
+.workspace-splitter-left, .workspace-splitter-right { inset-block: 31px 0; width: 6px; cursor: ew-resize; }
+.workspace-splitter-left { right: -3px; }
+.workspace-splitter-right { left: -3px; }
+.workspace-splitter-top, .workspace-splitter-bottom { inset-inline: 0; height: 6px; cursor: ns-resize; }
+.workspace-splitter-top { bottom: -3px; }
+.workspace-splitter-bottom { top: -3px; }
+.workspace-float-resize { right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; }
+.workspace-ghost {
+  position: absolute;
+  z-index: 32;
+  pointer-events: none;
+  padding: 8px;
+  border: 1px solid rgb(var(--bc-accent));
+  border-radius: 8px;
+  background: rgb(var(--bc-accent) / .13);
+  font-size: 12px;
+}
+.workspace-drop {
+  position: absolute;
+  z-index: 33;
+  display: grid;
+  place-items: center;
+  width: 86px;
+  height: 40px;
+  border: 1px solid rgb(var(--bc-accent) / .6);
+  border-radius: 8px;
+  background: rgb(var(--bc-panel2));
+  font-size: 11px;
+  font-weight: 650;
+}
+.workspace-drop-left { left: 8px; top: calc(50% - 20px); }
+.workspace-drop-right { right: 8px; top: calc(50% - 20px); }
+.workspace-drop-top { top: 8px; left: calc(50% - 43px); }
+.workspace-drop-bottom { bottom: 8px; left: calc(50% - 43px); }
+.workspace-drop.is-target { background: rgb(var(--bc-accent)); color: white; }
+
+.instrument-panel { container-type: inline-size; }
+.instrument-body { display: grid; grid-template-columns: minmax(0, 1fr) 245px; gap: .5rem; }
+.instrument-keyboard { position: relative; height: 43px; flex-shrink: 0; touch-action: none; }
+.instrument-keyboard button {
+  position: absolute;
+  top: 0;
+  border: 1px solid rgb(var(--bc-bg));
+  border-radius: 0 0 3px 3px;
+  font: 600 9px sans-serif;
+  display: flex;
+  align-items: end;
+  justify-content: center;
+  padding-bottom: 2px;
+}
+.piano-white { background: #d8d8e9; color: #17151f; height: 100%; }
+.piano-black { background: #292638; height: 64%; z-index: 1; }
+.instrument-keyboard button[aria-disabled=true] { opacity: .6; }
+.instrument-keyboard button:hover:not([aria-disabled=true]) { background: #ae9dea; }
+.instrument-keyboard button[aria-pressed=true] { background: rgb(var(--bc-accent)); color: white; }
+@container (max-width: 570px) {
+  .instrument-body { display: flex; flex-direction: column; overflow-y: auto; }
+  .instrument-body > div { min-height: 285px; flex-shrink: 0; }
+  .instrument-body > aside { overflow: visible; flex-shrink: 0; }
+}

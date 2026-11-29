@@ -1,3 +1,4 @@
+import { activatePanel, createWorkspace, placePanel, type WorkspaceLayout } from '@shared/workspaceLayout';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { ExportLoudnessMode, SnapMode } from '@shared/types/audio';
@@ -91,7 +92,10 @@ interface UIState {
   accentColor: string;
   uiDensity: UiDensity;
   trackHeight: 64 | 82 | 104;
-  libraryPosition: 'left' | 'right';
+  workspace: WorkspaceLayout;
+  instrumentPreviewNotes: boolean;
+  instrumentKeyboard: boolean;
+  instrumentPreviewGain: number;
   libraryOpen: boolean;
   waveformStyle: WaveformStyle;
   followPlayhead: boolean;
@@ -132,7 +136,10 @@ interface UIState {
   setAccentColor: (color: string) => void;
   setUiDensity: (density: UiDensity) => void;
   setTrackHeight: (height: 64 | 82 | 104) => void;
-  setLibraryPosition: (pos: 'left' | 'right') => void;
+  setWorkspace: (change: (layout: WorkspaceLayout) => WorkspaceLayout) => void;
+  setInstrumentPreviewNotes: (on: boolean) => void;
+  setInstrumentKeyboard: (on: boolean) => void;
+  setInstrumentPreviewGain: (gain: number) => void;
   setLibraryOpen: (open: boolean) => void;
   setWaveformStyle: (style: WaveformStyle) => void;
   setFollowPlayhead: (on: boolean) => void;
@@ -172,7 +179,10 @@ const DEFAULT_PERSISTED = {
   accentColor: '#7C5CFF',
   uiDensity: 'normal' as UiDensity,
   trackHeight: 82 as const,
-  libraryPosition: 'left' as const,
+  workspace: createWorkspace(),
+  instrumentPreviewNotes: true,
+  instrumentKeyboard: true,
+  instrumentPreviewGain: .8,
   libraryOpen: true,
   waveformStyle: 'mirror' as WaveformStyle,
   followPlayhead: true,
@@ -216,8 +226,13 @@ export const useUIStore = create<UIState>()(persist((set) => ({
   setAccentColor: (accentColor) => set({ accentColor }),
   setUiDensity: (uiDensity) => set({ uiDensity }),
   setTrackHeight: (trackHeight) => set({ trackHeight }),
-  setLibraryPosition: (libraryPosition) => set({ libraryPosition }),
-  setLibraryOpen: (libraryOpen) => set({ libraryOpen }),
+  setWorkspace: (change) => set((state) => ({ workspace: change(state.workspace) })),
+  setInstrumentPreviewNotes: (instrumentPreviewNotes) => set({ instrumentPreviewNotes }),
+  setInstrumentKeyboard: (instrumentKeyboard) => set({ instrumentKeyboard }),
+  setInstrumentPreviewGain: (gain) => set({ instrumentPreviewGain: clamp(gain, 0, 1) }),
+  setLibraryOpen: (libraryOpen) => set((s) => ({
+    libraryOpen, workspace: libraryOpen ? activatePanel(s.workspace, 'library') : s.workspace,
+  })),
   setWaveformStyle: (waveformStyle) => set({ waveformStyle }),
   setFollowPlayhead: (followPlayhead) => set({ followPlayhead }),
   setBeginnerMode: (beginnerMode) => set({ beginnerMode }),
@@ -226,7 +241,9 @@ export const useUIStore = create<UIState>()(persist((set) => ({
   setExportSampleRate: (exportSampleRate) => set({ exportSampleRate }),
   setExportNormalize: (exportNormalize) => set({ exportNormalize }),
   setMetronomeVolume: (metronomeVolume) => set({ metronomeVolume: clamp(metronomeVolume, 0, 1.5) }),
-  setVideoPanelOpen: (videoPanelOpen) => set({ videoPanelOpen }),
+  setVideoPanelOpen: (videoPanelOpen) => set((s) => ({
+    videoPanelOpen, workspace: videoPanelOpen ? activatePanel(s.workspace, 'video') : s.workspace,
+  })),
   setVideoAspect: (videoAspect) => set({ videoAspect }),
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
   resetUISettings: () => set({ ...DEFAULT_PERSISTED }),
@@ -235,9 +252,9 @@ export const useUIStore = create<UIState>()(persist((set) => ({
   setSelection: (selectedClipIds) => set({ selectedClipIds }),
   setSelectedTrack: (selectedTrackId) => set({ selectedTrackId }),
   setActiveBeatPatternIndex: (activeBeatPatternIndex) => set({ activeBeatPatternIndex: Math.max(0, activeBeatPatternIndex) }),
-  setLibraryTab: (libraryTab) => set({ libraryTab }),
+  setLibraryTab: (libraryTab) => set((s) => ({ libraryTab, workspace: activatePanel(s.workspace, 'library') })),
   setDrawerOpen: (drawerOpen) => set({ drawerOpen }),
-  setDrawerTab: (drawerTab) => set({ drawerTab }),
+  setDrawerTab: (drawerTab) => set((s) => ({ drawerTab, workspace: activatePanel(s.workspace, 'tools') })),
   setPreviewing: (previewingAssetId) => set({ previewingAssetId }),
   addImporting: (delta) => set((s) => ({ importing: Math.max(0, s.importing + delta) })),
   setExporting: (exporting) => set({ exporting }),
@@ -246,6 +263,12 @@ export const useUIStore = create<UIState>()(persist((set) => ({
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
 }), {
   name: 'beatcut-settings',
+  version: 1,
+  migrate: (persisted) => {
+    const { libraryPosition, ...settings } = (persisted ?? {}) as Partial<UIState> & { libraryPosition?: 'left' | 'right' };
+    const workspace = createWorkspace();
+    return { ...DEFAULT_PERSISTED, ...settings, workspace: libraryPosition === 'right' ? placePanel(workspace, 'library', 'right') : workspace };
+  },
   partialize: (state) => ({
     zoom: state.zoom,
     snapMode: state.snapMode,
@@ -257,7 +280,10 @@ export const useUIStore = create<UIState>()(persist((set) => ({
     accentColor: state.accentColor,
     uiDensity: state.uiDensity,
     trackHeight: state.trackHeight,
-    libraryPosition: state.libraryPosition,
+    workspace: state.workspace,
+    instrumentPreviewNotes: state.instrumentPreviewNotes,
+    instrumentKeyboard: state.instrumentKeyboard,
+    instrumentPreviewGain: state.instrumentPreviewGain,
     libraryOpen: state.libraryOpen,
     waveformStyle: state.waveformStyle,
     followPlayhead: state.followPlayhead,

@@ -27,6 +27,10 @@ const api: BeatCutApi = {
   readRecordedSound: (name) => ipcRenderer.invoke(IPC.recordedSoundRead, name),
   checkUpdate: (manual) => ipcRenderer.invoke(IPC.updateCheck, manual),
   openUpdate: (action) => ipcRenderer.invoke(IPC.updateOpen, action),
+  visualizerStart: (options) => ipcRenderer.invoke(IPC.visualizerStart, options),
+  visualizerFrame: (id, frame) => ipcRenderer.invoke(IPC.visualizerFrame, id, frame),
+  visualizerFinish: (id) => ipcRenderer.invoke(IPC.visualizerFinish, id),
+  visualizerCancel: (id) => ipcRenderer.invoke(IPC.visualizerCancel, id),
   confirmUnsaved: () => ipcRenderer.invoke(IPC.projectConfirmUnsaved),
   onCloseRequested: (listener) => {
     const handler = (): void => listener();

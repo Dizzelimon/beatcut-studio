@@ -1,10 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Upload } from 'lucide-react';
 import { TopBar } from './components/TopBar/TopBar';
-import { LibraryPanel } from './components/LibraryPanel/LibraryPanel';
+import { Workspace } from './components/Workspace/Workspace';
 import { Timeline } from './components/Timeline/Timeline';
-import { BottomDrawer } from './components/BottomDrawer/BottomDrawer';
-import { VideoPreviewPanel } from './components/VideoPreview/VideoPreviewPanel';
 import { BeginnerChecklist } from './components/Start/BeginnerChecklist';
 import { Toasts } from './components/common/Toasts';
 import { initAudioRuntime } from './services/audioRuntime';
@@ -30,9 +28,6 @@ export default function App() {
   const theme = useUIStore((state) => state.theme);
   const accentColor = useUIStore((state) => state.accentColor);
   const uiDensity = useUIStore((state) => state.uiDensity);
-  const libraryOpen = useUIStore((state) => state.libraryOpen);
-  const libraryPosition = useUIStore((state) => state.libraryPosition);
-  const videoPanelOpen = useUIStore((state) => state.videoPanelOpen);
 
   const [dragging, setDragging] = useState(false);
   const depth = useRef(0);
@@ -100,15 +95,9 @@ export default function App() {
       }}
     >
       <TopBar />
-      <div className="flex min-h-0 flex-1">
-        {libraryOpen && libraryPosition === 'left' && <LibraryPanel />}
-        <main className="min-w-0 flex-1">
-          {welcomeOpen ? <WelcomePanel /> : <Timeline />}
-        </main>
-        {!welcomeOpen && videoPanelOpen && <VideoPreviewPanel />}
-        {libraryOpen && libraryPosition === 'right' && <LibraryPanel />}
-      </div>
-      {!welcomeOpen && <BottomDrawer />}
+      <Workspace welcome={welcomeOpen}>
+        {welcomeOpen ? <WelcomePanel /> : <Timeline />}
+      </Workspace>
       <BeginnerChecklist />
       <Toasts />
 

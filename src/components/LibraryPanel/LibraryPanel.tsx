@@ -62,7 +62,7 @@ export function LibraryPanel() {
   ];
 
   return (
-    <aside className="flex w-72 shrink-0 flex-col border-r border-line bg-panel">
+    <aside className="flex h-full min-w-0 flex-col border-r border-line bg-panel">
       <div className="grid grid-cols-4 gap-1 border-b border-line p-2">
         {tabs.map((tab) => (
           <button

@@ -1546,6 +1546,18 @@
     "sha256": "f682067cb3e717374d27e2c8cdabaa3ea16eb8afe36776f163b46ebed64de5c9"
   },
   {
+    "id": "tr808-cowbell",
+    "name": "Roland TR-808 · ковбелл",
+    "category": "percussion",
+    "author": "Michael Fischer / TidalCycles",
+    "source": "https://github.com/tidalcycles/sounds-tr808-fischer/tree/85fbecf1bec32553395625ea659e2a56dfd7c0e1/cb8",
+    "license": "CC0-1.0",
+    "file": "tr808-cowbell.wav",
+    "download": "https://raw.githubusercontent.com/tidalcycles/sounds-tr808-fischer/85fbecf1bec32553395625ea659e2a56dfd7c0e1/cb8/CB.WAV",
+    "rootMidi": 73,
+    "sha256": "1468cbd6c75a1f23b50a15968796c256c74893a35aa3824c6663db82c271f28d"
+  },
+  {
     "id": "tr808-clap",
     "name": "808 · хлопок",
     "category": "drums",

@@ -1,6 +1,7 @@
-import { useRef } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 import appIcon from '../../../build/icon.png';
 import {
+  AudioLines,
   ChevronDown,
   Clock,
   Download,
@@ -41,6 +42,8 @@ import { UpdateBanner, useWindowsUpdate } from './UpdateBanner';
 import { QuickStart } from './QuickStart';
 import { SettingsMenu } from './SettingsMenu';
 
+const VisualizerStudio = lazy(() => import('../Visualizer/VisualizerStudio'));
+
 function formatBarBeat(positionBeat: number, beatsPerBar: number): string {
   const safe = Math.max(0, positionBeat);
   const bar = Math.floor(safe / beatsPerBar) + 1;
@@ -59,6 +62,7 @@ function TransportPosition({ beatsPerBar }: { beatsPerBar: number }) {
 }
 
 export function TopBar() {
+  const [visualizer, setVisualizer] = useState(false);
   const { update, check, dismiss } = useWindowsUpdate();
   const project = useProjectStore((s) => s.project);
   const dirty = useProjectStore((s) => s.dirty);
@@ -104,6 +108,7 @@ export function TopBar() {
 
   return (
     <>
+    {visualizer && <Suspense fallback={null}><VisualizerStudio close={() => setVisualizer(false)} /></Suspense>}
     {update && <UpdateBanner update={update} onDismiss={dismiss} />}
     <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-line bg-panel px-2 xl:px-3">
       <div className="flex shrink-0 items-center gap-1.5">
@@ -308,6 +313,9 @@ export function TopBar() {
             </button>
           </div>
         </details>
+        <IconButton tip="Визуализация звука" aria-label="Визуализация звука" onClick={() => setVisualizer(true)} className="text-accent">
+          <AudioLines size={17} /><span className="hidden 2xl:inline">Визуализация</span>
+        </IconButton>
         <SettingsMenu />
         <QuickStart onCheckUpdate={() => void check(true)} />
       </div>

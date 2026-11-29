@@ -1,4 +1,5 @@
 import { memo, useEffect, useRef } from 'react';
+import { AudioEngine } from '@audio/AudioEngine';
 import type { AudioClip, MediaAsset } from '@shared/types/project';
 import type { WaveformStyle } from '@store/useUIStore';
 
@@ -6,121 +7,109 @@ interface Props {
   asset: MediaAsset | undefined;
   clip: AudioClip;
   bpm: number;
+  clipWidth: number;
   width: number;
+  offset: number;
   height: number;
   color: string;
   styleMode?: WaveformStyle;
 }
 
 export const WaveformCanvas = memo(function WaveformCanvas({
-  asset,
-  clip,
-  bpm,
-  width,
-  height,
-  color,
-  styleMode = 'mirror',
+  asset, clip, bpm, clipWidth, width, offset, height, color, styleMode = 'mirror',
 }: Props) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || width <= 2 || height <= 2) return;
-
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const w = Math.min(4096, Math.floor(width));
-    const h = Math.floor(height);
-    canvas.width = w * dpr;
-    canvas.height = h * dpr;
-
+    if (!canvas || width <= 0 || height <= 0) return;
+    const dpr = Math.min(3, window.devicePixelRatio || 1);
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-
-    if (asset && asset.peaks.length > 0) {
-      const spb = 60 / bpm;
-      const clipSec = clip.durationBeats * spb * clip.playbackRate;
-      const unitSec = Math.max(0.01, asset.durationSeconds - clip.offsetSeconds);
-      const midY = h / 2;
-      const stepPx = styleMode === 'solid' ? 1 : 2;
-
-      ctx.fillStyle = color;
-      ctx.globalAlpha = 0.85;
-
-      for (let x = 0; x < w; x += stepPx) {
-        const tLocal = (x / w) * clipSec;
-        const srcSec = clip.loop
-          ? clip.offsetSeconds + (tLocal % unitSec)
-          : clip.offsetSeconds + tLocal;
-
-        if (srcSec >= asset.durationSeconds) break;
-
-        const peakIdx = Math.floor(srcSec * asset.peaksPerSecond);
-        const amp = asset.peaks[Math.min(asset.peaks.length - 1, Math.max(0, peakIdx))] ?? 0;
-        const barH = Math.max(2, amp * (h - 6));
-        if (styleMode === 'bars') {
-          ctx.fillRect(x, h - barH - 2, 1.5, barH);
-        } else {
-          ctx.fillRect(x, midY - barH / 2, styleMode === 'solid' ? 1.2 : 1.5, barH);
+    ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
+    if (!asset) return;
+    const secondsPerPixel = clip.durationBeats * (60 / bpm) * clip.playbackRate / clipWidth;
+    const segment = asset.durationSeconds - clip.offsetSeconds;
+    if (!(segment > 0)) return;
+    const buffer = AudioEngine.instance.getBuffer(asset.id);
+    const pixels = styleMode === 'solid' ? 1 : 2;
+    const sourceAt = (localX: number) => {
+      const sec = localX * secondsPerPixel;
+      return clip.offsetSeconds + (clip.loop ? sec % segment : sec);
+    };
+    const precise = buffer && secondsPerPixel * pixels < 2 / asset.peaksPerSecond;
+    const samples = precise ? Array.from({ length: Math.min(2, buffer.numberOfChannels) }, (_, channel) => buffer.getChannelData(channel)) : [];
+    let sampleValue = 0;
+    ctx.globalAlpha = .85;
+    ctx.fillStyle = color;
+    ctx.strokeStyle = color;
+    if (precise && secondsPerPixel * buffer.sampleRate < 2 && styleMode !== 'bars') {
+      ctx.beginPath();
+      for (let x = 0; x < width; x++) {
+        const t = sourceAt(offset + x);
+        if (t >= buffer.duration) break;
+        const i = t * buffer.sampleRate;
+        const left = Math.floor(i);
+        const first = samples[0][left] ?? 0;
+        const value = first + ((samples[0][left + 1] ?? first) - first) * (i - left);
+        const y = height / 2 - value * (height - 4) / 2;
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    } else {
+      for (let x = 0; x < width; x += pixels) {
+        const time = sourceAt(offset + x);
+        if (time >= asset.durationSeconds) break;
+        sampleValue = 0;
+        const renderInterval = (from: number, to: number) => {
+          if (precise) {
+            const start = Math.floor(from * buffer.sampleRate);
+            const end = Math.min(buffer.length - 1, Math.ceil(to * buffer.sampleRate));
+            for (const channel of samples) {
+              for (let index = start; index <= end; index++) sampleValue = Math.max(sampleValue, Math.abs(channel[index]));
+            }
+          } else {
+            const first = Math.floor(from * asset.peaksPerSecond);
+            const last = Math.min(asset.peaks.length - 1, Math.floor(to * asset.peaksPerSecond));
+            for (let index = first; index <= last; index++) sampleValue = Math.max(sampleValue, asset.peaks[index] ?? 0);
+          }
+        };
+        const end = Math.min(asset.durationSeconds, time + pixels * secondsPerPixel);
+        renderInterval(time, end);
+        if (clip.loop && time + pixels * secondsPerPixel > asset.durationSeconds) {
+          renderInterval(clip.offsetSeconds, clip.offsetSeconds + Math.min(segment, time + pixels * secondsPerPixel - asset.durationSeconds));
         }
+        const high = Math.max(1, sampleValue * (height - 4));
+        ctx.fillRect(x, styleMode === 'bars' ? height - high - 1 : (height - high) / 2, pixels === 2 ? 1.5 : 1, high);
       }
     }
 
-    // Визуальная огибающая Fade In / Fade Out в стиле CapCut
-    ctx.globalAlpha = 0.25;
-    ctx.fillStyle = '#000000';
-    if (clip.fadeInBeats > 0 && clip.durationBeats > 0) {
-      const fadeW = Math.min(w, (clip.fadeInBeats / clip.durationBeats) * w);
+    ctx.globalAlpha = .25;
+    ctx.fillStyle = '#000';
+    const fadeIn = Math.min(clipWidth, clipWidth * clip.fadeInBeats / clip.durationBeats);
+    const fadeOut = Math.min(clipWidth, clipWidth * clip.fadeOutBeats / clip.durationBeats);
+    if (fadeIn > offset) {
       ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(fadeW, 0);
-      ctx.lineTo(0, h);
-      ctx.closePath();
+      ctx.moveTo(-offset, 0);
+      ctx.lineTo(fadeIn - offset, 0);
+      ctx.lineTo(-offset, height);
       ctx.fill();
     }
-    if (clip.fadeOutBeats > 0 && clip.durationBeats > 0) {
-      const fadeW = Math.min(w, (clip.fadeOutBeats / clip.durationBeats) * w);
+    const fadeStart = clipWidth - fadeOut;
+    if (fadeOut > 0 && fadeStart < offset + width) {
       ctx.beginPath();
-      ctx.moveTo(w - fadeW, 0);
-      ctx.lineTo(w, 0);
-      ctx.lineTo(w, h);
-      ctx.closePath();
+      ctx.moveTo(fadeStart - offset, 0);
+      ctx.lineTo(clipWidth - offset, 0);
+      ctx.lineTo(clipWidth - offset, height);
       ctx.fill();
     }
   }, [
-    asset,
-    clip.durationBeats,
-    clip.offsetSeconds,
-    clip.playbackRate,
-    clip.loop,
-    clip.fadeInBeats,
-    clip.fadeOutBeats,
-    bpm,
-    width,
-    height,
-    color,
-    styleMode,
+    asset, clip.durationBeats, clip.offsetSeconds, clip.playbackRate, clip.loop, clip.fadeInBeats, clip.fadeOutBeats,
+    bpm, clipWidth, width, offset, height, color, styleMode,
   ]);
 
-  return (
-    <canvas
-      ref={canvasRef}
-      style={{ width, height }}
-      className="pointer-events-none block"
-    />
-  );
-},
-(previous, next) =>
-  previous.asset === next.asset &&
-  previous.bpm === next.bpm &&
-  previous.width === next.width &&
-  previous.height === next.height &&
-  previous.color === next.color &&
-  previous.styleMode === next.styleMode &&
-  previous.clip.durationBeats === next.clip.durationBeats &&
-  previous.clip.offsetSeconds === next.clip.offsetSeconds &&
-  previous.clip.playbackRate === next.clip.playbackRate &&
-  previous.clip.loop === next.clip.loop &&
-  previous.clip.fadeInBeats === next.clip.fadeInBeats &&
-  previous.clip.fadeOutBeats === next.clip.fadeOutBeats);
+  return <canvas ref={canvasRef} style={{ width, height, left: offset }} className="pointer-events-none absolute top-0 block" />;
+});

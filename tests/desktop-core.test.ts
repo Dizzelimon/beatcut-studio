@@ -14,7 +14,11 @@ import {
   stepSwingOffsetBeats,
 } from '../src/audio/BeatMakerEngine';
 import { effectiveClipPlaybackRate } from '../src/audio/ClipVoice';
+import { detectSampleRoot } from '../src/audio/SamplePitch';
 import { createClipDefaults, DEFAULT_TRACK_EQ } from '../src/shared/defaults';
+import { activatePanel, createWorkspace, fitDockPair, fitPanel, placePanel } from '../src/shared/workspaceLayout';
+import { newVisualLayer, parseVisualizerScene, visualDimensions, visualPreset } from '../src/shared/visualizer';
+import { offlineVisualSignal, sampleBand } from '../src/visualizer/audio';
 
 function makeSine(freqHz: number, durationSec: number, sampleRate = 44100, amp = 0.7): Float32Array {
   const len = Math.floor(durationSec * sampleRate);
@@ -24,6 +28,66 @@ function makeSine(freqHz: number, durationSec: number, sampleRate = 44100, amp =
   }
   return out;
 }
+
+test('sample tuning finds a pitched one-shot and skips several seconds of silence', () => {
+  const sampleRate = 44100;
+  const audio = (data: Float32Array) => ({
+    sampleRate, numberOfChannels: 1, length: data.length, getChannelData: () => data,
+  }) as AudioBuffer;
+  const delayed = new Float32Array(sampleRate * 3);
+  delayed.set(makeSine(220 * 2 ** (.17 / 12), .5, sampleRate), sampleRate * 2);
+  const root = detectSampleRoot(audio(delayed));
+  assert.ok(root !== null && Math.abs(root - 57.17) < .1);
+  assert.ok(Math.abs((detectSampleRoot(audio(makeSine(329.63, .12))) ?? 0) - 64) < .1);
+  assert.ok(Math.abs((detectSampleRoot(audio(makeSine(41.2, .45))) ?? 0) - 28) < .1);
+  assert.equal(detectSampleRoot(audio(new Float32Array(sampleRate))), null);
+});
+
+test('docking a panel groups tabs and floating sizes fit the workspace', () => {
+  const initial = createWorkspace();
+  const grouped = placePanel(initial, 'tools', 'left');
+  assert.equal(grouped.selected.left, 'tools');
+  assert.equal(activatePanel(grouped, 'library').selected.left, 'library');
+  assert.equal(initial.areas.tools, 'bottom');
+  const rect = fitPanel({ x: 550, y: 550, width: 600, height: 250 }, 800, 630);
+  assert.deepEqual(rect, { x: 200, y: 380, width: 600, height: 250 });
+  assert.deepEqual(placePanel(grouped, 'tools', 'floating', rect).floating.tools, rect);
+  assert.deepEqual(fitDockPair(300, 200, 350), [210, 140]);
+});
+
+test('visualizer v1 scenes preserve layers and reject invalid entries and external image URLs', () => {
+  const scene = visualPreset('orbit');
+  assert.deepEqual(JSON.parse(JSON.stringify(parseVisualizerScene(scene))), scene);
+  assert.deepEqual(visualDimensions('9:16', 1080), [1080, 1920]);
+  const image = newVisualLayer('image', { id: scene.layers[0].id, image: 'https://example.com/image.svg', opacity: 6 });
+  const path = newVisualLayer('path', { contours: [{ closed: true, points: [{ x: -.2, y: 0 }, { x: .3, y: .25 }] }] });
+  const recovered = parseVisualizerScene({ ...scene, layers: [...scene.layers, image, path, { type: 'invalid' }] });
+  assert.ok(recovered);
+  assert.equal(recovered.layers.length, scene.layers.length + 2);
+  const imported = recovered.layers.find((layer) => layer.type === 'image');
+  assert.equal(imported?.image, undefined);
+  assert.equal(imported?.opacity, 1);
+  assert.notEqual(imported?.id, image.id);
+  assert.deepEqual(recovered.layers.at(-1)?.contours, path.contours);
+  assert.equal(parseVisualizerScene({ ...scene, version: 99 }), undefined);
+});
+
+test('offline visualizer tracks bass, higher frequencies and silence independently', () => {
+  const sampleRate = 48000;
+  const data = makeSine(94, .28, sampleRate);
+  const audio = {
+    sampleRate, numberOfChannels: 1, length: data.length, getChannelData: () => data,
+  } as AudioBuffer;
+  const sample = offlineVisualSignal(audio);
+  const frame = sample(.18);
+  const bass = Array.from({ length: 20 }, (_, i) => sampleBand(frame, 'bass', i, 20));
+  const highs = Array.from({ length: 20 }, (_, i) => sampleBand(frame, 'treble', i, 20));
+  assert.ok(Math.max(...bass) > .75);
+  assert.equal(Math.max(...highs), 0);
+  const silent = sample(.4);
+  assert.equal(sampleBand(silent, 'bass', 0, 1), 0);
+  assert.ok(silent.waveform.every((value) => value === 0));
+});
 
 test('detectPitchYin identifies 440 Hz and 220 Hz sine waves and returns null on silence', () => {
   const sr = 44100;

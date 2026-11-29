@@ -1,3 +1,4 @@
+import type { VisualAspect } from '../visualizer';
 import type { Project, VideoFilterPreset } from './project';
 
 export type IpcErrorCode =
@@ -31,6 +32,10 @@ export const IPC = {
   exportWav: 'export:wav',
   exportMp3: 'export:mp3',
   exportMp4: 'export:mp4',
+  visualizerStart: 'visualizer:start',
+  visualizerFrame: 'visualizer:frame',
+  visualizerFinish: 'visualizer:finish',
+  visualizerCancel: 'visualizer:cancel',
   projectConfirmUnsaved: 'project:confirm-unsaved',
   recordedSoundOpenSource: 'sounds:open-source',
   recordedSoundRead: 'sounds:read-recording',
@@ -89,6 +94,15 @@ export interface ExportVideoOptions {
   totalDurationSeconds: number;
 }
 
+export interface VisualizerExportSetup {
+  wav: Uint8Array;
+  name: string;
+  aspect: VisualAspect;
+  quality: 720 | 1080;
+  fps: 24 | 30 | 60;
+  frames: number;
+}
+
 export interface WindowsUpdate {
   version: string;
   filename: string;
@@ -113,6 +127,10 @@ export interface BeatCutApi {
   exportWav(bytes: Uint8Array, suggestedName: string): Promise<IpcResult<ExportAudioResult>>;
   exportMp3(bytes: Uint8Array, suggestedName: string): Promise<IpcResult<ExportAudioResult>>;
   exportMp4(options: ExportVideoOptions): Promise<IpcResult<ExportAudioResult>>;
+  visualizerStart(options: VisualizerExportSetup): Promise<IpcResult<string>>;
+  visualizerFrame(id: string, frame: Uint8Array): Promise<IpcResult<number>>;
+  visualizerFinish(id: string): Promise<IpcResult<ExportAudioResult>>;
+  visualizerCancel(id: string): Promise<void>;
   confirmUnsaved(): Promise<UnsavedChoice>;
   onCloseRequested(listener: () => void): () => void;
   respondToClose(allow: boolean): void;

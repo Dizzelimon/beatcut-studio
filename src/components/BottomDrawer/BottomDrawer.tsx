@@ -17,27 +17,14 @@ const TABS: Array<{ id: DrawerTab; label: string; icon: ReactNode; color: string
   { id: 'enjoykin', label: 'Режим Enjoykin (Голос)', icon: <Mic size={14} />, color: 'text-track-vocal' },
 ];
 
-export function BottomDrawer() {
+export function BottomDrawer({ visible }: { visible: boolean }) {
   const drawerOpen = useUIStore((s) => s.drawerOpen);
   const drawerTab = useUIStore((s) => s.drawerTab);
   const setDrawerOpen = useUIStore((s) => s.setDrawerOpen);
   const setDrawerTab = useUIStore((s) => s.setDrawerTab);
 
   return (
-    <section
-      className={[
-        'flex shrink-0 flex-col border-t border-line bg-panel transition-[height] duration-150',
-        drawerOpen
-          ? drawerTab === 'instrument'
-            ? 'h-[min(450px,56vh)]'
-            : drawerTab === 'mixer'
-              ? 'h-72'
-              : drawerTab === 'pads'
-                ? 'h-[min(370px,48vh)]'
-                : 'h-64'
-          : 'h-10',
-      ].join(' ')}
-    >
+    <section className="flex h-full min-h-0 flex-col bg-panel">
       <div className="flex h-10 shrink-0 items-center justify-between border-b border-line/70 px-3">
         <div className="flex items-center gap-1 overflow-x-auto">
           {TABS.map((tab) => {
@@ -65,7 +52,7 @@ export function BottomDrawer() {
         <button
           type="button"
           onClick={() => setDrawerOpen(!drawerOpen)}
-          title={drawerOpen ? 'Свернуть нижнюю панель' : 'Развернуть нижнюю панель'}
+          title={drawerOpen ? 'Свернуть панель' : 'Развернуть панель'}
           className="ml-2 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-panel2 text-mute hover:text-ink"
         >
           {drawerOpen ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
@@ -73,9 +60,9 @@ export function BottomDrawer() {
       </div>
 
       <div hidden={!drawerOpen || drawerTab !== 'instrument'} className="min-h-0 flex-1 p-3">
-        <InstrumentPanel />
+        <InstrumentPanel active={visible && drawerOpen && drawerTab === 'instrument'} />
       </div>
-      {drawerOpen && drawerTab !== 'instrument' && (
+      {visible && drawerOpen && drawerTab !== 'instrument' && (
         <div className="min-h-0 flex-1 p-3">
           {drawerTab === 'clip' && <ClipInspector />}
           {drawerTab === 'mixer' && <MixerPanel />}

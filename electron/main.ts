@@ -2,6 +2,7 @@ import { app, BrowserWindow, ipcMain, Menu, net, protocol } from 'electron';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { IPC } from '../src/shared/types/ipc';
+import { registerVisualizerHandlers } from './ipc/visualizerHandlers';
 import { registerRecordedSoundHandlers } from './ipc/recordedSoundHandlers';
 import { registerUpdateHandlers } from './ipc/updateHandlers';
 import { registerProjectTransferHandlers } from './ipc/projectTransferHandlers';
@@ -119,6 +120,7 @@ if (!app.requestSingleInstanceLock()) {
     });
 
     registerMediaHandlers();
+    registerVisualizerHandlers();
     registerUpdateHandlers();
     registerRecordedSoundHandlers();
     registerProjectTransferHandlers();

@@ -64,8 +64,6 @@ export function Timeline() {
   const duplicateClips = useProjectStore((s) => s.duplicateClips);
 
   const loop = useTransportStore((s) => s.loop);
-  const status = useTransportStore((s) => s.status);
-  const positionBeat = useTransportStore((s) => s.positionBeat);
 
   const zoom = useUIStore((s) => s.zoom);
   const snapMode = useUIStore((s) => s.snapMode);
@@ -89,6 +87,7 @@ export function Timeline() {
   const cancelDrag = useRef<(() => void) | null>(null);
   const rulerDrag = useRef<{ id: number; mode: 'seek' | 'start' | 'end' | 'range'; anchor: number; limit: number } | null>(null);
 
+  const [viewport, setViewport] = useState({ left: 0, right: 1024 });
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [dragOverrides, setDragOverrides] = useState<Record<string, ClipVisualOverride>>({});
   const [marquee, setMarquee] = useState<MarqueeBox | null>(null);
@@ -114,20 +113,34 @@ export function Timeline() {
     };
   }, []);
 
-  // Автопрокрутка за курсором при воспроизведении
   useEffect(() => {
-    if (!followPlayhead || status !== 'playing') return;
-    const el = scrollRef.current;
-    if (!el) return;
-    const playheadX = positionBeat * zoom;
-    const viewWidth = el.clientWidth - HEADER_WIDTH;
-    if (viewWidth <= 0) return;
-    if (playheadX > el.scrollLeft + viewWidth * 0.88) {
-      el.scrollLeft = Math.max(0, playheadX - viewWidth * 0.15);
-    } else if (playheadX < el.scrollLeft) {
-      el.scrollLeft = Math.max(0, playheadX - 32);
-    }
-  }, [followPlayhead, status, positionBeat, zoom]);
+    const scroll = scrollRef.current;
+    if (!scroll) return;
+    const measure = () => {
+      const block = 256;
+      const left = Math.max(0, Math.floor(scroll.scrollLeft / block) * block - block);
+      const right = Math.ceil((scroll.scrollLeft + Math.max(0, scroll.clientWidth - HEADER_WIDTH)) / block) * block + block;
+      setViewport((current) => current.left === left && current.right === right ? current : { left, right });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(scroll);
+    scroll.addEventListener('scroll', measure, { passive: true });
+    return () => { observer.disconnect(); scroll.removeEventListener('scroll', measure); };
+  }, []);
+
+  useEffect(() => {
+    if (!followPlayhead) return;
+    return useTransportStore.subscribe(({ status, positionBeat }) => {
+      const scroll = scrollRef.current;
+      if (status !== 'playing' || !scroll) return;
+      const playheadX = positionBeat * zoom;
+      const width = scroll.clientWidth - HEADER_WIDTH;
+      if (width <= 0) return;
+      if (playheadX > scroll.scrollLeft + width * .88) scroll.scrollLeft = Math.max(0, playheadX - width * .15);
+      else if (playheadX < scroll.scrollLeft) scroll.scrollLeft = Math.max(0, playheadX - 32);
+    });
+  }, [followPlayhead, zoom]);
 
   // Закрытие контекстного меню по клику вне
   useEffect(() => {
@@ -702,7 +715,7 @@ export function Timeline() {
 
           <div className="relative flex">
             {/* Левые заголовки дорожек */}
-            <div style={{ width: HEADER_WIDTH }} className="sticky left-0 z-20 shrink-0">
+            <div style={{ width: HEADER_WIDTH }} className="sticky left-0 z-20 shrink-0 bg-panel">
               {project.tracks.map((track) => {
                 const meta = TRACK_TYPE_META[track.type];
                 const isSelectedTrack = selectedTrackId === track.id;
@@ -809,7 +822,7 @@ export function Timeline() {
               ref={tracksAreaRef}
               style={{ width: timelineWidth }}
               onPointerDown={startMarquee}
-              className="relative select-none"
+              className="relative isolate z-0 select-none"
             >
               {project.tracks.map((track, trackIdx) => {
                 const meta = TRACK_TYPE_META[track.type];
@@ -853,6 +866,7 @@ export function Timeline() {
                         bpm={project.bpm}
                         height={trackHeight - 36}
                         waveformStyle={waveformStyle}
+                        viewport={viewport}
                         override={dragOverrides[clip.id]}
                         onDrag={startClipDrag}
                         onContextMenu={handleClipContextMenu}

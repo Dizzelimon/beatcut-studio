@@ -1,3 +1,4 @@
+import { parseVisualizerScene, type VisualizerScene } from '@shared/visualizer';
 import { AudioEngine } from '@audio/AudioEngine';
 import { createDefaultBeatPattern, isBeatPattern } from '@audio/BeatMakerEngine';
 import { createDefaultJamPads } from '@audio/JamPadsEngine';
@@ -57,6 +58,7 @@ interface ProjectState {
   loadProject: (project: Project, filePath: string | null, recovered?: boolean) => void;
   markSaved: (filePath: string, snapshot: Project) => void;
 
+  setVisualizer: (scene: VisualizerScene, field?: string) => void;
   setProjectName: (name: string) => void;
   setMasterVolume: (volume: number) => void;
   setBpm: (bpm: number, adaptClips?: boolean) => void;
@@ -163,6 +165,7 @@ function withProjectDefaults(project: Project): Project {
   const jamPads = project.jamPads?.length ? project.jamPads : createDefaultJamPads();
   return {
     ...project,
+    visualizer: parseVisualizerScene(project.visualizer),
     tracks: project.tracks.map((track) => ({
       ...track,
       name: updateDefaultName(track.name),
@@ -294,6 +297,7 @@ export const useProjectStore = create<ProjectState>((set, get) => {
       }
     },
 
+    setVisualizer: (visualizer, field) => mutate((p) => p.visualizer === visualizer ? p : { ...p, visualizer }, field && `visualizer-${field}`),
     setProjectName: (name) => mutate((p) => (p.name === name ? p : { ...p, name }), 'project-name'),
     setMasterVolume: (volume) => {
       const value = clamp(volume, 0, 1.5);

@@ -60,10 +60,16 @@ export function installShortcuts(): () => void {
       const created = useProjectStore.getState().duplicateClips(selected);
       if (created.length > 0) ui.setSelection(created);
     } else if ((ctrl && key === 'b') || (!ctrl && key === 's')) {
-      if (selected.length === 1) {
+      if (selected.length) {
         e.preventDefault();
-        const res = useProjectStore.getState().splitClip(selected[0], useTransportStore.getState().positionBeat);
-        if (res) ui.setSelection([res[1]]);
+        if (e.repeat) return;
+        const store = useProjectStore.getState();
+        const beat = useTransportStore.getState().positionBeat;
+        const selection: string[] = [];
+        store.batchEdits(() => {
+          for (const id of new Set(selected)) selection.push(store.splitClip(id, beat)?.[1] ?? id);
+        });
+        ui.setSelection(selection);
       }
     } else if (!ctrl && (key === 'delete' || key === 'backspace') && selected.length > 0) {
       e.preventDefault();

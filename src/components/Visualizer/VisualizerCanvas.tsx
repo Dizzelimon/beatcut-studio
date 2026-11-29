@@ -1,0 +1,147 @@
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
+import { AudioEngine } from '@audio/AudioEngine';
+import { useTransportStore } from '@store/useTransportStore';
+import { createVisualSignal } from '../../visualizer/audio';
+import { renderContourGuide, VisualizerRenderer } from '../../visualizer/render';
+import type { VisualLayer, VisualPoint, VisualizerScene } from '@shared/visualizer';
+
+export type VisualCanvasMode = 'preview' | 'move' | 'draw';
+
+export function VisualizerCanvas({ scene, selected, mode, demo, closeContour, bpm, suspended, onDraw, onMove }: {
+  scene: VisualizerScene;
+  selected: VisualLayer | undefined;
+  mode: VisualCanvasMode;
+  demo: boolean;
+  closeContour: boolean;
+  bpm: number;
+  suspended: boolean;
+  onDraw: (points: VisualPoint[], aspect: number) => void;
+  onMove: (id: string, x: number, y: number) => void;
+}) {
+  const area = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const renderer = useRef(new VisualizerRenderer());
+  const [size, setSize] = useState({ w: 300, h: 170 });
+  const draft = useRef<{ type: 'draw'; points: VisualPoint[]; pointer: number }
+    | { type: 'move'; initial: VisualPoint; layer: VisualLayer; position: VisualPoint; pointer: number } | null>(null);
+  const state = useRef({ scene, mode, demo, closeContour, selected, bpm, suspended });
+  state.current = { scene, mode, demo, closeContour, selected, bpm, suspended };
+
+  useLayoutEffect(() => {
+    const root = area.current;
+    if (!root) return;
+    const resize = () => {
+      const ratio = scene.aspect === '16:9' ? 16 / 9 : scene.aspect === '9:16' ? 9 / 16 : 1;
+      const width = Math.max(1, Math.min(root.clientWidth, root.clientHeight * ratio));
+      setSize({ w: Math.floor(width), h: Math.max(1, Math.floor(width / ratio)) });
+    };
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, [scene.aspect]);
+
+  useEffect(() => { void renderer.current.loadImages(scene); }, [scene]);
+
+  useEffect(() => {
+    const node = canvas.current;
+    const ctx = node?.getContext('2d', { alpha: false });
+    if (!node || !ctx) return;
+    const analyser = AudioEngine.instance.getVisualizerAnalyser();
+    const signal = createVisualSignal(analyser.context.sampleRate);
+    const clockStart = performance.now();
+    let frame = 0;
+    let last = 0;
+    const display = (now: number) => {
+      frame = requestAnimationFrame(display);
+      if (now - last < 13) return;
+      const time = (now - clockStart) / 1000;
+      const elapsed = (now - (last || now - 16)) / 1000;
+      last = now;
+      const current = state.current;
+      if (current.suspended) return;
+      const transport = useTransportStore.getState();
+      const running = transport.status === 'playing';
+      const showExample = current.demo && !running && !AudioEngine.instance.isPreviewing;
+      const timelineTime = transport.positionBeat * 60 / current.bpm;
+      if (showExample) {
+        const hit = Math.exp(-4.2 * ((time * 1.91) % 1));
+        for (let i = 0; i < signal.spectrum.length; i++) {
+          signal.spectrum[i] = -75 + 46 * Math.exp(-i / 155) * (.23 + .77 * hit) + 14 * Math.sin(i * .055 + time * 4);
+        }
+        for (let i = 0; i < signal.waveform.length; i++) {
+          signal.waveform[i] = Math.sin(i * .025 + time * 10) * .85 * hit * Math.sin(i / signal.waveform.length * Math.PI);
+        }
+      } else if (analyser.context.state === 'running') {
+        analyser.getFloatFrequencyData(signal.spectrum);
+        analyser.getFloatTimeDomainData(signal.waveform);
+      } else {
+        signal.spectrum.fill(-Infinity);
+        signal.waveform.fill(0);
+      }
+
+      const editing = draft.current;
+      const scene = editing?.type === 'move' ? { ...current.scene, layers: current.scene.layers.map((layer) =>
+        layer.id === editing.layer.id ? { ...layer, ...editing.position } : layer) } : current.scene;
+      renderer.current.draw(ctx, scene, signal, node.width, node.height, showExample ? time : timelineTime, elapsed);
+      if (editing?.type === 'draw') renderContourGuide(ctx, editing.points, node.width, node.height, current.closeContour);
+      if (current.mode === 'move' && current.selected) {
+        const anchor = editing?.type === 'move' ? editing.position : current.selected;
+        const x = anchor.x * node.width;
+        const y = anchor.y * node.height;
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(x - 11, y); ctx.lineTo(x + 11, y);
+        ctx.moveTo(x, y - 11); ctx.lineTo(x, y + 11);
+        ctx.stroke();
+      }
+    };
+    frame = requestAnimationFrame(display);
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  function point(event: PointerEvent<HTMLCanvasElement>): VisualPoint {
+    const box = event.currentTarget.getBoundingClientRect();
+    return {
+      x: Math.max(0, Math.min(1, (event.clientX - box.left) / box.width)),
+      y: Math.max(0, Math.min(1, (event.clientY - box.top) / box.height)),
+    };
+  }
+  function begin(event: PointerEvent<HTMLCanvasElement>) {
+    if (mode === 'preview' || draft.current || event.button !== 0) return;
+    const p = point(event);
+    if (mode === 'draw') draft.current = { type: 'draw', points: [p], pointer: event.pointerId };
+    else if (selected) draft.current = { type: 'move', layer: selected, position: selected, initial: p, pointer: event.pointerId };
+    else return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+  function drag(event: PointerEvent<HTMLCanvasElement>) {
+    const editing = draft.current;
+    if (!editing || editing.pointer !== event.pointerId) return;
+    const p = point(event);
+    if (editing.type === 'draw') {
+      const last = editing.points[editing.points.length - 1];
+      if (editing.points.length < 512 && Math.hypot(last.x - p.x, last.y - p.y) > .0017) editing.points.push(p);
+    } else {
+      editing.position = { x: editing.layer.x + p.x - editing.initial.x, y: editing.layer.y + p.y - editing.initial.y };
+    }
+  }
+  function end(event: PointerEvent<HTMLCanvasElement>, save: boolean) {
+    const editing = draft.current;
+    if (!editing || editing.pointer !== event.pointerId) return;
+    if (save) drag(event);
+    draft.current = null;
+    if (!save) return;
+    if (editing.type === 'move') onMove(editing.layer.id, editing.position.x, editing.position.y);
+    else if (editing.points.length > 2) onDraw(editing.points, size.w / size.h);
+  }
+  const density = Math.min(2, window.devicePixelRatio || 1, 1440 / Math.max(size.w, size.h));
+  return <div ref={area} className="viz-stage">
+    <canvas ref={canvas} aria-label="Предпросмотр визуализации" data-mode={mode}
+      width={Math.max(1, Math.round(size.w * density))} height={Math.max(1, Math.round(size.h * density))}
+      style={{ width: size.w, height: size.h }}
+      onPointerDown={begin} onPointerMove={drag} onPointerUp={(e) => end(e, true)}
+      onPointerCancel={(e) => end(e, false)} onLostPointerCapture={(e) => end(e, false)} />
+  </div>;
+}

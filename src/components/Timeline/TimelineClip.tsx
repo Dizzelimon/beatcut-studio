@@ -23,6 +23,7 @@ interface Props {
   bpm: number;
   height: number;
   waveformStyle: WaveformStyle;
+  viewport: { left: number; right: number };
   override?: ClipVisualOverride;
   onDrag: (e: PointerEvent, clip: AudioClip, trackIndex: number, mode: ClipDragMode) => void;
   onContextMenu: (e: MouseEvent, clip: AudioClip) => void;
@@ -39,6 +40,7 @@ export const TimelineClip = memo(function TimelineClip({
   bpm,
   height,
   waveformStyle,
+  viewport,
   override,
   onDrag,
   onContextMenu,
@@ -46,14 +48,18 @@ export const TimelineClip = memo(function TimelineClip({
   const startBeat = override?.startBeat ?? clip.startBeat;
   const durationBeats = override?.durationBeats ?? clip.durationBeats;
   const width = Math.max(18, durationBeats * zoom);
+  const left = startBeat * zoom;
+  const waveOffset = Math.max(0, Math.floor(viewport.left - left));
+  const waveWidth = Math.min(width - waveOffset, Math.ceil(viewport.right - left - waveOffset));
   const hasPitch = Math.abs(clip.pitchSemitones) >= 0.1;
   const hasRate = Math.abs(clip.playbackRate - 1) >= 0.02;
   const isVideo = asset?.sourceKind === 'video' && clip.video?.enabled !== false;
 
   return (
     <div
+      data-clip-id={clip.id}
       style={{
-        left: startBeat * zoom,
+        left,
         width,
         transform: override?.trackOffset ? `translateY(${override.trackOffset}px)` : undefined,
         borderColor: selected ? '#FFFFFF' : color,
@@ -89,16 +95,18 @@ export const TimelineClip = memo(function TimelineClip({
           {clip.loop && <span>↻</span>}
         </span>
       </div>
-      <div className="h-[calc(100%-20px)] w-full">
-        <WaveformCanvas
+      <div className="relative h-[calc(100%-20px)] w-full">
+        {waveWidth > 0 && <WaveformCanvas
           asset={asset}
           clip={override ? { ...clip, durationBeats } : clip}
           bpm={bpm}
-          width={width}
+          clipWidth={width}
+          offset={waveOffset}
+          width={waveWidth}
           height={height}
           color={color}
           styleMode={waveformStyle}
-        />
+        />}
       </div>
       {showHandles && (
         <>

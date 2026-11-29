@@ -109,7 +109,7 @@ export function VideoPreviewPanel() {
   const fit = active?.clip.video?.fit ?? 'contain';
 
   return (
-    <aside className="flex w-80 shrink-0 flex-col border-l border-line bg-panel">
+    <aside className="flex h-full min-w-0 flex-col border-l border-line bg-panel">
       <div className="flex h-11 shrink-0 items-center justify-between border-b border-line px-3">
         <div className="flex items-center gap-1.5 text-xs font-bold">
           <Film size={14} className="text-track-sfx" />
