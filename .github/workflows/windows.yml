@@ -1,17 +1,27 @@
-name: Windows build
+name: Windows build and release
 
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'mobile/**'
   pull_request:
+    paths-ignore:
+      - 'mobile/**'
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   windows:
     runs-on: windows-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -25,3 +35,35 @@ jobs:
           name: BeatCut-Studio-Windows-x64
           path: release/*/*.exe
           if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: BeatCut-Studio-Windows-x64
+          path: windows-build
+      - name: Publish Windows Setup and Portable
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VER=$(node -p "require('./package.json').version")
+          TAG="v${VER}"
+          [[ "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Windows release $TAG already exists."
+            exit 0
+          fi
+          SETUP=$(find windows-build -type f -name "BeatCut-Studio-${VER}-Setup-x64.exe" -print -quit)
+          PORTABLE=$(find windows-build -type f -name "BeatCut-Studio-${VER}-Portable-x64.exe" -print -quit)
+          test -s "$SETUP"
+          test -s "$PORTABLE"
+          sha256sum "$(realpath "$SETUP")" "$(realpath "$PORTABLE")" | sed 's#  .*/#  #' > SHA256SUMS.txt
+          gh release create "$TAG" "$SETUP" "$PORTABLE" SHA256SUMS.txt \
+            --target "$GITHUB_SHA" --title "BeatCut Studio $VER · Windows x64" --notes-file RELEASE_NOTES.md
