@@ -5,7 +5,9 @@ import { BEAT_GENRES, BEAT_PRESETS, type BeatGenre, type BeatPreset } from '@aud
 import { toast } from '@store/useUIStore';
 import { addBeatPresetToTimeline, loadBeatPack, loadBeatPreset, renderBeatPreview, stopAudioPreview } from '../../services/beatCatalogService';
 
-export function BeatCatalogPanel() {
+import { ArrangementCatalog } from './ArrangementCatalog';
+
+function PatternCatalog() {
   const [genre, setGenre] = useState<BeatGenre | 'all'>('all');
   const [usePresetTempo, setUsePresetTempo] = useState(false);
   const [active, setActive] = useState<string | null>(null);
@@ -39,7 +41,7 @@ export function BeatCatalogPanel() {
   };
 
   return (
-    <section className="flex min-h-0 flex-1 flex-col gap-3 p-3" aria-label="Готовые биты">
+    <section className="flex min-h-0 flex-1 flex-col gap-3" aria-label="Готовые биты">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-bold text-ink">Готовые биты</h2>
         <select
@@ -105,5 +107,23 @@ export function BeatCatalogPanel() {
         ))}
       </div>
     </section>
+  );
+}
+
+
+export function BeatCatalogPanel() {
+  const [view, setView] = useState<'patterns' | 'arrangements'>('patterns');
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-3 p-3">
+      <div className="grid shrink-0 grid-cols-2 gap-1">
+        {([['patterns', 'Бит-паттерны'], ['arrangements', 'Аранжировки']] as const).map(([id, label]) => (
+          <button type="button" key={id} aria-pressed={id === view} onClick={() => setView(id)}
+            className={`rounded-lg py-2 text-xs font-semibold ${view === id ? 'bg-accent text-white' : 'bg-panel2 hover:bg-line'}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {view === 'patterns' ? <PatternCatalog /> : <ArrangementCatalog />}
+    </div>
   );
 }
