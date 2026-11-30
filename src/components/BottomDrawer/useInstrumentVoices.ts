@@ -3,7 +3,7 @@ import { AudioEngine } from '@audio/AudioEngine';
 import { playLiveNote } from '@audio/InstrumentEngine';
 import type { InstrumentPatch } from '@shared/types/instrument';
 
-interface Voice { midi: number; stop?: () => void }
+interface Voice { midi: number; stop?: (quickFadeSeconds?: number) => void }
 export function useInstrumentVoices(patch: InstrumentPatch, velocity: number, gain: number, active: boolean, session: number) {
   const latest = useRef({ patch, velocity, gain });
   latest.current = { patch, velocity, gain };
@@ -13,18 +13,18 @@ export function useInstrumentVoices(patch: InstrumentPatch, velocity: number, ga
   const refresh = useCallback(() => setPressed(new Set(
     [...voices.current].filter(([id]) => id !== 'preview').map(([, voice]) => voice.midi),
   )), []);
-  const release = useCallback((id: string) => {
-    voices.current.get(id)?.stop?.();
+  const release = useCallback((id: string, quickFadeSeconds?: number) => {
+    voices.current.get(id)?.stop?.(quickFadeSeconds);
     voices.current.delete(id);
     if (id !== 'preview') refresh();
   }, [refresh]);
   const releaseAll = useCallback(() => {
-    for (const voice of voices.current.values()) voice.stop?.();
+    for (const voice of voices.current.values()) voice.stop?.(0.03);
     voices.current.clear();
     refresh();
   }, [refresh]);
   const press = useCallback((id: string, midi: number) => {
-    release(id);
+    release(id, id === 'piano' || id === 'preview' ? 0.025 : undefined);
     const voice: Voice = { midi };
     voices.current.set(id, voice);
     if (id !== 'preview') refresh();

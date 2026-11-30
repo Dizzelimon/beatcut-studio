@@ -71,8 +71,10 @@ export const TimelineClip = memo(function TimelineClip({
         e.stopPropagation();
         const ui = useUIStore.getState();
         ui.setSelection([clip.id]);
-        if (asset?.instrument) ui.setDrawerTab('instrument');
-        else if (asset?.beatPattern) ui.setDrawerTab('beat');
+        if (asset?.instrument) {
+          ui.requestOpenInstrumentClip(clip.id);
+          ui.setDrawerTab('instrument');
+        } else if (asset?.beatPattern) ui.setDrawerTab('beat');
         else ui.setDrawerTab('clip');
         ui.setDrawerOpen(true);
       }}

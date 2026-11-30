@@ -218,7 +218,10 @@ export function ClipInspector() {
           <button
             type="button"
             className="flex items-center justify-center gap-1.5 rounded-lg bg-accent/25 px-2 py-1.5 text-xs font-semibold hover:bg-accent/45"
-            onClick={() => setDrawerTab('instrument')}
+            onClick={() => {
+              useUIStore.getState().requestOpenInstrumentClip(clip.id);
+              setDrawerTab('instrument');
+            }}
           >
             <Piano size={13} /> Открыть в синтезаторе →
           </button>

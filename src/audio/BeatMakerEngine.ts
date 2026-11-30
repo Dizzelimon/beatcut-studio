@@ -153,7 +153,11 @@ export function triggerLaneStep(
       gain.connect(destination);
       const t = Math.max(when, ctx.currentTime);
       src.start(t);
-      if (buffer.duration > 2) src.stop(t + 2);
+      if (buffer.duration > 2) {
+        gain.gain.setValueAtTime(vol, t + 1.985);
+        gain.gain.linearRampToValueAtTime(0.0001, t + 2);
+        src.stop(t + 2.005);
+      }
       return;
     }
   }
