@@ -17,4 +17,4 @@
 - Мультисэмплы рояля, нейлоновой и стальной гитар из [Meta Open Sound](https://github.com/facebookincubator/Meta-open-sound).
 - Записи [FreePats World Percussion](https://freepats.zenvoid.org/Percussion/world-and-rare-percussion.html#WorldPercussion). Часть конг и клавес происходит из Versilian Community Sample Library.
 - Записи аналоговой TR-808 Майкла Фишера из [переиздания TidalCycles](https://github.com/tidalcycles/sounds-tr808-fischer).
-- Авторские мелодии и лупы с OpenGameArt. Записанные эффекты и брейкбит EatMe поставляются из коллекции [Phazite](https://github.com/august-byrne/phazite-sounds) с сохранением исходной атрибуции.
+- Авторские мелодии и лупы с OpenGameArt. Записанные эффекты, 808-басы, синтезаторы и ударные поставляются из коллекций [Phazite](https://github.com/august-byrne/phazite-sounds), [Sonic Pi CC0 Samples](https://github.com/sonic-pi-net/sonic-pi) (включая Arovane, The Black Dog и Freesound CC0), [FreePats](https://freepats.zenvoid.org/) (Lately Bass, Hang D Minor, Tubular Bells) и [Karoryfer Cowsynth](https://github.com/sfzinstruments/karoryfer.cowsynth) с сохранением исходной атрибуции. Всего в каталоге 259 CC0-сэмплов.
