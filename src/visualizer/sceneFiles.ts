@@ -1,7 +1,7 @@
 import { unzipSync } from 'fflate';
 import {
-  newVisualLayer, parseVisualizerScene, VISUAL_FILE_LIMIT, VISUAL_IMAGE_BUDGET, VISUAL_MAX_LAYERS,
-  visualObject, visualPreset, type VisualContour, type VisualizerScene, type VisualLayer,
+  defaultPostEffects, newVisualLayer, parseVisualizerScene, VISUAL_FILE_LIMIT, VISUAL_IMAGE_BUDGET,
+  VISUAL_MAX_LAYERS, visualObject, visualPreset, type VisualContour, type VisualizerScene, type VisualLayer,
 } from '@shared/visualizer';
 
 const IMAGE_BYTES = 10 * 1024 * 1024;
@@ -155,36 +155,54 @@ async function importAvee(data: Record<string, unknown>, files: Record<string, U
   for (const value of items) {
     const item = visualObject(value);
     const type = String(prop(item, 'objType') ?? prop(item, 'type') ?? '').toLowerCase();
-    if (type.includes('audioprovider')) continue;
+    if (type.includes('audioprovider') || type === 'composition') continue;
+    if (type.includes('rgbsplit')) {
+      base.effects = defaultPostEffects({ ...(base.effects ?? {}), chromatic: 0.6 });
+      converted++;
+      continue;
+    }
+    if (type.includes('blureffect') || type.includes('motionblur')) {
+      base.effects = defaultPostEffects({ ...(base.effects ?? {}), bloom: 0.45 });
+      converted++;
+      continue;
+    }
+    if (type.includes('mirroreffect')) {
+      for (const l of base.layers) if (['bars', 'ring', 'wave'].includes(l.type)) l.mirror = true;
+      converted++;
+      continue;
+    }
     if (base.layers.length >= VISUAL_MAX_LAYERS) { skipped++; continue; }
     const position = pair(prop(item, 'position'));
     const scale = pair(prop(item, 'scale'));
     const rotation = prop(item, 'rotation');
     const tag = prop(item, 'tag');
-    const tint = aveeColor(prop(item, 'Color') ?? prop(item, 'color') ?? prop(item, 'color1'));
-    const values: Partial<VisualLayer> = { gradient: false };
+    const tint = aveeColor(prop(item, 'Color') ?? prop(item, 'color') ?? prop(item, 'color1') ?? prop(item, 'colorFrom'));
+    const tintEnd = aveeColor(prop(item, 'Color2') ?? prop(item, 'color2') ?? prop(item, 'colorTo'));
+    const values: Partial<VisualLayer> = { gradient: Boolean(tintEnd) };
     if (position) [values.x, values.y] = position;
     if (scale) values.scale = (Math.abs(scale[0]) + Math.abs(scale[1])) / 2;
     if (typeof rotation === 'number') values.rotation = rotation;
     if (typeof tag === 'string' && tag.trim()) values.name = tag;
     if (tint) Object.assign(values, tint);
+    if (tintEnd) values.colorEnd = tintEnd.color;
     if (prop(item, 'visible') === false) values.visible = false;
     const blend = String(prop(item, 'blendMode') ?? '').toLowerCase();
     if (blend === 'add' || blend === 'additive') values.blend = 'lighter';
     if (blend === 'screen' || blend === 'multiply' || blend === 'overlay') values.blend = blend;
-    if (['bars','segment','segments','segmentrenderer','waveform'].includes(type)) {
+    if (['bars', 'segment', 'segments', 'segmentrenderer', 'waveform'].includes(type)) {
       const path = prop(item, 'ShapePath') ?? prop(item, 'shapePath');
       const name = String(prop(visualObject(path), 't') ?? prop(visualObject(path), 'type') ?? path ?? '').toLowerCase();
       const style = name.includes('circle') || name.includes('polygon') || name.includes('star') ? 'ring'
         : type.includes('wave') ? 'wave' : 'bars';
       if (name.includes('polygon')) values.shape = 'hexagon';
       if (name.includes('star')) values.shape = 'star';
+      if (prop(item, 'mirror') === true) values.mirror = true;
       base.layers.push(newVisualLayer(style, values));
     } else if (type === 'text') {
       const body = prop(item, 'text') ?? prop(item, 'Text');
       base.layers.push(newVisualLayer('text', { ...values, text: typeof body === 'string' ? body : title }));
     } else if (type === 'particles') {
-      base.layers.push(newVisualLayer('particles', values));
+      base.layers.push(newVisualLayer('particles', { ...values, particleStyle: 'starfield' }));
     } else if (type === 'image') {
       const path = prop(item, 'customImage') ?? prop(item, 'image');
       if (typeof path !== 'string' || !path.startsWith('local:')) { skipped++; continue; }

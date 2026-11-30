@@ -28,6 +28,18 @@ export function sampleBand(signal: VisualSignal, band: VisualBand, index: number
   return spectrumLevel(highest);
 }
 
+export function computeBandEnergy(signal: VisualSignal, band: VisualBand, sensitivity = 1): number {
+  let sum = 0;
+  let peak = 0;
+  const bins = 12;
+  for (let i = 0; i < bins; i++) {
+    const v = sampleBand(signal, band, i, bins);
+    sum += v;
+    if (v > peak) peak = v;
+  }
+  return Math.min(1, Math.max(0, (peak * 0.65 + (sum / bins) * 0.35) * sensitivity));
+}
+
 export function offlineVisualSignal(buffer: AudioBuffer): (at: number) => VisualSignal {
   const signal = createVisualSignal(buffer.sampleRate);
   const left = buffer.getChannelData(0);
