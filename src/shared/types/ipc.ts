@@ -21,6 +21,7 @@ export type IpcResult<T> = { ok: true; data: T } | { ok: false; error: IpcError 
 
 export const IPC = {
   mediaPickFiles: 'media:pick-files',
+  mediaPickVideo: 'media:pick-video',
   mediaPrepare: 'media:prepare',
   mediaReadFile: 'media:read-file',
   projectSave: 'project:save',
@@ -80,6 +81,7 @@ export interface VideoExportSegment {
   durationSeconds: number;
   offsetSeconds: number;
   playbackRate: number;
+  loop?: boolean;
   filter: VideoFilterPreset;
   fit: 'contain' | 'cover';
   opacity: number;
@@ -94,6 +96,17 @@ export interface ExportVideoOptions {
   totalDurationSeconds: number;
 }
 
+export interface VisualizerBackgroundVideoSetup {
+  filePath: string;
+  fit: 'contain' | 'cover';
+  loop: boolean;
+  offsetSeconds: number;
+  playbackRate: number;
+  dim: number;
+  blur: number;
+  saturate: number;
+}
+
 export interface VisualizerExportSetup {
   wav: Uint8Array;
   name: string;
@@ -101,6 +114,10 @@ export interface VisualizerExportSetup {
   quality: 720 | 1080;
   fps: 24 | 30 | 60;
   frames: number;
+  transparent?: boolean;
+  backgroundVideo?: VisualizerBackgroundVideoSetup;
+  timelineSegments?: VideoExportSegment[];
+  totalDurationSeconds?: number;
 }
 
 export interface WindowsUpdate {
@@ -114,6 +131,7 @@ export interface BeatCutApi {
   checkUpdate(manual: boolean): Promise<IpcResult<WindowsUpdate | null>>;
   openUpdate(action: 'notes' | 'download'): Promise<boolean>;
   pickMediaFiles(multiple?: boolean): Promise<IpcResult<string[]>>;
+  pickVideoFile(): Promise<IpcResult<{ filePath: string; fileName: string }>>;
   getPathForFile(file: File): string;
   prepareMedia(filePath: string): Promise<IpcResult<PreparedMedia>>;
   readFile(filePath: string): Promise<IpcResult<Uint8Array>>;

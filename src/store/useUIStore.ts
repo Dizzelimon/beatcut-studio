@@ -107,11 +107,13 @@ interface UIState {
   metronomeVolume: number;
   videoPanelOpen: boolean;
   videoAspect: VideoAspect;
+  videoOverlayVisualizer: boolean;
   settingsOpen: boolean;
 
   tool: TimelineTool;
   selectedClipIds: string[];
   selectedTrackId: string | null;
+  instrumentOpenClipId: string | null;
   activeBeatPatternIndex: number;
   libraryTab: LibraryTab;
   welcomeOpen: boolean;
@@ -151,12 +153,14 @@ interface UIState {
   setMetronomeVolume: (vol: number) => void;
   setVideoPanelOpen: (open: boolean) => void;
   setVideoAspect: (aspect: VideoAspect) => void;
+  setVideoOverlayVisualizer: (on: boolean) => void;
   setSettingsOpen: (open: boolean) => void;
   resetUISettings: () => void;
 
   setTool: (tool: TimelineTool) => void;
   setSelection: (ids: string[]) => void;
   setSelectedTrack: (id: string | null) => void;
+  requestOpenInstrumentClip: (clipId: string | null) => void;
   setActiveBeatPatternIndex: (index: number) => void;
   setLibraryTab: (tab: LibraryTab) => void;
   setDrawerOpen: (open: boolean) => void;
@@ -194,6 +198,7 @@ const DEFAULT_PERSISTED = {
   metronomeVolume: 0.5,
   videoPanelOpen: false,
   videoAspect: '16:9' as VideoAspect,
+  videoOverlayVisualizer: false,
 };
 
 export const useUIStore = create<UIState>()(persist((set) => ({
@@ -202,6 +207,7 @@ export const useUIStore = create<UIState>()(persist((set) => ({
   tool: 'select',
   selectedClipIds: [],
   selectedTrackId: null,
+  instrumentOpenClipId: null,
   activeBeatPatternIndex: 0,
   libraryTab: 'sounds',
   welcomeOpen: true,
@@ -245,12 +251,14 @@ export const useUIStore = create<UIState>()(persist((set) => ({
     videoPanelOpen, workspace: videoPanelOpen ? activatePanel(s.workspace, 'video') : s.workspace,
   })),
   setVideoAspect: (videoAspect) => set({ videoAspect }),
+  setVideoOverlayVisualizer: (videoOverlayVisualizer) => set({ videoOverlayVisualizer }),
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
   resetUISettings: () => set({ ...DEFAULT_PERSISTED }),
 
   setTool: (tool) => set({ tool }),
   setSelection: (selectedClipIds) => set({ selectedClipIds }),
   setSelectedTrack: (selectedTrackId) => set({ selectedTrackId }),
+  requestOpenInstrumentClip: (instrumentOpenClipId) => set({ instrumentOpenClipId }),
   setActiveBeatPatternIndex: (activeBeatPatternIndex) => set({ activeBeatPatternIndex: Math.max(0, activeBeatPatternIndex) }),
   setLibraryTab: (libraryTab) => set((s) => ({ libraryTab, workspace: activatePanel(s.workspace, 'library') })),
   setDrawerOpen: (drawerOpen) => set({ drawerOpen }),
@@ -295,6 +303,7 @@ export const useUIStore = create<UIState>()(persist((set) => ({
     metronomeVolume: state.metronomeVolume,
     videoPanelOpen: state.videoPanelOpen,
     videoAspect: state.videoAspect,
+    videoOverlayVisualizer: state.videoOverlayVisualizer,
   }),
   onRehydrateStorage: () => (state) => {
     if (state) state.setWelcomeOpen(state.startupGuide);

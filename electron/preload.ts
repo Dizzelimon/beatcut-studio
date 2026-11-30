@@ -3,6 +3,7 @@ import { IPC, type BeatCutApi } from '../src/shared/types/ipc';
 
 const api: BeatCutApi = {
   pickMediaFiles: (multiple) => ipcRenderer.invoke(IPC.mediaPickFiles, multiple),
+  pickVideoFile: () => ipcRenderer.invoke(IPC.mediaPickVideo),
   getPathForFile: (file: File) => {
     try {
       return webUtils.getPathForFile(file);

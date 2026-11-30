@@ -117,22 +117,26 @@ function aspectDimensions(aspect: ExportVideoOptions['aspect']): { width: number
   return { width: 1280, height: 720 };
 }
 
-function buildSegmentFilter(
+export function buildSegmentFilter(
   seg: VideoExportSegment,
   index: number,
   width: number,
   height: number,
+  fps = 30,
 ): string {
   const rate = Math.min(4, Math.max(0.25, seg.playbackRate || 1));
   const zoom = Math.min(2, Math.max(1, seg.zoom || 1));
+  const opacity = Math.min(1, Math.max(0, seg.opacity ?? 1));
   const scaledW = Math.round(width * zoom);
   const scaledH = Math.round(height * zoom);
   const fitChain = seg.fit === 'cover'
     ? `scale=${scaledW}:${scaledH}:force_original_aspect_ratio=increase,crop=${width}:${height}`
     : `scale=${scaledW}:${scaledH}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:black`;
   const pts = `setpts=(PTS-STARTPTS)/${rate.toFixed(4)}`;
+  const shiftPts = seg.startSeconds > 0.001 ? `,setpts=PTS+${seg.startSeconds.toFixed(3)}/TB` : '';
   const fx = ffmpegVideoFilter(seg.filter);
-  return `[${index}:v]trim=start=${Math.max(0, seg.offsetSeconds).toFixed(3)}:duration=${Math.max(0.05, seg.durationSeconds * rate).toFixed(3)},${pts},${fitChain},fps=30,format=yuv420p${fx},setsar=1[v${index}]`;
+  const alphaChain = opacity < 0.999 ? `,format=rgba,colorchannelmixer=aa=${opacity.toFixed(3)}` : ',format=yuv420p';
+  return `[${index}:v]trim=start=${Math.max(0, seg.offsetSeconds).toFixed(3)}:duration=${Math.max(0.05, seg.durationSeconds * rate).toFixed(3)},${pts},${fitChain},fps=${fps}${shiftPts}${fx}${alphaChain},setsar=1[v${index}]`;
 }
 
 async function encodeMp4(bin: string, options: ExportVideoOptions, wavPath: string, outputPath: string): Promise<void> {
@@ -149,6 +153,7 @@ async function encodeMp4(bin: string, options: ExportVideoOptions, wavPath: stri
 
   let prevLabel = 'base';
   sorted.forEach((seg, idx) => {
+    if (seg.loop) args.push('-stream_loop', '-1');
     args.push('-i', seg.filePath);
     filters.push(buildSegmentFilter(seg, idx, width, height));
     const end = seg.startSeconds + seg.durationSeconds;
@@ -232,6 +237,20 @@ export function registerMediaHandlers(): void {
     });
     if (res.canceled || res.filePaths.length === 0) return fail('CANCELLED', 'Выбор отменён.');
     return ok(res.filePaths);
+  });
+
+  ipcMain.handle(IPC.mediaPickVideo, async (event): Promise<IpcResult<{ filePath: string; fileName: string }>> => {
+    const parent = BrowserWindow.fromWebContents(event.sender);
+    const dialogOpts = {
+      title: 'Выбери фоновое видео для визуализатора',
+      properties: ['openFile'] as ('openFile')[],
+      filters: [{ name: 'Видео', extensions: [...VIDEO_EXTS].map((ext) => ext.slice(1)) }],
+    };
+    const res = parent ? await dialog.showOpenDialog(parent, dialogOpts) : await dialog.showOpenDialog(dialogOpts);
+    if (res.canceled || res.filePaths.length === 0) return fail('CANCELLED', 'Выбор отменён.');
+    const filePath = res.filePaths[0];
+    authorizeMediaPath(filePath);
+    return ok({ filePath, fileName: path.basename(filePath) });
   });
 
   ipcMain.handle(IPC.mediaPrepare, async (_event, filePath: string): Promise<IpcResult<PreparedMedia>> => {
@@ -326,6 +345,9 @@ export function registerMediaHandlers(): void {
       for (const asset of opened.project.assets) {
         if (asset.originalPath) authorizeMediaPath(asset.originalPath);
         if (asset.path) authorizeMediaPath(asset.path);
+      }
+      if (opened.project.visualizer?.backgroundVideo?.filePath) {
+        authorizeMediaPath(opened.project.visualizer.backgroundVideo.filePath);
       }
       for (const gen of opened.generatedPaths) authorizeMediaPath(gen.filePath);
       return ok(opened);

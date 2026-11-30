@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { IPC, type ExportAudioResult, type IpcResult, type VisualizerExportSetup } from '../../src/shared/types/ipc';
 import { VISUAL_ASPECTS, VISUAL_EXPORT_MAX_SECONDS, visualDimensions } from '../../src/shared/visualizer';
-import { resolveFfmpegPath } from './mediaHandlers';
+import { isAuthorizedMediaPath, resolveFfmpegPath } from './mediaHandlers';
 import { removeRenderFiles, startVisualizerEncoder } from './visualizerEncoding';
 
 interface RenderJob {
@@ -15,6 +15,7 @@ interface RenderJob {
   temporary: string;
   workspace: string;
   encoder: ReturnType<typeof startVisualizerEncoder>;
+  png: boolean;
   frames: number;
   expected: number;
   busy: boolean;
@@ -42,7 +43,9 @@ function validSetup(options: VisualizerExportSetup): boolean {
   return header.getUint32(0) === 0x52494646 && header.getUint32(8) === 0x57415645
     && (rate === 44100 || rate === 48000) && (channels === 1 || channels === 2)
     && header.getUint16(34, true) === 16 && dataSize === options.wav.length - 44
-    && Math.abs(dataSize / (2 * channels * rate) * options.fps - options.frames) <= 1.01;
+    && Math.abs(dataSize / (2 * channels * rate) * options.fps - options.frames) <= 1.01
+    && (!options.backgroundVideo || isAuthorizedMediaPath(options.backgroundVideo.filePath))
+    && (!options.timelineSegments || options.timelineSegments.every((seg) => isAuthorizedMediaPath(seg.filePath)));
 }
 
 function forget(job: RenderJob) {
@@ -90,10 +93,19 @@ export function registerVisualizerHandlers() {
       }
       const id = randomUUID();
       temporary = path.join(path.dirname(target), `.beatcut-${id}.mp4`);
-      const encoder = startVisualizerEncoder(ffmpeg, audio, temporary, options.fps, visualDimensions(options.aspect, options.quality));
+      const png = Boolean(options.transparent || options.backgroundVideo || options.timelineSegments?.length);
+      const encoder = startVisualizerEncoder(
+        ffmpeg, audio, temporary, options.fps, visualDimensions(options.aspect, options.quality),
+        {
+          transparent: options.transparent,
+          backgroundVideo: options.backgroundVideo,
+          timelineSegments: options.timelineSegments,
+          totalDurationSeconds: options.totalDurationSeconds,
+        },
+      );
       const onDestroy = () => { void cancel(job); };
       const job: RenderJob = {
-        id, ownerId, target, temporary, workspace, encoder, frames: 0, expected: options.frames,
+        id, ownerId, target, temporary, workspace, encoder, png, frames: 0, expected: options.frames,
         busy: false, cancelled: false, removeWatch: () => sender.removeListener('destroyed', onDestroy),
         idle: setTimeout(() => { void cancel(job); }, 90_000),
       };
@@ -112,9 +124,11 @@ export function registerVisualizerHandlers() {
   ipcMain.handle(IPC.visualizerFrame, async (event, id: string, frame: Uint8Array): Promise<IpcResult<number>> => {
     const job = jobs.get(event.sender.id);
     if (!job || job.id !== id || job.cancelled) return failure('Экспорт остановлен.', 'CANCELLED');
-    if (job.busy || job.frames >= job.expected || !(frame instanceof Uint8Array) || frame.length < 4
-      || frame.length > 6 * 1024 * 1024 || frame[0] !== 255 || frame[1] !== 216
-      || frame[frame.length - 2] !== 255 || frame[frame.length - 1] !== 217) return failure('Получен повреждённый кадр.');
+    const validMagic = job.png
+      ? frame.length >= 8 && frame[0] === 137 && frame[1] === 80 && frame[2] === 78 && frame[3] === 71
+      : frame.length >= 4 && frame[0] === 255 && frame[1] === 216 && frame[frame.length - 2] === 255 && frame[frame.length - 1] === 217;
+    if (job.busy || job.frames >= job.expected || !(frame instanceof Uint8Array)
+      || frame.length > 16 * 1024 * 1024 || !validMagic) return failure('Получен повреждённый кадр.');
     job.busy = true;
     job.idle.refresh();
     try {
