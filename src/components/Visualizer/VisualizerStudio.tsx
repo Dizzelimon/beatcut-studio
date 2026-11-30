@@ -1,22 +1,23 @@
 import './studio.css';
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react';
 import {
-  ArrowDown, ArrowUp, AudioLines, Copy, Download, Eye, EyeOff, ImagePlus, Layers3, Move, Pencil,
+  ArrowDown, ArrowUp, AudioLines, Copy, Download, Eye, EyeOff, Film, ImagePlus, Layers3, Move, Pencil,
   Play, Plus, Redo2, Square, Trash2, Undo2, Upload, X,
 } from 'lucide-react';
 import {
-  newVisualLayer, visualPreset, VISUAL_ASPECTS, VISUAL_IMAGE_BUDGET, VISUAL_LAYER_NAMES, VISUAL_MAX_LAYERS,
-  type VisualAspect, type VisualizerScene, type VisualLayer, type VisualPoint, type VisualType,
+  defaultVideoBackground, newVisualLayer, visualPreset, VISUAL_ASPECTS, VISUAL_IMAGE_BUDGET,
+  VISUAL_LAYER_NAMES, VISUAL_MAX_LAYERS,
+  type VisualAspect, type VisualizerScene, type VisualLayer, type VisualPoint, type VisualPresetId, type VisualType,
 } from '@shared/visualizer';
 import { AudioEngine } from '@audio/AudioEngine';
 import { useProjectStore } from '@store/useProjectStore';
 import { useTransportStore } from '@store/useTransportStore';
 import { toast } from '@store/useUIStore';
 import { transportPause, transportPlay, transportStop } from '../../services/audioRuntime';
-import { exportVisualizerVideo } from '../../visualizer/exportVideo';
+import { exportVisualizerVideo, resolveVisualizerVideoSource } from '../../visualizer/exportVideo';
 import { downloadVisualizerFile, importSvgContours, importVisualizerImage, readVisualizerFile } from '../../visualizer/sceneFiles';
 import { VisualizerCanvas, type VisualCanvasMode } from './VisualizerCanvas';
-import { VisualizerInspector } from './VisualizerInspector';
+import { VisualizerInspector, type ProjectVideoChoice } from './VisualizerInspector';
 
 const visualSource = {
   analyser: () => AudioEngine.instance.getVisualizerAnalyser(),
@@ -26,15 +27,22 @@ const visualSource = {
   },
 };
 
-const PRESETS = [
+const PRESETS: readonly { id: VisualPresetId; label: string; a: string; b: string }[] = [
   { id: 'orbit', label: 'Орбита', a: '#8C63FF', b: '#40EBD8' },
-  { id: 'street', label: 'Ночной город', a: '#FF378B', b: '#FFB13F' },
+  { id: 'trap_nation', label: 'Trap Pulse', a: '#FF4FA3', b: '#40EBD8' },
+  { id: 'cyberpunk', label: 'Киберпанк', a: '#00F0FF', b: '#FF2A85' },
+  { id: 'shockwave', label: 'Волна', a: '#38BDF8', b: '#F472B6' },
+  { id: 'synthwave', label: 'Ретро 80-е', a: '#FFDF59', b: '#FF2EC4' },
+  { id: 'plexus', label: 'Созвездие', a: '#60A5FA', b: '#34D399' },
+  { id: 'led_meter', label: 'LED-метр', a: '#22C55E', b: '#EF4444' },
+  { id: 'street', label: 'Ночь', a: '#FF378B', b: '#FFB13F' },
   { id: 'aurora', label: 'Сияние', a: '#24FFBB', b: '#A77EFF' },
   { id: 'signal', label: 'Сигнал', a: '#82A9FF', b: '#CBE6D6' },
-  { id: 'empty', label: 'Пустая сцена', a: '#242737', b: '#45516B' },
-] as const;
+  { id: 'video_hud', label: 'Поверх видео', a: '#FFFFFF', b: '#40EBD8' },
+  { id: 'empty', label: 'Пустая', a: '#242737', b: '#45516B' },
+];
 
-const ADDABLE = ['bars', 'ring', 'wave', 'pulse', 'particles', 'text'] as const;
+const ADDABLE = ['bars', 'ring', 'wave', 'ribbon', 'pulse', 'shockwave', 'rays', 'particles', 'tunnel', 'grid', 'text'] as const;
 const COLORWAYS = [
   { name: 'Ирис', first: '#8C63FF', last: '#40EBD8' },
   { name: 'Жар', first: '#FF3F76', last: '#FFB740' },
@@ -87,9 +95,59 @@ export default function VisualizerStudio({ close }: { close: () => void }) {
   const count = scene.layers.length;
   const reachedLimit = count >= VISUAL_MAX_LAYERS;
 
+  const projectVideos = useMemo<ProjectVideoChoice[]>(() => {
+    const assetsById = new Map(project.assets.map((a) => [a.id, a]));
+    const choices: ProjectVideoChoice[] = [];
+    const seenAssets = new Set<string>();
+    for (const track of project.tracks) {
+      for (const clip of track.clips) {
+        const asset = assetsById.get(clip.assetId);
+        if (asset?.sourceKind === 'video' && asset.originalPath) {
+          seenAssets.add(asset.id);
+          choices.push({ id: clip.id, label: `${clip.name} (дорожка)`, clipId: clip.id, filePath: asset.originalPath });
+        }
+      }
+    }
+    for (const asset of project.assets) {
+      if (asset.sourceKind === 'video' && asset.originalPath && !seenAssets.has(asset.id)) {
+        choices.push({ id: asset.id, label: asset.name, filePath: asset.originalPath });
+      }
+    }
+    return choices;
+  }, [project.assets, project.tracks]);
+
+  const resolvedVideo = useMemo(
+    () => resolveVisualizerVideoSource(project, scene.backgroundVideo),
+    [project, scene.backgroundVideo],
+  );
+  const videoUrl = scene.backgroundMode === 'video' && resolvedVideo
+    ? window.bcut.getMediaUrl(resolvedVideo.filePath)
+    : undefined;
+
   function currentScene() { return useProjectStore.getState().project.visualizer ?? fallback; }
   function apply(next: VisualizerScene, group?: string) { useProjectStore.getState().setVisualizer(next, group); }
   function updateScene(fields: Partial<VisualizerScene>, group?: string) { apply({ ...currentScene(), ...fields }, group); }
+
+  async function pickOverlayVideo() {
+    const res = await window.bcut.pickVideoFile();
+    if (!res.ok) {
+      if (res.error.code !== 'CANCELLED') setNotice(res.error.message);
+      return;
+    }
+    const current = currentScene();
+    updateScene({
+      backgroundMode: 'video',
+      backgroundVideo: defaultVideoBackground({
+        ...current.backgroundVideo,
+        source: 'file',
+        clipId: undefined,
+        filePath: res.data.filePath,
+        fileName: res.data.fileName,
+      }),
+    });
+    select(null);
+    setNotice('Видеофон: ' + res.data.fileName);
+  }
 
   function changeLayer(id: string, fields: Partial<VisualLayer>, group?: string) {
     const current = currentScene();
@@ -271,7 +329,7 @@ export default function VisualizerStudio({ close }: { close: () => void }) {
               </button>
             </div>)}
             <button type="button" className={`viz-background-layer ${selectedId === null ? 'is-active' : ''}`} onClick={() => select(null)}>
-              <i style={{ background: scene.background }} /> Фон и название
+              <i style={{ background: scene.background }} /> Фон, видео и FX
             </button>
           </div>
           <div className="viz-layer-commands">
@@ -291,6 +349,9 @@ export default function VisualizerStudio({ close }: { close: () => void }) {
               <button key={aspect} type="button" aria-pressed={aspect === scene.aspect}
                 onClick={() => updateScene({ aspect: aspect as VisualAspect })}>{aspect}</button>)}</div>
             <div className="viz-preview-tools">
+              <button type="button" className="viz-button" aria-pressed={scene.backgroundMode === 'video'}
+                title="Поставить визуализацию поверх видеофайла"
+                onClick={() => void pickOverlayVideo()}><Film size={14} /> Поверх видео</button>
               <button type="button" className="viz-button" aria-pressed={mode === 'move'}
                 disabled={!selected} onClick={() => setMode(mode === 'move' ? 'preview' : 'move')}><Move size={14} /> Переместить</button>
               <button type="button" className="viz-button" aria-pressed={mode === 'draw'}
@@ -298,7 +359,7 @@ export default function VisualizerStudio({ close }: { close: () => void }) {
             </div>
           </div>
           <VisualizerCanvas scene={scene} selected={selected} bpm={project.bpm} mode={mode} demo={demo} closeContour={closedContour} suspended={exportActive} source={visualSource}
-            onDraw={commitDraw} onMove={(id, x, y) => changeLayer(id, { x, y }, 'position')} />
+            videoUrl={videoUrl} onDraw={commitDraw} onMove={(id, x, y) => changeLayer(id, { x, y }, 'position')} />
           {mode === 'draw' && <div className="viz-canvas-tip">
             <span>Зажми кнопку мыши и проведи по кадру.</span>
             <label><input type="checkbox" checked={closedContour} className="accent-accent"
@@ -315,7 +376,17 @@ export default function VisualizerStudio({ close }: { close: () => void }) {
           <div className="viz-presets" aria-label="Готовые сцены">
             {PRESETS.map((value) => <button key={value.id} type="button" className="viz-preset"
               onClick={() => {
-                const preset = { ...visualPreset(value.id), aspect: scene.aspect };
+                const base = visualPreset(value.id);
+                const keepVideo = scene.backgroundMode === 'video' && Boolean(scene.backgroundVideo);
+                const autoProjectVideo = value.id === 'video_hud' && !keepVideo && projectVideos.length > 0;
+                const preset: VisualizerScene = {
+                  ...base,
+                  aspect: scene.aspect,
+                  backgroundVideo: scene.backgroundVideo ?? (autoProjectVideo
+                    ? defaultVideoBackground({ source: 'project', clipId: projectVideos[0].clipId, fileName: projectVideos[0].label })
+                    : undefined),
+                  backgroundMode: keepVideo || autoProjectVideo ? 'video' : base.backgroundMode,
+                };
                 apply(preset);
                 select(preset.layers.at(-1)?.id ?? null);
               }}>
@@ -325,7 +396,9 @@ export default function VisualizerStudio({ close }: { close: () => void }) {
           </div>
         </section>
         <div className="viz-inspector-shell">
-          <VisualizerInspector key={selected?.id ?? 'background'} scene={scene} layer={selected} updateScene={updateScene}
+          <VisualizerInspector key={selected?.id ?? 'background'} scene={scene} layer={selected}
+            projectVideos={projectVideos} resolvedVideoName={resolvedVideo?.fileName} pickVideo={() => void pickOverlayVideo()}
+            updateScene={updateScene}
             updateLayer={(fields, group) => selected && changeLayer(selected.id, fields, group)}
             replaceImage={() => { replaceImageId.current = selectedId; imageInput.current?.click(); }}
             redraw={() => startDraw(true)}

@@ -7,6 +7,7 @@ import { useTransportStore } from '@store/useTransportStore';
 import { toast, useUIStore } from '@store/useUIStore';
 import { transportStop } from './audioRuntime';
 import { reloadProjectAssets } from './mediaService';
+import { exportTimelineOverlayVideo } from '../visualizer/exportVideo';
 
 let saveInProgress: Promise<boolean> | null = null;
 let transitionInProgress = false;
@@ -253,10 +254,11 @@ export async function exportProjectVideoMp4(): Promise<void> {
     const audioWav = encodeWav16(audioBuf);
     const spb = 60 / project.bpm;
     const assetsById = new Map(project.assets.map((a) => [a.id, a]));
+    const anySolo = project.tracks.some((t) => t.solo);
     const segments: VideoExportSegment[] = [];
 
     for (const track of project.tracks) {
-      if (track.muted) continue;
+      if (anySolo ? !track.solo : track.muted) continue;
       for (const clip of track.clips) {
         const asset = assetsById.get(clip.assetId);
         if (!asset || asset.sourceKind !== 'video' || !asset.originalPath) continue;
@@ -267,12 +269,26 @@ export async function exportProjectVideoMp4(): Promise<void> {
           durationSeconds: clip.durationBeats * spb,
           offsetSeconds: clip.offsetSeconds,
           playbackRate: clip.playbackRate,
+          loop: clip.loop,
           filter: clip.video?.filter ?? 'none',
           fit: clip.video?.fit ?? 'contain',
           opacity: clip.video?.opacity ?? 1,
           zoom: clip.video?.zoom ?? 1,
         });
       }
+    }
+
+    if (ui.videoOverlayVisualizer) {
+      const savedPath = await exportTimelineOverlayVideo({
+        project,
+        audio: audioBuf,
+        wav: audioWav,
+        aspect: ui.videoAspect,
+        segments,
+      });
+      if (!savedPath) return;
+      toast.success('Готово! Видео MP4 с визуализатором сохранено.');
+      return;
     }
 
     const res = await window.bcut.exportMp4({
@@ -288,7 +304,7 @@ export async function exportProjectVideoMp4(): Promise<void> {
     }
     toast.success('Готово! Видео MP4 сохранено с твоим треком.');
   } catch (err) {
-    toast.error(err instanceof ExportError ? err.message : 'Ошибка при экспорте видео MP4.');
+    toast.error(err instanceof ExportError || err instanceof Error ? err.message : 'Ошибка при экспорте видео MP4.');
   } finally {
     ui.setExporting(false);
   }

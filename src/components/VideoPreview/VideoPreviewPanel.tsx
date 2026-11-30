@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Film, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
+import { AudioLines, Download, Film, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
 import { AudioEngine } from '@audio/AudioEngine';
 import type { AudioClip, MediaAsset, VideoFilterPreset } from '@shared/types/project';
+import { visualPreset } from '@shared/visualizer';
 import { useProjectStore } from '@store/useProjectStore';
 import { useTransportStore } from '@store/useTransportStore';
 import { useUIStore, type VideoAspect } from '@store/useUIStore';
 import { exportProjectVideoMp4 } from '../../services/projectService';
+import { createVisualSignal } from '../../visualizer/audio';
+import { VisualizerRenderer } from '../../visualizer/render';
 
 const FILTER_CSS: Record<VideoFilterPreset, string> = {
   none: 'none',
@@ -45,15 +48,23 @@ export function VideoPreviewPanel() {
   const positionBeat = useTransportStore((s) => s.positionBeat);
   const videoAspect = useUIStore((s) => s.videoAspect);
   const setVideoAspect = useUIStore((s) => s.setVideoAspect);
+  const videoOverlayVisualizer = useUIStore((s) => s.videoOverlayVisualizer);
+  const setVideoOverlayVisualizer = useUIStore((s) => s.setVideoOverlayVisualizer);
   const setVideoPanelOpen = useUIStore((s) => s.setVideoPanelOpen);
   const exporting = useUIStore((s) => s.exporting);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const monitorRef = useRef<HTMLDivElement | null>(null);
+  const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const overlayRendererRef = useRef<VisualizerRenderer | null>(null);
   const [pulseScale, setPulseScale] = useState(1);
 
   const assetsById = useMemo(() => new Map(project.assets.map((a) => [a.id, a])), [project.assets]);
   const videoAssets = useMemo(() => project.assets.filter((a) => a.sourceKind === 'video'), [project.assets]);
   const active = findActiveVideoClip(project.tracks, assetsById, positionBeat);
+  const overlayScene = useMemo(() => project.visualizer ?? visualPreset('video_hud'), [project.visualizer]);
+  const overlayStateRef = useRef({ overlayScene, bpm: project.bpm, enabled: videoOverlayVisualizer });
+  overlayStateRef.current = { overlayScene, bpm: project.bpm, enabled: videoOverlayVisualizer };
 
   const mediaUrl = active ? window.bcut.getMediaUrl(active.asset.originalPath) : '';
 
@@ -63,13 +74,14 @@ export function VideoPreviewPanel() {
 
     const spb = 60 / project.bpm;
     const rate = Math.min(4, Math.max(0.25, active.clip.playbackRate || 1));
-    const targetTime = Math.max(
-      0,
-      active.clip.offsetSeconds + (positionBeat - active.clip.startBeat) * spb * rate,
-    );
+    const rawTime = Math.max(0, active.clip.offsetSeconds + (positionBeat - active.clip.startBeat) * spb * rate);
+    const dur = Number.isFinite(video.duration) && video.duration > 0.05 ? video.duration : 0;
+    const targetTime = dur > 0
+      ? (active.clip.loop ? rawTime % dur : Math.min(dur - 0.03, rawTime))
+      : rawTime;
 
     if (video.playbackRate !== rate) video.playbackRate = rate;
-    if (Math.abs(video.currentTime - targetTime) > (status === 'playing' ? 0.18 : 0.04)) {
+    if (Math.abs(video.currentTime - targetTime) > (status === 'playing' ? 0.22 : 0.04)) {
       video.currentTime = targetTime;
     }
 
@@ -95,6 +107,60 @@ export function VideoPreviewPanel() {
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
   }, [active?.clip.video?.pulseToBeat, status]);
+
+  useEffect(() => {
+    if (!videoOverlayVisualizer) return;
+    const monitor = monitorRef.current;
+    const canvas = overlayCanvasRef.current;
+    if (!monitor || !canvas) return;
+    if (!overlayRendererRef.current) overlayRendererRef.current = new VisualizerRenderer();
+    const renderer = overlayRendererRef.current;
+    void renderer.loadImages(overlayScene);
+
+    const ctx = canvas.getContext('2d', { alpha: true });
+    if (!ctx) return;
+
+    const syncSize = () => {
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const w = Math.max(2, Math.round(monitor.clientWidth * dpr));
+      const h = Math.max(2, Math.round(monitor.clientHeight * dpr));
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+    };
+    syncSize();
+    const ro = new ResizeObserver(syncSize);
+    ro.observe(monitor);
+
+    const analyser = AudioEngine.instance.getVisualizerAnalyser();
+    const signal = createVisualSignal(analyser.context.sampleRate);
+    let raf = 0;
+    let last = 0;
+    const drawOverlay = (now: number) => {
+      raf = requestAnimationFrame(drawOverlay);
+      if (now - last < 16) return;
+      const elapsed = (now - (last || now - 16)) / 1000;
+      last = now;
+      const cur = overlayStateRef.current;
+      if (!cur.enabled) return;
+      if (analyser.context.state === 'running') {
+        analyser.getFloatFrequencyData(signal.spectrum);
+        analyser.getFloatTimeDomainData(signal.waveform);
+      } else {
+        signal.spectrum.fill(-Infinity);
+        signal.waveform.fill(0);
+      }
+      const tr = useTransportStore.getState();
+      const t = tr.positionBeat * 60 / cur.bpm;
+      renderer.draw(ctx, cur.overlayScene, signal, canvas.width, canvas.height, t, elapsed, { forceTransparent: true });
+    };
+    raf = requestAnimationFrame(drawOverlay);
+    return () => {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+    };
+  }, [videoOverlayVisualizer, overlayScene]);
 
   const aspectClass =
     videoAspect === '9:16'
@@ -138,13 +204,14 @@ export function VideoPreviewPanel() {
       </div>
 
       <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-3">
-        <div className={`relative overflow-hidden rounded-xl border border-line bg-black ${aspectClass}`}>
+        <div ref={monitorRef} className={`relative overflow-hidden rounded-xl border border-line bg-black ${aspectClass}`}>
           {active ? (
             <>
               <video
                 ref={videoRef}
                 src={mediaUrl}
                 muted
+                loop={Boolean(active.clip.loop)}
                 playsInline
                 preload="auto"
                 style={{
@@ -171,6 +238,13 @@ export function VideoPreviewPanel() {
                   : 'Перетащи видео (.mp4, .mov, .webm) на дорожку'}
               </span>
             </div>
+          )}
+          {videoOverlayVisualizer && (
+            <canvas
+              ref={overlayCanvasRef}
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 h-full w-full"
+            />
           )}
         </div>
 
@@ -267,6 +341,22 @@ export function VideoPreviewPanel() {
           </div>
         )}
 
+        <label
+          title="Наложить сцену из окна «Визуализация» прямо поверх видео в предпросмотре и при экспорте MP4"
+          className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-line/70 bg-bg px-2.5 py-2 text-[11px] hover:border-line"
+        >
+          <span className="flex items-center gap-1.5 font-medium text-ink">
+            <AudioLines size={13} className="text-accent" />
+            <span>Визуализатор поверх видео</span>
+          </span>
+          <input
+            type="checkbox"
+            checked={videoOverlayVisualizer}
+            onChange={(e) => setVideoOverlayVisualizer(e.target.checked)}
+            className="accent-accent"
+          />
+        </label>
+
         <button
           type="button"
           disabled={exporting}
@@ -274,7 +364,13 @@ export function VideoPreviewPanel() {
           className="mt-auto flex items-center justify-center gap-2 rounded-xl bg-accent px-3 py-2.5 text-xs font-bold text-white hover:opacity-90 disabled:opacity-50"
         >
           <Download size={14} />
-          <span>{exporting ? 'Собираю видео…' : 'Экспорт видео MP4 (с новым звуком)'}</span>
+          <span>
+            {exporting
+              ? 'Собираю видео…'
+              : videoOverlayVisualizer
+                ? 'Экспорт видео MP4 + визуализатор'
+                : 'Экспорт видео MP4 (с новым звуком)'}
+          </span>
         </button>
       </div>
     </aside>
