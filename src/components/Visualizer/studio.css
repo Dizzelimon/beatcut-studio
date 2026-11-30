@@ -111,12 +111,43 @@
   border: 1px solid rgb(var(--bc-line) / .62);
   border-radius: 8px;
 }
+.viz-stage-frame {
+  position: relative;
+  overflow: hidden;
+  background: #000;
+  outline: 1px solid rgb(var(--bc-line));
+  box-shadow: 0 8px 30px #0007;
+}
+.viz-stage-frame.is-transparent {
+  background-color: #161822;
+  background-image:
+    linear-gradient(45deg, #212433 25%, transparent 25%),
+    linear-gradient(-45deg, #212433 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #212433 75%),
+    linear-gradient(-45deg, transparent 75%, #212433 75%);
+  background-size: 18px 18px;
+  background-position: 0 0, 0 9px, 9px -9px, -9px 0;
+}
+.viz-stage-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  transition: transform 60ms linear;
+}
+.viz-stage-dim {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  pointer-events: none;
+}
 .viz-stage canvas {
+  position: relative;
   display: block;
   max-width: 100%;
   max-height: 100%;
-  outline: 1px solid rgb(var(--bc-line));
-  box-shadow: 0 8px 30px #0007;
+  background: transparent;
   touch-action: none;
 }
 .viz-stage canvas[data-mode=move] { cursor: move; }
@@ -124,7 +155,7 @@
 .viz-canvas-tip { display: flex; justify-content: space-between; gap: 6px; padding: 4px 7px; font-size: 11px; color: rgb(var(--bc-ink)); border-radius: 5px; background: rgb(var(--bc-accent) / .16); }
 .viz-canvas-tip label { display: inline-flex; align-items: center; gap: 5px; }
 .viz-transport { justify-content: center; }
-.viz-presets { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; }
+.viz-presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 5px; max-height: 104px; overflow-y: auto; padding-right: 2px; }
 .viz-preset {
   min-width: 0;
   padding: 5px;
