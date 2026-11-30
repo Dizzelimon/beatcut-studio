@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
-import { AudioLines, Download, Keyboard, Lock, Paintbrush, Play, Plus, Square, Upload } from 'lucide-react';
+import { AudioLines, Download, Keyboard, Lock, Paintbrush, Play, Plus, Square, Trash2, Upload, X } from 'lucide-react';
 import { AudioEngine } from '@audio/AudioEngine';
 import {
   INSTRUMENT_PRESETS,
@@ -8,6 +8,7 @@ import {
   initialSequence,
   renderInstrument,
 } from '@audio/InstrumentEngine';
+import { loadRecordedBuffer, RECORDED_BY_ID, RECORDED_SOUNDS } from '@audio/RecordedSounds';
 import { detectSampleRoot } from '@audio/SamplePitch';
 import { InstrumentKeyboard } from './InstrumentKeyboard';
 import { useInstrumentVoices } from './useInstrumentVoices';
@@ -26,6 +27,7 @@ const WAVES = { sine: 'Синус', triangle: 'Треугольник', sawtooth
 const FILTERS = { lowpass: 'Низкие частоты', highpass: 'Высокие частоты', bandpass: 'Полоса' } as const;
 const CONTROL = 'min-w-0 rounded-lg border border-line bg-bg px-2 py-1.5 text-xs text-ink';
 const BUTTON = 'inline-flex items-center gap-1.5 rounded-lg bg-panel2 px-2.5 py-1.5 text-xs font-semibold hover:bg-line disabled:opacity-45';
+const SAMPLE_CATEGORIES = new Set(['bass', 'keys', 'guitar', 'percussion']);
 
 const QWERTY_KEY_OFFSETS: Record<string, number> = {
   KeyZ: 0, KeyS: 1, KeyX: 2, KeyD: 3, KeyC: 4, KeyV: 5, KeyG: 6, KeyB: 7, KeyH: 8, KeyN: 9, KeyJ: 10, KeyM: 11,
@@ -36,13 +38,26 @@ type PatchNumber = {
   [Key in keyof InstrumentPatch]-?: InstrumentPatch[Key] extends number ? Key : never;
 }[keyof InstrumentPatch];
 
-const PARAMETERS: readonly [PatchNumber, string, number, number, number][] = [
-  ['attackMs', 'Атака · мс', 1, 600, 1], ['decayMs', 'Спад · мс', 4, 1000, 1],
-  ['sustain', 'Удержание', 0, 1, .01], ['releaseMs', 'Затухание · мс', 8, 2000, 1],
-  ['cutoffHz', 'Частота среза · Гц', 30, 18000, 10], ['resonance', 'Резонанс', 0, 18, .1],
-  ['drive', 'Насыщение', 0, 1, .01], ['glideSemitones', 'Сдвиг · п/т', -24, 36, 1],
+const PARAMETERS: readonly [PatchNumber, string, number, number, number, string?][] = [
+  ['cutoffHz', 'Срез фильтра', 30, 18000, 10, ' Гц'],
+  ['resonance', 'Резонанс', 0, 18, .1],
+  ['attackMs', 'Атака', 1, 600, 1, ' мс'],
+  ['decayMs', 'Спад', 4, 1000, 2, ' мс'],
+  ['sustain', 'Удержание', 0, 1, .01],
+  ['releaseMs', 'Затухание', 8, 2000, 5, ' мс'],
+  ['drive', 'Насыщение', 0, 1, .01],
+  ['glideSemitones', 'Глайд', -24, 36, 1, ' п/т'],
   ['volume', 'Уровень', 0, 1, .01],
 ];
+
+function isTextInputElement(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target instanceof HTMLTextAreaElement || target.isContentEditable) return true;
+  if (target instanceof HTMLInputElement) {
+    return !['button', 'checkbox', 'radio', 'range', 'color'].includes(target.type);
+  }
+  return false;
+}
 
 interface PianoCell { midi: number; step: number }
 
@@ -62,10 +77,14 @@ export function InstrumentPanel({ active }: { active: boolean }) {
   const [velocity, setVelocity] = useState(.78);
   const [scaleLock, setScaleLock] = useState(false);
   const [brush, setBrush] = useState(false);
+  const [keepSampleOnPreset, setKeepSampleOnPreset] = useState(false);
+  const [loadingSample, setLoadingSample] = useState(false);
   const qwertyEnabled = useUIStore((s) => s.instrumentKeyboard);
   const setQwertyEnabled = useUIStore((s) => s.setInstrumentKeyboard);
   const previewNotes = useUIStore((s) => s.instrumentPreviewNotes);
   const previewGain = useUIStore((s) => s.instrumentPreviewGain);
+  const instrumentOpenClipId = useUIStore((s) => s.instrumentOpenClipId);
+  const requestOpenInstrumentClip = useUIStore((s) => s.requestOpenInstrumentClip);
   const sampleRequest = useRef(0);
   const sequenceRef = useRef(sequence);
   sequenceRef.current = sequence;
@@ -82,7 +101,9 @@ export function InstrumentPanel({ active }: { active: boolean }) {
   const beatsPerBar = project.timeSignature[0] || 4;
   const steps = sequence.bars * STEPS_PER_BAR;
   const selectedNote = activeNote && sequence.notes.find((note) => note.midi === activeNote.midi && note.startStep === activeNote.startStep);
+  const editingClipValid = Boolean(editingId && findClipInProject(project, editingId));
   const scalePitchClasses = useMemo(() => getScalePitchClasses(project.musicalScale), [project.musicalScale]);
+  const sampleCatalog = useMemo(() => RECORDED_SOUNDS.filter((s) => SAMPLE_CATEGORIES.has(s.category) && !s.loop), []);
 
   const rowsMidi = useMemo(() => {
     if (scaleLock) {
@@ -125,11 +146,25 @@ export function InstrumentPanel({ active }: { active: boolean }) {
   }, [active, engine]);
 
   useEffect(() => {
+    if (!active || !instrumentOpenClipId) return;
+    const found = findClipInProject(useProjectStore.getState().project, instrumentOpenClipId);
+    requestOpenInstrumentClip(null);
+    const clipAsset = found && useProjectStore.getState().project.assets.find(({ id }) => id === found.clip.assetId);
+    if (!found || !clipAsset?.instrument) return;
+    setSequence(structuredClone(clipAsset.instrument));
+    if (clipAsset.instrument.patch.sampleAssetId || clipAsset.instrument.notes.some(({ midi }) => !scalePitchClasses.has(midi % 12))) {
+      setScaleLock(false);
+    }
+    setActiveNote(null);
+    setOctave(clamp(Math.floor((clipAsset.instrument.notes[0]?.midi ?? 60) / 12) - 1, 0, 7));
+    setEditingId(found.clip.id);
+  }, [active, instrumentOpenClipId, requestOpenInstrumentClip, scalePitchClasses]);
+
+  useEffect(() => {
     if (!active || !qwertyEnabled) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey
-        || document.querySelector('dialog[open]') || !root.current?.contains(document.activeElement)) return;
-      if (event.target instanceof HTMLElement && event.target.closest('input,textarea,select,[contenteditable=true]')) return;
+        || document.querySelector('dialog[open]') || isTextInputElement(event.target)) return;
       const offset = QWERTY_KEY_OFFSETS[event.code];
       if (offset === undefined) return;
       event.preventDefault();
@@ -194,13 +229,17 @@ export function InstrumentPanel({ active }: { active: boolean }) {
     const cell = pianoCell(target);
     if (!cell) return;
     const first = rowsMidi.indexOf(current.last.midi);
-    const vertical = rowsMidi.indexOf(cell.midi) - first;
+    const targetIdx = rowsMidi.indexOf(cell.midi);
+    if (first < 0 || targetIdx < 0) return;
+    const vertical = targetIdx - first;
     const horizontal = cell.step - current.last.step;
     const intervals = Math.max(Math.abs(vertical), Math.abs(horizontal));
+    if (intervals === 0) return;
     const crossed: PianoCell[] = [];
     for (let i = 1; i <= intervals; i++) {
       const midi = rowsMidi[first + Math.round(vertical * i / intervals)];
       const step = current.last.step + Math.round(horizontal * i / intervals);
+      if (midi === undefined) continue;
       const key = `${midi}:${step}`;
       if (current.visited.has(key)) continue;
       current.visited.add(key);
@@ -214,9 +253,9 @@ export function InstrumentPanel({ active }: { active: boolean }) {
     if (gesture.current?.pointer === event.pointerId) gesture.current = null;
   }
 
-  function tuneSample(id: string, changeOctave: boolean): number | null {
+  function tuneSample(id: string, changeOctave: boolean, knownMidi?: number): number | null {
     const buffer = engine.getBuffer(id);
-    const midi = buffer ? detectSampleRoot(buffer) : null;
+    const midi = knownMidi ?? (buffer ? detectSampleRoot(buffer) : null);
     if (midi !== null) {
       toast.success(`Основная нота — ${midiToNoteName(midi)}.`);
       if (changeOctave) setOctave(clamp(Math.floor(midi / 12) - 1, 0, 7));
@@ -224,7 +263,7 @@ export function InstrumentPanel({ active }: { active: boolean }) {
     return midi;
   }
 
-  function assignSample(id: string | null) {
+  function assignSample(id: string | null, knownMidi?: number) {
     releaseAll();
     if (!id) {
       const oscillators = initialSequence().patch.oscillators;
@@ -234,13 +273,48 @@ export function InstrumentPanel({ active }: { active: boolean }) {
       } }));
       return;
     }
-    const detected = tuneSample(id, true);
+    const detected = tuneSample(id, true, knownMidi);
     setScaleLock(false);
     setSequence((value) => ({ ...value, patch: {
       ...value.patch, sampleAssetId: id, sampleRootMidi: detected ?? 60, sampleLevel: 1, sampleLoop: false,
       oscillators: [{ ...value.patch.oscillators[0], wave: 'off' }, { ...value.patch.oscillators[1], wave: 'off' }],
-      attackMs: 3, sustain: 1, releaseMs: 95, filter: 'lowpass', cutoffHz: 18000, resonance: .4, drive: 0,
+      attackMs: 3, sustain: 1, releaseMs: 110, filter: 'lowpass', cutoffHz: 18000, resonance: .4, drive: 0,
     } }));
+  }
+
+  async function selectSampleValue(raw: string) {
+    const ticket = ++sampleRequest.current;
+    if (!raw) {
+      assignSample(null);
+      return;
+    }
+    if (raw.startsWith('recorded:')) {
+      const recId = raw.slice('recorded:'.length);
+      const sound = RECORDED_BY_ID.get(recId);
+      if (!sound) return;
+      setLoadingSample(true);
+      try {
+        const key = `recording:1:${recId}`;
+        const store = useProjectStore.getState();
+        const existing = store.project.assets.find((a) => a.starterSample === key && engine.hasBuffer(a.id));
+        const asset = existing ?? (() => undefined)();
+        if (asset) {
+          assignSample(asset.id, sound.rootMidi);
+          return;
+        }
+        const buffer = await loadRecordedBuffer(recId);
+        if (ticket !== sampleRequest.current || useProjectStore.getState().session !== session) return;
+        const created = registerGeneratedBuffer(sound.name, buffer, key);
+        useProjectStore.getState().addStarterAssets([created]);
+        assignSample(created.id, sound.rootMidi);
+      } catch {
+        toast.error('Не удалось загрузить сэмпл из коллекции.');
+      } finally {
+        setLoadingSample(false);
+      }
+      return;
+    }
+    assignSample(raw);
   }
 
   const render = (value = sequence): Promise<AudioBuffer> => {
@@ -300,22 +374,39 @@ export function InstrumentPanel({ active }: { active: boolean }) {
   const applyPreset = (index: number): void => {
     const preset = INSTRUMENT_PRESETS[index];
     if (!preset) return;
-    setSequence((current) => ({ ...current, name: preset.name, patch: {
-      ...structuredClone(preset.patch),
-      sampleAssetId: current.patch.sampleAssetId, sampleRootMidi: current.patch.sampleRootMidi,
-      sampleLevel: current.patch.sampleLevel, sampleLoop: current.patch.sampleLoop,
-    } }));
+    releaseAll();
+    setSequence((current) => ({
+      ...current,
+      name: preset.name,
+      patch: keepSampleOnPreset
+        ? {
+            ...structuredClone(preset.patch),
+            sampleAssetId: current.patch.sampleAssetId,
+            sampleRootMidi: current.patch.sampleRootMidi,
+            sampleLevel: current.patch.sampleLevel,
+            sampleLoop: current.patch.sampleLoop,
+          }
+        : structuredClone(preset.patch),
+    }));
   };
 
   const demo = (): void => {
     const bass = sequence.name.includes('808') || /бас|саб/i.test(sequence.name);
     const targetOctave = bass ? 2 : 4;
     const phrase = bass ? [0, 0, 3, 4] : [0, 2, 4, 2, 3, 4, 2, 0];
-    const notes = phrase.map((degree, index) => ({
-      midi: scaleDegreeToMidi(project.musicalScale, degree, targetOctave),
-      startStep: index * (bass ? 4 : 2), lengthSteps: bass ? 3 : 2, velocity: index % 2 ? .69 : .85,
-    }));
-    setSequence({ ...sequence, bars: 1, notes });
+    const barCount = sequence.bars;
+    const notes: InstrumentNote[] = [];
+    for (let bar = 0; bar < barCount; bar++) {
+      phrase.forEach((degree, index) => {
+        notes.push({
+          midi: scaleDegreeToMidi(project.musicalScale, degree + (bar % 2 === 1 && !bass ? 1 : 0), targetOctave),
+          startStep: bar * 16 + index * (bass ? 4 : 2),
+          lengthSteps: bass ? 3 : 2,
+          velocity: index % 2 ? .69 : .85,
+        });
+      });
+    }
+    setSequence({ ...sequence, notes });
     setActiveNote(null);
     setOctave(targetOctave);
   };
@@ -324,11 +415,12 @@ export function InstrumentPanel({ active }: { active: boolean }) {
   const stampChordProgression = (kind: 'triad' | 'seventh' | 'arp'): void => {
     const prog = [0, 3, 4, 2]; // I - IV - V - III в ладу
     const notes: InstrumentNote[] = [];
+    const safeOctave = clamp(octave, 2, 5);
     prog.forEach((rootDeg, idx) => {
       const baseStep = idx * 4;
       const chordDegs = kind === 'seventh' ? [rootDeg, rootDeg + 2, rootDeg + 4, rootDeg + 6] : [rootDeg, rootDeg + 2, rootDeg + 4];
       chordDegs.forEach((deg, voiceIdx) => {
-        const midi = scaleDegreeToMidi(project.musicalScale, deg, octave);
+        const midi = scaleDegreeToMidi(project.musicalScale, deg, safeOctave);
         if (kind === 'arp') {
           notes.push({ midi, startStep: baseStep + voiceIdx, lengthSteps: 1, velocity: 0.82 });
         } else {
@@ -356,15 +448,18 @@ export function InstrumentPanel({ active }: { active: boolean }) {
       }
       store.batchEdits(() => {
         const generated = registerGeneratedBuffer(sequence.name || 'Синтезатор', buffer, undefined, structuredClone(sequence));
-        const clipDuration = buffer.duration * project.bpm / 60;
+        const exactBarBeats = sequence.bars * beatsPerBar;
+        const maxTimelineBeats = Math.min(exactBarBeats, buffer.duration * project.bpm / 60);
         if (existing) {
           store.replaceClipAsset(existing.clip.id, generated.id, generated.name);
           const maxOffset = Math.max(0, buffer.duration - .001);
           const offsetSeconds = Math.min(existing.clip.offsetSeconds, maxOffset);
           const oldAsset = store.project.assets.find(({ id }) => id === existing.clip.assetId);
-          const timedLength = (oldAsset?.durationSeconds ?? 0) * project.bpm / 60;
-          const durationBeats = Math.abs(existing.clip.durationBeats - timedLength) < .01 && offsetSeconds === 0
-            ? clipDuration : Math.min(existing.clip.durationBeats, clipDuration - offsetSeconds * project.bpm / 60);
+          const oldBarBeats = oldAsset?.instrument ? oldAsset.instrument.bars * beatsPerBar : (oldAsset?.durationSeconds ?? 0) * project.bpm / 60;
+          const wasFullLength = Math.abs(existing.clip.durationBeats - oldBarBeats) < .05 && offsetSeconds === 0;
+          const durationBeats = wasFullLength
+            ? exactBarBeats
+            : Math.min(existing.clip.durationBeats, buffer.duration * project.bpm / 60 - offsetSeconds * project.bpm / 60);
           store.updateClip(existing.clip.id, {
             offsetSeconds, durationBeats: existing.clip.loop ? existing.clip.durationBeats : durationBeats,
           });
@@ -372,7 +467,7 @@ export function InstrumentPanel({ active }: { active: boolean }) {
           const track = store.project.tracks.find(({ id }) => id === selectedTrackId)
             ?? store.project.tracks.find(({ type }) => type === 'melody');
           const trackId = track?.id ?? store.addTrack('melody');
-          const clip = createClipDefaults(generated.id, generated.name, position, clipDuration);
+          const clip = createClipDefaults(generated.id, generated.name, position, maxTimelineBeats);
           store.addClip(trackId, clip);
           useUIStore.getState().setSelection([clip.id]);
           useUIStore.getState().setSelectedTrack(trackId);
@@ -400,8 +495,11 @@ export function InstrumentPanel({ active }: { active: boolean }) {
     <section ref={root} className="instrument-panel flex h-full min-h-0 flex-col gap-2" aria-label="Синтезатор"
       onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) releaseAll(); }}>
       <div className="flex flex-wrap items-center gap-1.5">
-        <select aria-label="Пресет инструмента" value="" onChange={(e) => applyPreset(Number(e.target.value))} className={CONTROL}>
-          <option value="" disabled>Выбрать пресет</option>
+        <select aria-label="Пресет инструмента" value="" onChange={(e) => {
+          applyPreset(Number(e.target.value));
+          e.currentTarget.blur();
+        }} className={CONTROL}>
+          <option value="" disabled>Пресет ({INSTRUMENT_PRESETS.length})</option>
           {INSTRUMENT_PRESETS.map(({ name }, index) => <option key={name} value={index}>{name}</option>)}
         </select>
         <input aria-label="Название инструмента" className={CONTROL + ' w-32'} value={sequence.name}
@@ -412,6 +510,7 @@ export function InstrumentPanel({ active }: { active: boolean }) {
           value=""
           onChange={(e) => {
             stampChordProgression(e.target.value as 'triad' | 'seventh' | 'arp');
+            e.currentTarget.blur();
           }}
           className={CONTROL}
         >
@@ -434,7 +533,7 @@ export function InstrumentPanel({ active }: { active: boolean }) {
           setOctave(clamp(Math.floor((asset.instrument.notes[0]?.midi ?? 60) / 12) - 1, 0, 7));
           setEditingId(selected.clip.id);
         }}>Открыть ноты клипа</button>}
-        {editingId && <button className={BUTTON} disabled={busy || !sequence.notes.length} onClick={() => void insert(true)}>Обновить клип</button>}
+        {editingClipValid && <button className={BUTTON} disabled={busy || !sequence.notes.length} onClick={() => void insert(true)}>Обновить клип</button>}
         <button className={BUTTON} disabled={!sequence.notes.length} onClick={() => void saveAudioExport('wav',
           sequence.name, async () => encodeWav16(await render()))}><Download size={13} /> WAV</button>
       </div>
@@ -489,6 +588,14 @@ export function InstrumentPanel({ active }: { active: boolean }) {
               title="Зажми кнопку мыши и проведи по сетке" className={BUTTON + (brush ? ' bg-accent/25 text-accent' : '')}>
               <Paintbrush size={12} /> Кисть
             </button>
+            {selectedNote && (
+              <button type="button" className={BUTTON + ' text-red-400'} onClick={() => {
+                setSequence({ ...sequence, notes: sequence.notes.filter((n) => n !== selectedNote) });
+                setActiveNote(null);
+              }}>
+                <Trash2 size={12} /> Удалить ноту
+              </button>
+            )}
             <button className={BUTTON} onClick={() => { setSequence({ ...sequence, notes: [] }); setActiveNote(null); }}>Очистить</button>
           </div>
           <InstrumentKeyboard baseMidi={baseMidi} allowed={scaleLock ? scalePitchClasses : null} pressed={pressed}
@@ -563,38 +670,58 @@ export function InstrumentPanel({ active }: { active: boolean }) {
 
         <aside className="min-h-0 space-y-2 overflow-y-auto rounded-xl bg-bg p-2">
           <div className="flex items-center gap-1.5 text-xs font-bold"><AudioLines size={14} /> Настройки тембра</div>
-          <div className="space-y-1 border-b border-line pb-2">
+          <div className="space-y-1.5 border-b border-line pb-2">
             <label className="grid gap-1 text-[11px] text-mute">Сэмпл на клавишах
-              <select className={CONTROL} value={sequence.patch.sampleAssetId ?? ''} onChange={(e) => { sampleRequest.current++; assignSample(e.target.value || null); }}>
-                <option value="">Без сэмпла</option>
-                {project.assets.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+              <select className={CONTROL} disabled={loadingSample} value={sequence.patch.sampleAssetId ?? ''} onChange={(e) => {
+                void selectSampleValue(e.target.value);
+                e.currentTarget.blur();
+              }}>
+                <option value="">Без сэмпла (синтез)</option>
+                {project.assets.length > 0 && <optgroup label="Звуки проекта">
+                  {project.assets.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                </optgroup>}
+                <optgroup label={`Коллекция CC0 (${sampleCatalog.length})`}>
+                  {sampleCatalog.map((item) => <option key={item.id} value={`recorded:${item.id}`}>{item.name}</option>)}
+                </optgroup>
               </select>
             </label>
-            <button className={BUTTON} onClick={async () => {
-              const ticket = ++sampleRequest.current;
-              const [loaded] = await importFromDialog(false);
-              if (loaded && ticket === sampleRequest.current && useProjectStore.getState().session === session) assignSample(loaded.id);
-            }}><Upload size={13} /> Добавить свой звук</button>
+            <div className="flex flex-wrap gap-1">
+              <button className={BUTTON} disabled={loadingSample} onClick={async () => {
+                const ticket = ++sampleRequest.current;
+                const [loaded] = await importFromDialog(false);
+                if (loaded && ticket === sampleRequest.current && useProjectStore.getState().session === session) assignSample(loaded.id);
+              }}><Upload size={13} /> {loadingSample ? 'Загрузка…' : 'Свой звук'}</button>
+              {sequence.patch.sampleAssetId && <button type="button" className={BUTTON + ' text-red-400'}
+                onClick={() => assignSample(null)}><X size={13} /> Убрать сэмпл</button>}
+            </div>
             {sequence.patch.sampleAssetId && <>
-              <button type="button" className={BUTTON} onClick={() => {
-                const midi = tuneSample(sequence.patch.sampleAssetId!, false);
-                if (midi !== null) changePatch({ sampleRootMidi: midi });
-              }}>Определить ноту</button>
+              <div className="flex flex-wrap gap-1">
+                <button type="button" className={BUTTON} onClick={() => {
+                  const midi = tuneSample(sequence.patch.sampleAssetId!, false);
+                  if (midi !== null) changePatch({ sampleRootMidi: midi });
+                }}>Определить ноту</button>
+                <button type="button" className={BUTTON} onClick={() => {
+                  const isOff = sequence.patch.oscillators.every((osc) => osc.wave === 'off');
+                  if (isOff) changePatch({ oscillators: initialSequence().patch.oscillators });
+                }}>+ Слой синта</button>
+              </div>
               <div className="grid grid-cols-2 gap-1">
                 <label className="grid gap-1 text-[10px] text-mute">Основная нота
                   <select className={CONTROL} value={Math.round(sequence.patch.sampleRootMidi)}
-                    onChange={(e) => changePatch({ sampleRootMidi: Number(e.target.value) })}>
+                    onChange={(e) => { changePatch({ sampleRootMidi: Number(e.target.value) }); e.currentTarget.blur(); }}>
                     {Array.from({ length: 97 }, (_, index) => index + 12).map((midi) => <option key={midi} value={midi}>{midiToNoteName(midi)}</option>)}
                   </select>
                 </label>
-                <InstrumentNumber label="Подстройка · центы" min={-49} max={49} step={1}
+                <InstrumentSlider label="Центы" min={-49} max={49} step={1} suffix=" ct"
                   value={Math.round((sequence.patch.sampleRootMidi - Math.round(sequence.patch.sampleRootMidi)) * 100)}
                   onChange={(cents) => changePatch({ sampleRootMidi: Math.round(sequence.patch.sampleRootMidi) + cents / 100 })} />
-                <InstrumentNumber label="Уровень слоя" value={sequence.patch.sampleLevel} min={0} max={1} step={.01}
-                  onChange={(sampleLevel) => changePatch({ sampleLevel })} />
               </div>
-              <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={sequence.patch.sampleLoop}
+              <InstrumentSlider label="Уровень сэмпла" value={sequence.patch.sampleLevel} min={0} max={1} step={.01}
+                onChange={(sampleLevel) => changePatch({ sampleLevel })} />
+              <label className="flex items-center gap-1 text-[11px]"><input type="checkbox" checked={sequence.patch.sampleLoop}
                 onChange={(e) => changePatch({ sampleLoop: e.target.checked })} className="accent-accent" /> Повторять сэмпл в ноте</label>
+              <label className="flex items-center gap-1 text-[11px] text-mute"><input type="checkbox" checked={keepSampleOnPreset}
+                onChange={(e) => setKeepSampleOnPreset(e.target.checked)} className="accent-accent" /> Оставлять при смене пресета</label>
             </>}
           </div>
           {sequence.patch.oscillators.map((osc, index) => (
@@ -605,13 +732,16 @@ export function InstrumentPanel({ active }: { active: boolean }) {
             }} />
           ))}
           <label className="grid gap-1 text-[11px] text-mute">Фильтр
-            <select className={CONTROL} value={sequence.patch.filter} onChange={(e) => changePatch({ filter: e.target.value as InstrumentPatch['filter'] })}>
+            <select className={CONTROL} value={sequence.patch.filter} onChange={(e) => {
+              changePatch({ filter: e.target.value as InstrumentPatch['filter'] });
+              e.currentTarget.blur();
+            }}>
               {Object.entries(FILTERS).map(([id, label]) => <option value={id} key={id}>{label}</option>)}
             </select>
           </label>
-          <div className="grid grid-cols-2 gap-1">
-            {PARAMETERS.map(([id, label, min, max, step]) => (
-              <InstrumentNumber key={id} label={label} min={min} max={max} step={step} value={sequence.patch[id]}
+          <div className="space-y-1.5">
+            {PARAMETERS.map(([id, label, min, max, step, suffix]) => (
+              <InstrumentSlider key={id} label={label} min={min} max={max} step={step} suffix={suffix} value={sequence.patch[id]}
                 onChange={(value) => changePatch({ [id]: value })} />
             ))}
           </div>
@@ -621,31 +751,36 @@ export function InstrumentPanel({ active }: { active: boolean }) {
   );
 }
 
-function InstrumentNumber({ label, value, min, max, step, onChange }: {
-  label: string; value: number; min: number; max: number; step: number; onChange: (value: number) => void;
+function InstrumentSlider({ label, value, min, max, step, suffix = '', onChange }: {
+  label: string; value: number; min: number; max: number; step: number; suffix?: string; onChange: (value: number) => void;
 }) {
-  return <label className="grid gap-1 text-[10px] text-mute">{label}
-    <input className={CONTROL + ' w-full'} type="number" min={min} max={max} step={step} key={value} defaultValue={value}
-      onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
-      onBlur={(e) => {
-        const next = e.currentTarget.valueAsNumber;
-        e.currentTarget.value = String(value);
-        if (Number.isFinite(next) && next !== value) onChange(clamp(next, min, max));
-      }} />
+  const shown = step >= 1 ? Math.round(value) : Number(value.toFixed(2));
+  return <label className="grid gap-0.5 text-[10px] text-mute">
+    <span className="flex items-center justify-between gap-1">
+      <span>{label}</span>
+      <span className="font-mono text-ink">{shown}{suffix}</span>
+    </span>
+    <input className="bc-range w-full" type="range" min={min} max={max} step={step} value={clamp(value, min, max)}
+      onChange={(e) => onChange(Number(e.target.value))} />
   </label>;
 }
 
 function OscillatorPanel({ index, osc, update }: { index: number; osc: OscillatorSettings; update: (value: Partial<OscillatorSettings>) => void }) {
   return <div className="space-y-1 rounded-lg bg-panel p-1.5">
     <label className="grid gap-1 text-[11px] text-mute">Генератор {index + 1}
-      <select className={CONTROL} value={osc.wave} onChange={(e) => update({ wave: e.target.value as OscillatorSettings['wave'] })}>
+      <select className={CONTROL} value={osc.wave} onChange={(e) => {
+        update({ wave: e.target.value as OscillatorSettings['wave'] });
+        e.currentTarget.blur();
+      }}>
         {Object.entries(WAVES).map(([wave, label]) => <option key={wave} value={wave}>{label}</option>)}
       </select>
     </label>
-    <div className="grid grid-cols-3 gap-1">
-      <InstrumentNumber label="Уровень" value={osc.level} min={0} max={1} step={.01} onChange={(level) => update({ level })} />
-      <InstrumentNumber label="Октава" value={osc.octave} min={-3} max={3} step={1} onChange={(octave) => update({ octave: Math.round(octave) })} />
-      <InstrumentNumber label="Центы" value={osc.detune} min={-100} max={100} step={1} onChange={(detune) => update({ detune })} />
-    </div>
+    {osc.wave !== 'off' && <div className="space-y-1">
+      <InstrumentSlider label="Уровень" value={osc.level} min={0} max={1} step={.01} onChange={(level) => update({ level })} />
+      <div className="grid grid-cols-2 gap-1.5">
+        <InstrumentSlider label="Октава" value={osc.octave} min={-3} max={3} step={1} onChange={(octave) => update({ octave: Math.round(octave) })} />
+        <InstrumentSlider label="Центы" value={osc.detune} min={-100} max={100} step={1} onChange={(detune) => update({ detune })} />
+      </div>
+    </div>}
   </div>;
 }
