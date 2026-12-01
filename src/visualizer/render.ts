@@ -450,7 +450,7 @@ export class VisualizerRenderer {
     }
 
     // Hardware WebGL2 GLSL Post-FX + Keyframe camera animation (with zero-crash 2D fallback)
-    const kf = evaluateVisualizerKeyframes(scene.keyframes, time);
+    const kf = evaluateVisualizerKeyframes(scene.keyframes, timestamp);
     const bloomAmt = clamp((scene.fxBloom ?? 0) + (kf?.bloom ?? 0), 0, 1);
     const kfZoom = kf ? kf.zoom : 1;
     const kfRot = kf ? kf.rotation : 0;
@@ -460,8 +460,8 @@ export class VisualizerRenderer {
     );
     if (needsGpuPass && 'canvas' in ctx && ctx.canvas) {
       const gpuOut = this.webglFx.apply(ctx.canvas as HTMLCanvasElement | OffscreenCanvas, width, height, {
-        time,
-        bass: signal.bass,
+        time: timestamp,
+        bass: clamp(this.bassSmooth, 0, 1),
         bloom: bloomAmt,
         rgbSplit: clamp(scene.fxRgbSplit ?? 0, 0, 1),
         glitch: clamp(Math.max(scene.fxGlitch ?? 0, kfGlitch), 0, 1),
