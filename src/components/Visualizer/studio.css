@@ -1,6 +1,6 @@
 .viz-dialog {
-  width: min(1520px, calc(100vw - 34px));
-  height: min(900px, calc(100vh - 32px));
+  width: min(1560px, calc(100vw - 32px));
+  height: min(920px, calc(100vh - 30px));
   max-width: none;
   max-height: none;
   padding: 0;
@@ -37,7 +37,7 @@
   color: rgb(var(--bc-accent));
 }
 
-.viz-workarea { min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(175px, 215px) minmax(0, 1fr) minmax(240px, 275px); }
+.viz-workarea { min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(185px, 225px) minmax(0, 1fr) minmax(255px, 295px); }
 .viz-layers, .viz-inspector-shell { min-height: 0; min-width: 0; background: rgb(var(--bc-panel)); }
 .viz-layers { display: flex; flex-direction: column; border-right: 1px solid rgb(var(--bc-line)); }
 .viz-inspector-shell { overflow: auto; border-left: 1px solid rgb(var(--bc-line)); scrollbar-gutter: stable; }
@@ -119,17 +119,34 @@
   box-shadow: 0 8px 30px #0007;
   touch-action: none;
 }
+.viz-stage canvas.viz-checker {
+  background-image:
+    linear-gradient(45deg, #222634 25%, transparent 25%),
+    linear-gradient(-45deg, #222634 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #222634 75%),
+    linear-gradient(-45deg, transparent 75%, #222634 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+  background-color: #161922;
+}
 .viz-stage canvas[data-mode=move] { cursor: move; }
 .viz-stage canvas[data-mode=draw] { cursor: crosshair; }
 .viz-canvas-tip { display: flex; justify-content: space-between; gap: 6px; padding: 4px 7px; font-size: 11px; color: rgb(var(--bc-ink)); border-radius: 5px; background: rgb(var(--bc-accent) / .16); }
 .viz-canvas-tip label { display: inline-flex; align-items: center; gap: 5px; }
 .viz-transport { justify-content: center; }
-.viz-presets { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; }
+.viz-presets {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 5px;
+  max-height: 106px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
 .viz-preset {
   min-width: 0;
-  padding: 5px;
+  padding: 4px;
   display: grid;
-  gap: 4px;
+  gap: 3px;
   border: 1px solid rgb(var(--bc-line));
   border-radius: 8px;
   background: rgb(var(--bc-panel));
@@ -137,11 +154,14 @@
   font-size: 10px;
   color: rgb(var(--bc-ink));
 }
-.viz-preset i { height: 21px; border-radius: 4px; }
+.viz-preset span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.viz-preset i { height: 17px; border-radius: 4px; }
 .viz-preset:hover { border-color: rgb(var(--bc-accent)); }
 
 .viz-form-group { display: grid; gap: 8px; padding: 9px 12px; }
 .viz-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; align-items: center; }
+.viz-video-pick { display: grid; gap: 5px; }
+.viz-hint { font-size: 10px; color: rgb(var(--bc-mute)); line-height: 1.35; }
 .viz-field { display: grid; gap: 3px; color: rgb(var(--bc-mute)); font-size: 11px; min-width: 0; }
 .viz-field input, .viz-field select, .viz-field textarea, .viz-footer select {
   background: rgb(var(--bc-bg));
@@ -161,8 +181,8 @@
 .viz-slider input { grid-column: 1 / -1; width: 100%; min-height: 12px; }
 .viz-inspector details { border-top: 1px solid rgb(var(--bc-line)); }
 .viz-inspector summary { cursor: pointer; padding: 8px 11px; font-size: 11px; font-weight: 700; }
-.viz-swatches { display: flex; gap: 6px; padding: 8px 12px 12px; }
-.viz-swatches button { flex: 1; height: 19px; border-radius: 5px; border: 1px solid rgb(var(--bc-line)); }
+.viz-swatches { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; padding: 8px 12px 12px; }
+.viz-swatches button { height: 19px; border-radius: 5px; border: 1px solid rgb(var(--bc-line)); }
 .viz-swatches button:hover { border-color: white; }
 
 .viz-button, .viz-icon {
@@ -192,7 +212,8 @@
 .viz-export-status span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .viz-export-status progress { width: clamp(70px, 12vw, 180px); accent-color: rgb(var(--bc-accent)); }
 @media (max-width: 1190px) {
-  .viz-workarea { grid-template-columns: 166px minmax(0, 1fr) 215px; }
+  .viz-workarea { grid-template-columns: 170px minmax(0, 1fr) 225px; }
   .viz-center { padding: 7px; }
   .viz-column-title { padding-inline: 8px; }
+  .viz-presets { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }

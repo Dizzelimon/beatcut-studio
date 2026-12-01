@@ -1,9 +1,14 @@
 export const VISUAL_ASPECTS = ['16:9', '9:16', '1:1'] as const;
-export const VISUAL_TYPES = ['bars', 'ring', 'wave', 'pulse', 'particles', 'path', 'image', 'text'] as const;
+export const VISUAL_TYPES = [
+  'bars', 'ring', 'wave', 'spectrumLine', 'pulse', 'shockwave',
+  'particles', 'orb', 'rays', 'tunnel', 'path', 'image', 'text', 'progressBar',
+] as const;
 export const VISUAL_SHAPES = ['circle', 'square', 'triangle', 'star', 'heart', 'hexagon'] as const;
 export const VISUAL_BANDS = ['all', 'bass', 'mid', 'treble'] as const;
 export const VISUAL_BLENDS = ['source-over', 'screen', 'lighter', 'multiply', 'overlay'] as const;
 export const VISUAL_FONTS = ['sans-serif', 'serif', 'monospace'] as const;
+export const VISUAL_BAR_STYLES = ['solid', 'segmented', 'dots', 'outline'] as const;
+export const VISUAL_BG_MODES = ['color', 'video', 'timeline', 'transparent'] as const;
 
 export type VisualAspect = (typeof VISUAL_ASPECTS)[number];
 export type VisualType = (typeof VISUAL_TYPES)[number];
@@ -11,6 +16,8 @@ export type VisualBand = (typeof VISUAL_BANDS)[number];
 export type VisualShape = (typeof VISUAL_SHAPES)[number];
 export type VisualBlend = (typeof VISUAL_BLENDS)[number];
 export type VisualFont = (typeof VISUAL_FONTS)[number];
+export type VisualBarStyle = (typeof VISUAL_BAR_STYLES)[number];
+export type VisualBackgroundMode = (typeof VISUAL_BG_MODES)[number];
 export interface VisualPoint { x: number; y: number }
 export interface VisualContour { points: VisualPoint[]; closed: boolean }
 
@@ -45,6 +52,15 @@ export interface VisualLayer {
   text: string;
   font: VisualFont;
   contours: VisualContour[];
+  // Pro AE / Avee Player layer options
+  symmetry?: boolean;
+  peakCaps?: boolean;
+  barStyle?: VisualBarStyle;
+  rainbow?: boolean;
+  audioScale?: number;
+  roundMask?: boolean;
+  letterSpacing?: number;
+  textStroke?: boolean;
 }
 
 export interface VisualizerScene {
@@ -55,30 +71,120 @@ export interface VisualizerScene {
   backgroundEnd: string;
   backgroundGradient: boolean;
   layers: VisualLayer[];
+  // Video overlay & background options
+  backgroundMode?: VisualBackgroundMode;
+  backgroundVideoPath?: string;
+  backgroundVideoName?: string;
+  backgroundVideoFit?: 'cover' | 'contain';
+  backgroundVideoDim?: number;
+  backgroundVideoBlur?: number;
+  backgroundVideoLoop?: boolean;
+  // Global After Effects / Avee Player Post-FX
+  fxShake?: number;
+  fxBassZoom?: number;
+  fxRgbSplit?: number;
+  fxVignette?: number;
+  fxScanlines?: number;
+  fxHueCycle?: number;
+  fxFlash?: number;
 }
 
-export const VISUAL_MAX_LAYERS = 24;
+export const VISUAL_MAX_LAYERS = 32;
 export const VISUAL_IMAGE_BUDGET = 24 * 1024 * 1024;
 export const VISUAL_FILE_LIMIT = 32 * 1024 * 1024;
 export const VISUAL_EXPORT_MAX_SECONDS = 900;
 export const VISUAL_LAYER_NAMES: Record<VisualType, string> = {
-  bars: 'Спектр', ring: 'Кольцо', wave: 'Звуковая волна', pulse: 'Пульсирующая фигура',
-  particles: 'Частицы', path: 'Свой контур', image: 'Изображение', text: 'Текст',
+  bars: 'Спектр',
+  ring: 'Кольцо',
+  wave: 'Звуковая волна',
+  spectrumLine: 'Плавный спектр',
+  pulse: 'Пульсирующая фигура',
+  shockwave: 'Ударные волны',
+  particles: 'Частицы',
+  orb: 'Энергосфера',
+  rays: 'Световые лучи',
+  tunnel: '3D-сетка / Туннель',
+  path: 'Свой контур',
+  image: 'Изображение',
+  text: 'Текст',
+  progressBar: 'Прогресс-бар',
 };
 
 let idCounter = 0;
 export function newVisualLayer(type: VisualType, values: Partial<VisualLayer> = {}): VisualLayer {
+  const defaults: Partial<VisualLayer> =
+    type === 'shockwave' ? { band: 'bass', threshold: 0.28, sensitivity: 1.4, count: 6, width: 1.2, glow: 22, blend: 'lighter' }
+    : type === 'orb' ? { band: 'bass', sensitivity: 1.35, glow: 28, count: 64, width: 1.15, blend: 'lighter' }
+    : type === 'rays' ? { band: 'all', sensitivity: 1.2, count: 16, opacity: 0.42, motion: 0.35, glow: 16, blend: 'lighter' }
+    : type === 'tunnel' ? { band: 'bass', sensitivity: 1.25, count: 18, motion: 0.6, glow: 14, opacity: 0.72 }
+    : type === 'spectrumLine' ? { band: 'all', count: 72, fill: true, symmetry: true, glow: 18, width: 1.15 }
+    : type === 'progressBar' ? { y: 0.92, scale: 1, width: 1.15, glow: 8, opacity: 0.9, sensitivity: 0, gradient: true }
+    : {};
   return {
-    id: globalThis.crypto?.randomUUID?.() ?? String(++idCounter), name: VISUAL_LAYER_NAMES[type],
-    type, visible: true, x: .5, y: .5, scale: 1, rotation: 0, opacity: 1, blend: 'source-over',
-    color: '#8C63FF', colorEnd: '#40EBD8', gradient: true, band: 'all', sensitivity: 1.25,
-    threshold: .02, smoothing: .55, motion: 0, glow: 14, width: 1, count: 64, thickness: 1.25,
-    mirror: false, shape: 'circle', fill: false, fit: 'contain', text: 'BEATCUT STUDIO',
-    font: 'sans-serif', contours: [], ...values,
+    id: globalThis.crypto?.randomUUID?.() ?? String(++idCounter),
+    name: VISUAL_LAYER_NAMES[type],
+    type,
+    visible: true,
+    x: .5,
+    y: .5,
+    scale: 1,
+    rotation: 0,
+    opacity: 1,
+    blend: 'source-over',
+    color: '#8C63FF',
+    colorEnd: '#40EBD8',
+    gradient: true,
+    band: 'all',
+    sensitivity: 1.25,
+    threshold: .02,
+    smoothing: .55,
+    motion: 0,
+    glow: 14,
+    width: 1,
+    count: 64,
+    thickness: 1.25,
+    mirror: false,
+    shape: 'circle',
+    fill: false,
+    fit: 'contain',
+    text: 'BEATCUT STUDIO',
+    font: 'sans-serif',
+    contours: [],
+    ...defaults,
+    ...values,
   };
 }
 
-export function visualPreset(id: 'orbit' | 'street' | 'aurora' | 'signal' | 'empty'): VisualizerScene {
+export type VisualPresetId =
+  | 'orbit'
+  | 'ncs'
+  | 'street'
+  | 'phonk'
+  | 'aurora'
+  | 'signal'
+  | 'monstercat'
+  | 'tunnel'
+  | 'lofi'
+  | 'plasma'
+  | 'overlay'
+  | 'empty';
+
+export const VISUAL_PRESET_LIST: readonly { id: VisualPresetId; label: string; a: string; b: string }[] = [
+  { id: 'orbit', label: 'Орбита', a: '#8C63FF', b: '#40EBD8' },
+  { id: 'ncs', label: 'NCS Волна', a: '#00E5FF', b: '#7C4DFF' },
+  { id: 'street', label: 'Ночной город', a: '#FF378B', b: '#FFB13F' },
+  { id: 'phonk', label: 'Фонк Глитч', a: '#FF1744', b: '#AA00FF' },
+  { id: 'aurora', label: 'Сияние', a: '#24FFBB', b: '#A77EFF' },
+  { id: 'monstercat', label: 'Клуб LED', a: '#00FF88', b: '#00B0FF' },
+  { id: 'tunnel', label: 'Неон Туннель', a: '#FF00CC', b: '#3333FF' },
+  { id: 'plasma', label: 'Энергосфера', a: '#FF9100', b: '#FF2E93' },
+  { id: 'signal', label: 'Сигнал HUD', a: '#82A9FF', b: '#CBE6D6' },
+  { id: 'lofi', label: 'Lo-Fi Винил', a: '#FF9A8B', b: '#FF6A88' },
+  { id: 'overlay', label: 'Поверх видео', a: '#38BDF8', b: '#F472B6' },
+  { id: 'empty', label: 'Пустая сцена', a: '#242737', b: '#45516B' },
+];
+
+export function visualPreset(id: VisualPresetId): VisualizerScene {
   const scene: VisualizerScene = {
     version: 1, title: 'Моя визуализация', aspect: '16:9',
     background: '#121123', backgroundEnd: '#261338', backgroundGradient: true, layers: [],
@@ -95,28 +201,112 @@ export function visualPreset(id: 'orbit' | 'street' | 'aurora' | 'signal' | 'emp
       text('BEATCUT', { y: .47, scale: 1.1 }),
     ],
   };
+  if (id === 'ncs') return {
+    ...scene, title: 'NCS Волна', background: '#070B18', backgroundEnd: '#101F3E',
+    fxBassZoom: 0.08, fxVignette: 0.45,
+    layers: [
+      newVisualLayer('rays', { color: '#00E5FF', colorEnd: '#7C4DFF', opacity: 0.25, count: 14, motion: 0.22, scale: 1.4 }),
+      newVisualLayer('particles', { color: '#40EBD8', colorEnd: '#7C4DFF', opacity: 0.6, scale: 1.6, count: 120, motion: 0.45 }),
+      newVisualLayer('shockwave', { y: 0.46, color: '#00E5FF', colorEnd: '#B388FF', scale: 1.15, opacity: 0.7 }),
+      newVisualLayer('ring', { y: 0.46, scale: 0.88, count: 128, thickness: 1.35, symmetry: true, peakCaps: true, color: '#00E5FF', colorEnd: '#7C4DFF', glow: 22 }),
+      newVisualLayer('spectrumLine', { y: 0.78, scale: 1.5, count: 84, color: '#00E5FF', colorEnd: '#7C4DFF', opacity: 0.42, fill: true, symmetry: true, glow: 14 }),
+      text('NCS STYLE', { y: 0.46, scale: 0.95, glow: 14, audioScale: 0.14, letterSpacing: 6 }),
+      newVisualLayer('progressBar', { y: 0.93, color: '#00E5FF', colorEnd: '#7C4DFF', width: 1.2 }),
+    ],
+  };
   if (id === 'street') return {
     ...scene, title: 'Ночной город', background: '#130D18', backgroundEnd: '#431330',
+    fxVignette: 0.4, fxScanlines: 0.22, fxBassZoom: 0.06,
     layers: [
-      newVisualLayer('pulse', { shape: 'triangle', y: .42, scale: 1.05, color: '#FF468E', colorEnd: '#FFA662', opacity: .66, band: 'bass' }),
-      newVisualLayer('bars', { y: .72, scale: 1.45, color: '#FF378B', colorEnd: '#FFB13F', mirror: true, count: 55 }),
-      text('NIGHT DRIVE', { y: .25 }),
+      newVisualLayer('tunnel', { y: 0.62, scale: 1.35, color: '#FF378B', colorEnd: '#FFB13F', opacity: 0.65, motion: 0.7 }),
+      newVisualLayer('pulse', { shape: 'triangle', y: .40, scale: 1.0, color: '#FF468E', colorEnd: '#FFA662', opacity: .72, band: 'bass', glow: 24 }),
+      newVisualLayer('bars', { y: .74, scale: 1.45, color: '#FF378B', colorEnd: '#FFB13F', mirror: true, symmetry: true, peakCaps: true, count: 64 }),
+      text('NIGHT DRIVE', { y: .22, glow: 18, letterSpacing: 8, textStroke: true }),
+    ],
+  };
+  if (id === 'phonk') return {
+    ...scene, title: 'Фонк Глитч', background: '#0B040D', backgroundEnd: '#2B061E',
+    fxShake: 0.48, fxBassZoom: 0.14, fxRgbSplit: 0.65, fxVignette: 0.65, fxScanlines: 0.35, fxFlash: 0.22,
+    layers: [
+      newVisualLayer('rays', { color: '#FF1744', colorEnd: '#AA00FF', opacity: 0.3, count: 12, motion: -0.5, scale: 1.5 }),
+      newVisualLayer('shockwave', { color: '#FF1744', colorEnd: '#FF5252', scale: 1.25, sensitivity: 1.6, threshold: 0.24, glow: 28 }),
+      newVisualLayer('bars', { y: 0.56, scale: 1.55, count: 56, barStyle: 'segmented', symmetry: true, mirror: true, peakCaps: true, color: '#FF1744', colorEnd: '#D500F9', glow: 24, sensitivity: 1.5 }),
+      newVisualLayer('particles', { color: '#FF5252', colorEnd: '#E040FB', count: 90, scale: 1.5, motion: 0.85, opacity: 0.65 }),
+      text('PHONK', { y: 0.24, scale: 1.25, color: '#FFFFFF', glow: 22, audioScale: 0.22, letterSpacing: 12, textStroke: true }),
     ],
   };
   if (id === 'aurora') return {
     ...scene, title: 'Полярное сияние', background: '#09212C', backgroundEnd: '#151C39',
+    fxVignette: 0.35, fxHueCycle: 0.15,
     layers: [
-      newVisualLayer('particles', { scale: 1.6, opacity: .45, color: '#30E8B7', colorEnd: '#B671FF', motion: .17 }),
-      newVisualLayer('wave', { scale: 1.64, color: '#24FFBB', colorEnd: '#A77EFF', y: .51, mirror: true, width: 1.4 }),
-      text('AURORA', { y: .72, color: '#B2FFEC' }),
+      newVisualLayer('rays', { y: 0.2, color: '#24FFBB', colorEnd: '#A77EFF', opacity: 0.22, count: 10, motion: 0.12, scale: 1.7 }),
+      newVisualLayer('particles', { scale: 1.6, opacity: .5, color: '#30E8B7', colorEnd: '#B671FF', motion: .17, count: 96 }),
+      newVisualLayer('spectrumLine', { scale: 1.65, color: '#24FFBB', colorEnd: '#A77EFF', y: .58, fill: true, opacity: 0.52, symmetry: true, glow: 22 }),
+      newVisualLayer('wave', { scale: 1.64, color: '#24FFBB', colorEnd: '#A77EFF', y: .51, mirror: true, width: 1.4, glow: 18 }),
+      text('AURORA', { y: .76, color: '#B2FFEC', letterSpacing: 10, glow: 12 }),
+    ],
+  };
+  if (id === 'monstercat') return {
+    ...scene, title: 'Клуб LED', background: '#0A0E17', backgroundEnd: '#131D2E',
+    fxBassZoom: 0.05, fxVignette: 0.5,
+    layers: [
+      newVisualLayer('particles', { color: '#00FF88', colorEnd: '#00B0FF', opacity: 0.42, count: 110, scale: 1.65, motion: 0.25 }),
+      newVisualLayer('bars', { y: 0.66, scale: 1.6, count: 80, barStyle: 'segmented', symmetry: true, peakCaps: true, color: '#00FF88', colorEnd: '#00B0FF', width: 1.25, glow: 16 }),
+      text('CLUB MIX', { y: 0.26, scale: 1.05, color: '#E8FFF5', letterSpacing: 10, glow: 10, audioScale: 0.08 }),
+      newVisualLayer('progressBar', { y: 0.88, color: '#00FF88', colorEnd: '#00B0FF', width: 1.3 }),
+    ],
+  };
+  if (id === 'tunnel') return {
+    ...scene, title: 'Неон Туннель', background: '#070312', backgroundEnd: '#1A0836',
+    fxBassZoom: 0.12, fxRgbSplit: 0.32, fxVignette: 0.55,
+    layers: [
+      newVisualLayer('tunnel', { y: 0.5, scale: 1.45, color: '#FF00CC', colorEnd: '#3333FF', count: 22, motion: 1.05, glow: 20 }),
+      newVisualLayer('rays', { y: 0.5, scale: 1.35, color: '#00F0FF', colorEnd: '#FF00CC', count: 18, motion: 0.45, opacity: 0.28 }),
+      newVisualLayer('shockwave', { y: 0.5, color: '#00F0FF', colorEnd: '#FF00CC', scale: 1.2 }),
+      newVisualLayer('orb', { y: 0.5, scale: 0.62, color: '#FF00CC', colorEnd: '#00F0FF', glow: 30 }),
+      text('HYPERDRIVE', { y: 0.84, scale: 0.78, letterSpacing: 10, glow: 14 }),
+    ],
+  };
+  if (id === 'plasma') return {
+    ...scene, title: 'Энергосфера', background: '#120710', backgroundEnd: '#260E1F',
+    fxBassZoom: 0.1, fxVignette: 0.52, fxFlash: 0.15,
+    layers: [
+      newVisualLayer('particles', { color: '#FF9100', colorEnd: '#FF2E93', count: 120, scale: 1.6, motion: 0.55, opacity: 0.65 }),
+      newVisualLayer('orb', { y: 0.48, scale: 0.95, color: '#FF9100', colorEnd: '#FF2E93', glow: 34, count: 72 }),
+      newVisualLayer('ring', { y: 0.48, scale: 1.08, count: 96, barStyle: 'dots', color: '#FFD740', colorEnd: '#FF2E93', motion: 0.4, glow: 20 }),
+      newVisualLayer('shockwave', { y: 0.48, color: '#FF9100', colorEnd: '#FF2E93', scale: 1.15 }),
+      text('SOLAR PULSE', { y: 0.84, scale: 0.82, color: '#FFF3E0', letterSpacing: 9, glow: 14 }),
     ],
   };
   if (id === 'signal') return {
-    ...scene, title: 'Сигнал', background: '#151B22', backgroundEnd: '#22283D',
+    ...scene, title: 'Сигнал HUD', background: '#0E141B', backgroundEnd: '#1A2436',
+    fxVignette: 0.42, fxScanlines: 0.18,
     layers: [
-      newVisualLayer('ring', { shape: 'hexagon', scale: 1.05, color: '#82A9FF', colorEnd: '#EAFFFF', count: 84 }),
-      newVisualLayer('wave', { scale: .7, color: '#FFF7E9', colorEnd: '#88FFA0', band: 'mid', width: .7 }),
-      text('THE SIGNAL', { y: .82, scale: .7 }),
+      newVisualLayer('ring', { shape: 'hexagon', scale: 1.05, color: '#82A9FF', colorEnd: '#EAFFFF', count: 84, peakCaps: true, glow: 16 }),
+      newVisualLayer('wave', { scale: .72, color: '#FFF7E9', colorEnd: '#88FFA0', band: 'mid', width: .75, glow: 14 }),
+      text('THE SIGNAL', { y: .81, scale: .72, font: 'monospace', letterSpacing: 8 }),
+      newVisualLayer('progressBar', { y: 0.92, color: '#82A9FF', colorEnd: '#88FFA0', width: 1.1 }),
+    ],
+  };
+  if (id === 'lofi') return {
+    ...scene, title: 'Lo-Fi Винил', background: '#1B1325', backgroundEnd: '#3D223B',
+    fxVignette: 0.45,
+    layers: [
+      newVisualLayer('particles', { color: '#FFD6A5', colorEnd: '#FF9A8B', count: 72, scale: 1.5, motion: 0.1, opacity: 0.4 }),
+      newVisualLayer('pulse', { y: 0.46, scale: 0.82, shape: 'circle', color: '#FF9A8B', colorEnd: '#FF6A88', opacity: 0.55, band: 'bass', glow: 20 }),
+      newVisualLayer('spectrumLine', { y: 0.75, scale: 1.35, count: 56, color: '#FFD6A5', colorEnd: '#FF6A88', opacity: 0.68, fill: true, symmetry: true, glow: 12 }),
+      text('LO-FI BEATS', { y: 0.46, scale: 0.78, color: '#FFF0E6', font: 'serif', letterSpacing: 6 }),
+      newVisualLayer('progressBar', { y: 0.91, color: '#FFD6A5', colorEnd: '#FF6A88', width: 1.1 }),
+    ],
+  };
+  if (id === 'overlay') return {
+    ...scene, title: 'Поверх видео (HUD)', background: '#090B12', backgroundEnd: '#161B2A',
+    backgroundMode: 'timeline', backgroundVideoFit: 'cover', backgroundVideoDim: 0.25, backgroundVideoLoop: true,
+    fxVignette: 0.3,
+    layers: [
+      newVisualLayer('bars', { y: 0.87, scale: 1.45, count: 64, symmetry: true, peakCaps: true, color: '#38BDF8', colorEnd: '#F472B6', width: 0.75, glow: 16, opacity: 0.9 }),
+      newVisualLayer('progressBar', { y: 0.94, color: '#38BDF8', colorEnd: '#F472B6', width: 1.25, opacity: 0.92 }),
+      text('BEATCUT LIVE', { y: 0.11, scale: 0.62, color: '#FFFFFF', letterSpacing: 6, textStroke: true, glow: 10 }),
     ],
   };
   return scene;
@@ -158,8 +348,8 @@ export function parseVisualizerScene(value: unknown): VisualizerScene | undefine
   const ids = new Set<string>();
   let imageBudget = VISUAL_IMAGE_BUDGET;
   const layers: VisualLayer[] = [];
-  for (const value of data.layers.slice(0, VISUAL_MAX_LAYERS)) {
-    const raw = visualObject(value);
+  for (const item of data.layers.slice(0, VISUAL_MAX_LAYERS)) {
+    const raw = visualObject(item);
     if (!VISUAL_TYPES.includes(raw.type as VisualType)) continue;
     const base = newVisualLayer(raw.type as VisualType);
     const n = (key: keyof VisualLayer, min: number, max: number) => visualNumber(raw[key], base[key] as number, min, max);
@@ -169,31 +359,55 @@ export function parseVisualizerScene(value: unknown): VisualizerScene | undefine
     const image = typeof raw.image === 'string' && raw.image.length <= Math.min(imageBudget, 6 * 1024 * 1024)
       && /^data:image\/(?:png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(raw.image) ? raw.image : undefined;
     if (image) imageBudget -= image.length;
-    const contours = (Array.isArray(raw.contours) ? raw.contours.slice(0, 12) : []).flatMap((value) => {
-      const contour = visualObject(value);
+    const contours = (Array.isArray(raw.contours) ? raw.contours.slice(0, 12) : []).flatMap((c) => {
+      const contour = visualObject(c);
       if (!Array.isArray(contour.points)) return [];
-      const points = contour.points.slice(0, 512).flatMap((value) => {
-        const p = visualObject(value);
+      const points = contour.points.slice(0, 512).flatMap((pt) => {
+        const p = visualObject(pt);
         return typeof p.x === 'number' && typeof p.y === 'number' && Number.isFinite(p.x) && Number.isFinite(p.y)
           ? [{ x: visualNumber(p.x, 0, -2, 2), y: visualNumber(p.y, 0, -2, 2) }] : [];
       });
       return points.length >= 2 ? [{ points, closed: contour.closed === true }] : [];
     });
-    layers.push({
+    const parsedLayer: VisualLayer = {
       id, type: base.type, name: label(raw.name, base.name) || base.name, text: label(raw.text, base.text, 180),
       visible: flag(raw.visible, true), x: n('x', -1, 2), y: n('y', -1, 2), scale: n('scale', .05, 4),
       rotation: n('rotation', -360, 360), opacity: n('opacity', 0, 1), blend: option(VISUAL_BLENDS, raw.blend, base.blend),
       color: color(raw.color, base.color), colorEnd: color(raw.colorEnd, base.colorEnd), gradient: flag(raw.gradient, true),
       band: option(VISUAL_BANDS, raw.band, base.band), sensitivity: n('sensitivity', 0, 5), threshold: n('threshold', 0, 1),
       smoothing: n('smoothing', 0, .99), motion: n('motion', -2, 2), glow: n('glow', 0, 55),
-      width: n('width', .05, 3), count: Math.round(n('count', 8, 192)), thickness: n('thickness', .15, 4),
+      width: n('width', .05, 3), count: Math.round(n('count', 4, 192)), thickness: n('thickness', .15, 4),
       mirror: flag(raw.mirror, false), fill: flag(raw.fill, false), shape: option(VISUAL_SHAPES, raw.shape, base.shape),
       fit: raw.fit === 'cover' ? 'cover' : 'contain', font: option(VISUAL_FONTS, raw.font, base.font), image, contours,
-    });
+    };
+    if (typeof raw.symmetry === 'boolean') parsedLayer.symmetry = raw.symmetry;
+    if (typeof raw.peakCaps === 'boolean') parsedLayer.peakCaps = raw.peakCaps;
+    if (VISUAL_BAR_STYLES.includes(raw.barStyle as VisualBarStyle)) parsedLayer.barStyle = raw.barStyle as VisualBarStyle;
+    if (typeof raw.rainbow === 'boolean') parsedLayer.rainbow = raw.rainbow;
+    if (typeof raw.audioScale === 'number' && Number.isFinite(raw.audioScale)) parsedLayer.audioScale = visualNumber(raw.audioScale, 0, 0, 1.5);
+    if (typeof raw.roundMask === 'boolean') parsedLayer.roundMask = raw.roundMask;
+    if (typeof raw.letterSpacing === 'number' && Number.isFinite(raw.letterSpacing)) parsedLayer.letterSpacing = visualNumber(raw.letterSpacing, 0, 0, 24);
+    if (typeof raw.textStroke === 'boolean') parsedLayer.textStroke = raw.textStroke;
+    layers.push(parsedLayer);
   }
-  return {
+  const scene: VisualizerScene = {
     version: 1, title: label(data.title, 'Моя визуализация'), aspect: option(VISUAL_ASPECTS, data.aspect, '16:9'),
     background: color(data.background, '#11121F'), backgroundEnd: color(data.backgroundEnd, '#2B1748'),
     backgroundGradient: flag(data.backgroundGradient, true), layers,
   };
+  if (VISUAL_BG_MODES.includes(data.backgroundMode as VisualBackgroundMode)) scene.backgroundMode = data.backgroundMode as VisualBackgroundMode;
+  if (typeof data.backgroundVideoPath === 'string' && data.backgroundVideoPath.length <= 1024) scene.backgroundVideoPath = data.backgroundVideoPath;
+  if (typeof data.backgroundVideoName === 'string' && data.backgroundVideoName.length <= 120) scene.backgroundVideoName = data.backgroundVideoName;
+  if (data.backgroundVideoFit === 'cover' || data.backgroundVideoFit === 'contain') scene.backgroundVideoFit = data.backgroundVideoFit;
+  if (typeof data.backgroundVideoDim === 'number') scene.backgroundVideoDim = visualNumber(data.backgroundVideoDim, 0, 0, 0.9);
+  if (typeof data.backgroundVideoBlur === 'number') scene.backgroundVideoBlur = visualNumber(data.backgroundVideoBlur, 0, 0, 20);
+  if (typeof data.backgroundVideoLoop === 'boolean') scene.backgroundVideoLoop = data.backgroundVideoLoop;
+  if (typeof data.fxShake === 'number') scene.fxShake = visualNumber(data.fxShake, 0, 0, 1);
+  if (typeof data.fxBassZoom === 'number') scene.fxBassZoom = visualNumber(data.fxBassZoom, 0, 0, 0.35);
+  if (typeof data.fxRgbSplit === 'number') scene.fxRgbSplit = visualNumber(data.fxRgbSplit, 0, 0, 1);
+  if (typeof data.fxVignette === 'number') scene.fxVignette = visualNumber(data.fxVignette, 0, 0, 1);
+  if (typeof data.fxScanlines === 'number') scene.fxScanlines = visualNumber(data.fxScanlines, 0, 0, 1);
+  if (typeof data.fxHueCycle === 'number') scene.fxHueCycle = visualNumber(data.fxHueCycle, 0, 0, 2);
+  if (typeof data.fxFlash === 'number') scene.fxFlash = visualNumber(data.fxFlash, 0, 0, 1);
+  return scene;
 }

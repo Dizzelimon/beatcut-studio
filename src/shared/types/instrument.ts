@@ -21,6 +21,17 @@ export interface InstrumentPatch {
   sampleRootMidi: number;
   sampleLevel: number;
   sampleLoop: boolean;
+  // Pro DSP parameters (optional for backward compatibility)
+  unison?: number;
+  unisonDetune?: number;
+  filterEnv?: number;
+  subLevel?: number;
+  noiseLevel?: number;
+  fmAmount?: number;
+  fmRatio?: number;
+  chorus?: number;
+  delay?: number;
+  reverb?: number;
 }
 
 export interface InstrumentNote {
@@ -42,10 +53,13 @@ export function isInstrumentSequence(value: unknown): value is InstrumentSequenc
   const sequence = value as Partial<InstrumentSequence>;
   const patch = sequence.patch;
   const finiteNumber = (input: unknown): boolean => typeof input === 'number' && Number.isFinite(input);
+  const optionalNumber = (input: unknown): boolean => input === undefined || finiteNumber(input);
   if (typeof sequence.name !== 'string' || !sequence.bars || ![1, 2, 3, 4].includes(sequence.bars)
     || !patch || !Array.isArray(patch.oscillators) || patch.oscillators.length !== 2
     || ![patch.attackMs, patch.decayMs, patch.sustain, patch.releaseMs, patch.cutoffHz, patch.resonance,
       patch.drive, patch.glideSemitones, patch.volume, patch.sampleRootMidi, patch.sampleLevel].every(finiteNumber)
+    || ![patch.unison, patch.unisonDetune, patch.filterEnv, patch.subLevel, patch.noiseLevel,
+      patch.fmAmount, patch.fmRatio, patch.chorus, patch.delay, patch.reverb].every(optionalNumber)
     || !['lowpass', 'highpass', 'bandpass'].includes(patch.filter)
     || (patch.sampleAssetId !== null && typeof patch.sampleAssetId !== 'string')
     || typeof patch.sampleLoop !== 'boolean') return false;

@@ -94,6 +94,15 @@ export interface ExportVideoOptions {
   totalDurationSeconds: number;
 }
 
+export interface VisualizerBackgroundVideo {
+  path: string;
+  fit: 'cover' | 'contain';
+  dim: number;
+  blur: number;
+  loop: boolean;
+  startOffsetSeconds?: number;
+}
+
 export interface VisualizerExportSetup {
   wav: Uint8Array;
   name: string;
@@ -101,6 +110,8 @@ export interface VisualizerExportSetup {
   quality: 720 | 1080;
   fps: 24 | 30 | 60;
   frames: number;
+  frameFormat?: 'jpeg' | 'png';
+  backgroundVideo?: VisualizerBackgroundVideo;
 }
 
 export interface WindowsUpdate {

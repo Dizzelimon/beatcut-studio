@@ -231,6 +231,7 @@ export function registerMediaHandlers(): void {
       ],
     });
     if (res.canceled || res.filePaths.length === 0) return fail('CANCELLED', 'Выбор отменён.');
+    res.filePaths.forEach(authorizeMediaPath);
     return ok(res.filePaths);
   });
 
@@ -328,6 +329,7 @@ export function registerMediaHandlers(): void {
         if (asset.path) authorizeMediaPath(asset.path);
       }
       for (const gen of opened.generatedPaths) authorizeMediaPath(gen.filePath);
+      if (opened.project.visualizer?.backgroundVideoPath) authorizeMediaPath(opened.project.visualizer.backgroundVideoPath);
       return ok(opened);
     } catch {
       return fail('INVALID_PROJECT', 'Не удалось открыть проект — файл повреждён.');

@@ -1,12 +1,12 @@
 import './studio.css';
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react';
 import {
-  ArrowDown, ArrowUp, AudioLines, Copy, Download, Eye, EyeOff, ImagePlus, Layers3, Move, Pencil,
-  Play, Plus, Redo2, Square, Trash2, Undo2, Upload, X,
+  ArrowDown, ArrowUp, AudioLines, Copy, Download, Eye, EyeOff, Film, ImagePlus, Layers3, Move, Pencil,
+  Play, Plus, Redo2, Sparkles, Square, Trash2, Undo2, Upload, X,
 } from 'lucide-react';
 import {
   newVisualLayer, visualPreset, VISUAL_ASPECTS, VISUAL_IMAGE_BUDGET, VISUAL_LAYER_NAMES, VISUAL_MAX_LAYERS,
-  type VisualAspect, type VisualizerScene, type VisualLayer, type VisualPoint, type VisualType,
+  VISUAL_PRESET_LIST, type VisualAspect, type VisualizerScene, type VisualLayer, type VisualPoint, type VisualType,
 } from '@shared/visualizer';
 import { AudioEngine } from '@audio/AudioEngine';
 import { useProjectStore } from '@store/useProjectStore';
@@ -26,21 +26,20 @@ const visualSource = {
   },
 };
 
-const PRESETS = [
-  { id: 'orbit', label: 'Орбита', a: '#8C63FF', b: '#40EBD8' },
-  { id: 'street', label: 'Ночной город', a: '#FF378B', b: '#FFB13F' },
-  { id: 'aurora', label: 'Сияние', a: '#24FFBB', b: '#A77EFF' },
-  { id: 'signal', label: 'Сигнал', a: '#82A9FF', b: '#CBE6D6' },
-  { id: 'empty', label: 'Пустая сцена', a: '#242737', b: '#45516B' },
-] as const;
+const ADDABLE: readonly VisualType[] = [
+  'bars', 'ring', 'spectrumLine', 'wave', 'pulse', 'shockwave',
+  'particles', 'orb', 'rays', 'tunnel', 'text', 'progressBar',
+];
 
-const ADDABLE = ['bars', 'ring', 'wave', 'pulse', 'particles', 'text'] as const;
 const COLORWAYS = [
   { name: 'Ирис', first: '#8C63FF', last: '#40EBD8' },
   { name: 'Жар', first: '#FF3F76', last: '#FFB740' },
   { name: 'Лёд', first: '#22CBFF', last: '#F1FBFF' },
+  { name: 'Фонк', first: '#FF1744', last: '#D500F9' },
+  { name: 'Неон', first: '#00FF88', last: '#00B0FF' },
   { name: 'Лайм', first: '#7CFC6A', last: '#F7EC70' },
-  { name: 'Персик', first: '#FBAB8C', last: '#DA7BFE' },
+  { name: 'Закат', first: '#FF9A8B', last: '#FF6A88' },
+  { name: 'Кибер', first: '#FF00CC', last: '#3333FF' },
 ];
 
 export default function VisualizerStudio({ close }: { close: () => void }) {
@@ -69,6 +68,39 @@ export default function VisualizerStudio({ close }: { close: () => void }) {
   const replaceImageId = useRef<string | null>(null);
   const exportTask = useRef<AbortController | null>(null);
   const isActive = useRef(false);
+
+  const timelineVideoAsset = useMemo(() => {
+    const assetsById = new Map(project.assets.map((a) => [a.id, a]));
+    for (let t = project.tracks.length - 1; t >= 0; t--) {
+      const track = project.tracks[t];
+      if (track.muted) continue;
+      for (const clip of track.clips) {
+        if (clip.video?.enabled === false) continue;
+        const asset = assetsById.get(clip.assetId);
+        if (asset?.sourceKind === 'video' && asset.originalPath) return asset;
+      }
+    }
+    return null;
+  }, [project.assets, project.tracks]);
+
+  const projectDurationSec = useMemo(() => {
+    const endBeat = project.tracks.reduce(
+      (max, tr) => tr.clips.reduce((m, c) => Math.max(m, c.startBeat + c.durationBeats), max),
+      0,
+    );
+    return endBeat > 0 ? (endBeat * 60) / project.bpm : 180;
+  }, [project.tracks, project.bpm]);
+
+  const backgroundVideoUrl = useMemo(() => {
+    const bgMode = scene.backgroundMode ?? 'color';
+    if (bgMode === 'video' && scene.backgroundVideoPath) {
+      return window.bcut.getMediaUrl(scene.backgroundVideoPath);
+    }
+    if (bgMode === 'timeline' && timelineVideoAsset?.originalPath) {
+      return window.bcut.getMediaUrl(timelineVideoAsset.originalPath);
+    }
+    return undefined;
+  }, [scene.backgroundMode, scene.backgroundVideoPath, timelineVideoAsset]);
 
   useEffect(() => {
     isActive.current = true;
@@ -145,6 +177,31 @@ export default function VisualizerStudio({ close }: { close: () => void }) {
     setMode('preview');
   }
 
+  async function pickBackgroundVideo() {
+    try {
+      const picked = await window.bcut.pickMediaFiles(false);
+      if (!picked.ok || !picked.data.length) return;
+      const filePath = picked.data[0];
+      if (!/\.(mp4|mov|webm|mkv|avi|m4v)$/i.test(filePath)) {
+        setNotice('Выбери видеофайл формата MP4, MOV, WebM, MKV или AVI.');
+        return;
+      }
+      const name = filePath.replace(/^.*[/\\]/, '');
+      updateScene({
+        backgroundMode: 'video',
+        backgroundVideoPath: filePath,
+        backgroundVideoName: name,
+        backgroundVideoFit: currentScene().backgroundVideoFit ?? 'cover',
+        backgroundVideoDim: currentScene().backgroundVideoDim ?? 0.2,
+        backgroundVideoLoop: currentScene().backgroundVideoLoop ?? true,
+      });
+      select(null);
+      setNotice(`Видеофон подключён: ${name}`);
+    } catch {
+      setNotice('Не удалось выбрать видеофайл.');
+    }
+  }
+
   function handleKeys(event: KeyboardEvent<HTMLDialogElement>) {
     const ctrl = event.ctrlKey || event.metaKey;
     if (event.key === 'Escape' && mode !== 'preview') {
@@ -219,6 +276,8 @@ export default function VisualizerStudio({ close }: { close: () => void }) {
   }
 
   const exportActive = progress !== null;
+  const isVideoOverlay = scene.backgroundMode === 'video' || scene.backgroundMode === 'timeline';
+
   return <dialog ref={dialog} aria-labelledby="visualizer-title" className="viz-dialog"
     onKeyDown={handleKeys} onClose={close} onCancel={(event) => {
       if (exportActive) event.preventDefault();
@@ -227,13 +286,15 @@ export default function VisualizerStudio({ close }: { close: () => void }) {
       <header className="viz-header">
         <div className="viz-heading">
           <div className="viz-brand"><AudioLines size={21} /></div>
-          <div><h2 id="visualizer-title">Визуализация звука</h2><p>{scene.title}</p></div>
+          <div><h2 id="visualizer-title">Визуализация звука Pro</h2><p>{scene.title}</p></div>
         </div>
         <div className="viz-header-actions">
           <button type="button" className="viz-icon" title="Отменить" aria-label="Отменить" disabled={!canUndo}
             onClick={() => useProjectStore.getState().undo()}><Undo2 size={15} /></button>
           <button type="button" className="viz-icon" title="Повторить" aria-label="Повторить" disabled={!canRedo}
             onClick={() => useProjectStore.getState().redo()}><Redo2 size={15} /></button>
+          <button type="button" className="viz-button" aria-pressed={isVideoOverlay}
+            onClick={() => void pickBackgroundVideo()}><Film size={14} /> Поверх видео</button>
           <button type="button" className="viz-button" onClick={() => vizInput.current?.click()}><Upload size={14} /> Открыть VIZ</button>
           <button type="button" className="viz-button" onClick={() => downloadVisualizerFile(scene)}><Download size={14} /> Сохранить VIZ</button>
           <button type="button" className="viz-icon viz-close" aria-label="Закрыть визуализатор" title="Закрыть"
@@ -245,7 +306,7 @@ export default function VisualizerStudio({ close }: { close: () => void }) {
       </header>
       <div className="viz-workarea">
         <aside className="viz-layers" aria-label="Слои визуализации">
-          <header className="viz-column-title"><Layers3 size={15} /> Слои <span>{count}</span></header>
+          <header className="viz-column-title"><Layers3 size={15} /> Слои <span>{count}/{VISUAL_MAX_LAYERS}</span></header>
           <div className="viz-add-layer">
             <label className="viz-select-add"><Plus size={14} />
               <select aria-label="Добавить слой" disabled={reachedLimit} value="" onChange={(event) => {
@@ -256,8 +317,8 @@ export default function VisualizerStudio({ close }: { close: () => void }) {
               </select>
             </label>
             <button type="button" className="viz-button" disabled={reachedLimit}
-              onClick={() => { replaceImageId.current = null; imageInput.current?.click(); }}><ImagePlus size={14} /> Добавить фото</button>
-            <button type="button" className="viz-button" disabled={reachedLimit} onClick={() => svgInput.current?.click()}><Upload size={14} /> Импорт SVG</button>
+              onClick={() => { replaceImageId.current = null; imageInput.current?.click(); }}><ImagePlus size={14} /> Фото</button>
+            <button type="button" className="viz-button" disabled={reachedLimit} onClick={() => svgInput.current?.click()}><Upload size={14} /> SVG</button>
           </div>
           <div className="viz-layer-list">
             {[...scene.layers].reverse().map((layer) => <div key={layer.id} className={`viz-layer ${layer.id === selectedId ? 'is-active' : ''}`}>
@@ -271,7 +332,8 @@ export default function VisualizerStudio({ close }: { close: () => void }) {
               </button>
             </div>)}
             <button type="button" className={`viz-background-layer ${selectedId === null ? 'is-active' : ''}`} onClick={() => select(null)}>
-              <i style={{ background: scene.background }} /> Фон и название
+              <i style={{ background: isVideoOverlay ? 'linear-gradient(135deg,#38BDF8,#F472B6)' : scene.background }} />
+              <span>Фон, видео и эффекты</span>
             </button>
           </div>
           <div className="viz-layer-commands">
@@ -291,14 +353,28 @@ export default function VisualizerStudio({ close }: { close: () => void }) {
               <button key={aspect} type="button" aria-pressed={aspect === scene.aspect}
                 onClick={() => updateScene({ aspect: aspect as VisualAspect })}>{aspect}</button>)}</div>
             <div className="viz-preview-tools">
+              <button type="button" className="viz-button" aria-pressed={selectedId === null}
+                onClick={() => select(null)}><Sparkles size={14} /> Эффекты / Видео</button>
               <button type="button" className="viz-button" aria-pressed={mode === 'move'}
                 disabled={!selected} onClick={() => setMode(mode === 'move' ? 'preview' : 'move')}><Move size={14} /> Переместить</button>
               <button type="button" className="viz-button" aria-pressed={mode === 'draw'}
-                disabled={reachedLimit && mode !== 'draw'} onClick={() => mode === 'draw' ? setMode('preview') : startDraw()}><Pencil size={14} /> Рисовать контур</button>
+                disabled={reachedLimit && mode !== 'draw'} onClick={() => mode === 'draw' ? setMode('preview') : startDraw()}><Pencil size={14} /> Контур</button>
             </div>
           </div>
-          <VisualizerCanvas scene={scene} selected={selected} bpm={project.bpm} mode={mode} demo={demo} closeContour={closedContour} suspended={exportActive} source={visualSource}
-            onDraw={commitDraw} onMove={(id, x, y) => changeLayer(id, { x, y }, 'position')} />
+          <VisualizerCanvas
+            scene={scene}
+            selected={selected}
+            bpm={project.bpm}
+            duration={projectDurationSec}
+            backgroundVideoUrl={backgroundVideoUrl}
+            mode={mode}
+            demo={demo}
+            closeContour={closedContour}
+            suspended={exportActive}
+            source={visualSource}
+            onDraw={commitDraw}
+            onMove={(id, x, y) => changeLayer(id, { x, y }, 'position')}
+          />
           {mode === 'draw' && <div className="viz-canvas-tip">
             <span>Зажми кнопку мыши и проведи по кадру.</span>
             <label><input type="checkbox" checked={closedContour} className="accent-accent"
@@ -313,9 +389,23 @@ export default function VisualizerStudio({ close }: { close: () => void }) {
             <button type="button" className="viz-button" aria-pressed={demo} onClick={() => setDemo(!demo)}>Демо-реакция</button>
           </div>
           <div className="viz-presets" aria-label="Готовые сцены">
-            {PRESETS.map((value) => <button key={value.id} type="button" className="viz-preset"
+            {VISUAL_PRESET_LIST.map((value) => <button key={value.id} type="button" className="viz-preset"
               onClick={() => {
-                const preset = { ...visualPreset(value.id), aspect: scene.aspect };
+                const current = currentScene();
+                const preset = {
+                  ...visualPreset(value.id),
+                  aspect: current.aspect,
+                  // Preserve picked video if user already chose one and switches presets (except empty)
+                  ...(value.id !== 'empty' && current.backgroundMode === 'video' && current.backgroundVideoPath ? {
+                    backgroundMode: 'video' as const,
+                    backgroundVideoPath: current.backgroundVideoPath,
+                    backgroundVideoName: current.backgroundVideoName,
+                    backgroundVideoFit: current.backgroundVideoFit,
+                    backgroundVideoDim: current.backgroundVideoDim,
+                    backgroundVideoBlur: current.backgroundVideoBlur,
+                    backgroundVideoLoop: current.backgroundVideoLoop,
+                  } : {}),
+                };
                 apply(preset);
                 select(preset.layers.at(-1)?.id ?? null);
               }}>
@@ -325,15 +415,22 @@ export default function VisualizerStudio({ close }: { close: () => void }) {
           </div>
         </section>
         <div className="viz-inspector-shell">
-          <VisualizerInspector key={selected?.id ?? 'background'} scene={scene} layer={selected} updateScene={updateScene}
+          <VisualizerInspector
+            key={selected?.id ?? 'background'}
+            scene={scene}
+            layer={selected}
+            hasTimelineVideo={Boolean(timelineVideoAsset)}
+            updateScene={updateScene}
             updateLayer={(fields, group) => selected && changeLayer(selected.id, fields, group)}
             replaceImage={() => { replaceImageId.current = selectedId; imageInput.current?.click(); }}
+            pickBackgroundVideo={() => void pickBackgroundVideo()}
             redraw={() => startDraw(true)}
-            closePath={(closed) => selected && changeLayer(selected.id, { contours: selected.contours.map((path) => ({ ...path, closed })) })} />
+            closePath={(closed) => selected && changeLayer(selected.id, { contours: selected.contours.map((path) => ({ ...path, closed })) })}
+          />
           {selected && selected.type !== 'image' && <div className="viz-swatches" aria-label="Палитры слоя">
             {COLORWAYS.map(({ name, first, last }) => <button key={name} type="button" title={name} aria-label={'Палитра «' + name + '»'}
               style={{ background: `linear-gradient(135deg, ${first}, ${last})` }}
-              onClick={() => changeLayer(selected.id, { color: first, colorEnd: last, gradient: true })} />)}
+              onClick={() => changeLayer(selected.id, { color: first, colorEnd: last, gradient: true, rainbow: false })} />)}
           </div>}
         </div>
       </div>

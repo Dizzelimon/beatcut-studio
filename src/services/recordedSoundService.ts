@@ -15,6 +15,26 @@ function existingSound(project: Project, key: string) {
   return project.assets.find((asset) => asset.starterSample === key && AudioEngine.instance.hasBuffer(asset.id));
 }
 
+export async function loadRecordedSoundAsAsset(id: string): Promise<{ assetId: string; name: string; rootMidi?: number } | null> {
+  const sound = RECORDED_BY_ID.get(id);
+  if (!sound) return null;
+  const { session } = useProjectStore.getState();
+  const key = `recording:1:${id}`;
+  const currentInitial = useProjectStore.getState();
+  const existing = existingSound(currentInitial.project, key);
+  if (existing) {
+    return { assetId: existing.id, name: sound.name, rootMidi: sound.rootMidi };
+  }
+  const buffer = await loadRecordedBuffer(id);
+  const current = useProjectStore.getState();
+  if (session !== current.session) return null;
+  const already = existingSound(current.project, key);
+  if (already) return { assetId: already.id, name: sound.name, rootMidi: sound.rootMidi };
+  const asset = registerGeneratedBuffer(sound.name, buffer, key);
+  current.addStarterAssets([asset]);
+  return { assetId: asset.id, name: sound.name, rootMidi: sound.rootMidi };
+}
+
 export async function insertRecordedSound(id: string, trackId?: string, startBeat?: number): Promise<void> {
   const sound = RECORDED_BY_ID.get(id);
   if (!sound) return;

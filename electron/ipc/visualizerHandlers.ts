@@ -15,6 +15,7 @@ interface RenderJob {
   temporary: string;
   workspace: string;
   encoder: ReturnType<typeof startVisualizerEncoder>;
+  frameFormat: 'jpeg' | 'png';
   frames: number;
   expected: number;
   busy: boolean;
@@ -35,6 +36,12 @@ function validSetup(options: VisualizerExportSetup): boolean {
     || (options.fps !== 24 && options.fps !== 30 && options.fps !== 60)
     || !Number.isInteger(options.frames) || options.frames < 1 || options.frames > options.fps * VISUAL_EXPORT_MAX_SECONDS
     || typeof options.name !== 'string') return false;
+  if (options.frameFormat !== undefined && options.frameFormat !== 'jpeg' && options.frameFormat !== 'png') return false;
+  if (options.backgroundVideo) {
+    const bg = options.backgroundVideo;
+    if (typeof bg.path !== 'string' || !bg.path.trim() || (bg.fit !== 'cover' && bg.fit !== 'contain')
+      || !Number.isFinite(bg.dim) || !Number.isFinite(bg.blur) || typeof bg.loop !== 'boolean') return false;
+  }
   const header = new DataView(options.wav.buffer, options.wav.byteOffset, options.wav.byteLength);
   const rate = header.getUint32(24, true);
   const channels = header.getUint16(22, true);
@@ -43,6 +50,17 @@ function validSetup(options: VisualizerExportSetup): boolean {
     && (rate === 44100 || rate === 48000) && (channels === 1 || channels === 2)
     && header.getUint16(34, true) === 16 && dataSize === options.wav.length - 44
     && Math.abs(dataSize / (2 * channels * rate) * options.fps - options.frames) <= 1.01;
+}
+
+function validFrameBytes(frame: Uint8Array, format: 'jpeg' | 'png'): boolean {
+  if (!(frame instanceof Uint8Array) || frame.length < 8) return false;
+  if (format === 'png') {
+    return frame.length <= 16 * 1024 * 1024
+      && frame[0] === 0x89 && frame[1] === 0x50 && frame[2] === 0x4E && frame[3] === 0x47;
+  }
+  return frame.length <= 6 * 1024 * 1024
+    && frame[0] === 255 && frame[1] === 216
+    && frame[frame.length - 2] === 255 && frame[frame.length - 1] === 217;
 }
 
 function forget(job: RenderJob) {
@@ -66,6 +84,13 @@ export function registerVisualizerHandlers() {
     const ownerId = sender.id;
     if (jobs.has(ownerId) || choosing.has(ownerId)) return failure('Экспорт визуализации уже идёт.');
     if (!validSetup(options)) return failure('Параметры видео или дорожка звука повреждены.');
+    if (options.backgroundVideo) {
+      try {
+        await fs.access(options.backgroundVideo.path);
+      } catch {
+        return failure('Фоновое видео не найдено на диске. Выбери файл заново.');
+      }
+    }
     const ffmpeg = resolveFfmpegPath();
     if (!ffmpeg) return failure('Встроенный FFmpeg не найден.', 'FFMPEG_MISSING');
     const parent = BrowserWindow.fromWebContents(sender);
@@ -90,10 +115,16 @@ export function registerVisualizerHandlers() {
       }
       const id = randomUUID();
       temporary = path.join(path.dirname(target), `.beatcut-${id}.mp4`);
-      const encoder = startVisualizerEncoder(ffmpeg, audio, temporary, options.fps, visualDimensions(options.aspect, options.quality));
+      const frameFormat = options.frameFormat ?? (options.backgroundVideo ? 'png' : 'jpeg');
+      const encoder = startVisualizerEncoder(
+        ffmpeg, audio, temporary, options.fps,
+        visualDimensions(options.aspect, options.quality),
+        frameFormat,
+        options.backgroundVideo,
+      );
       const onDestroy = () => { void cancel(job); };
       const job: RenderJob = {
-        id, ownerId, target, temporary, workspace, encoder, frames: 0, expected: options.frames,
+        id, ownerId, target, temporary, workspace, encoder, frameFormat, frames: 0, expected: options.frames,
         busy: false, cancelled: false, removeWatch: () => sender.removeListener('destroyed', onDestroy),
         idle: setTimeout(() => { void cancel(job); }, 90_000),
       };
@@ -112,9 +143,9 @@ export function registerVisualizerHandlers() {
   ipcMain.handle(IPC.visualizerFrame, async (event, id: string, frame: Uint8Array): Promise<IpcResult<number>> => {
     const job = jobs.get(event.sender.id);
     if (!job || job.id !== id || job.cancelled) return failure('Экспорт остановлен.', 'CANCELLED');
-    if (job.busy || job.frames >= job.expected || !(frame instanceof Uint8Array) || frame.length < 4
-      || frame.length > 6 * 1024 * 1024 || frame[0] !== 255 || frame[1] !== 216
-      || frame[frame.length - 2] !== 255 || frame[frame.length - 1] !== 217) return failure('Получен повреждённый кадр.');
+    if (job.busy || job.frames >= job.expected || !validFrameBytes(frame, job.frameFormat)) {
+      return failure('Получен повреждённый кадр.');
+    }
     job.busy = true;
     job.idle.refresh();
     try {

@@ -10,13 +10,18 @@ export interface VisualPreviewSource {
 
 export type VisualCanvasMode = 'preview' | 'move' | 'draw';
 
-export function VisualizerCanvas({ scene, selected, mode, demo, closeContour, bpm, suspended, source, mobile = false, onDraw, onMove }: {
+export function VisualizerCanvas({
+  scene, selected, mode, demo, closeContour, bpm, duration, backgroundVideoUrl,
+  suspended, source, mobile = false, onDraw, onMove,
+}: {
   scene: VisualizerScene;
   selected: VisualLayer | undefined;
   mode: VisualCanvasMode;
   demo: boolean;
   closeContour: boolean;
   bpm: number;
+  duration?: number;
+  backgroundVideoUrl?: string;
   suspended: boolean;
   source: VisualPreviewSource;
   mobile?: boolean;
@@ -25,12 +30,13 @@ export function VisualizerCanvas({ scene, selected, mode, demo, closeContour, bp
 }) {
   const area = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const renderer = useRef(new VisualizerRenderer());
   const [size, setSize] = useState({ w: 300, h: 170 });
   const draft = useRef<{ type: 'draw'; points: VisualPoint[]; pointer: number }
     | { type: 'move'; initial: VisualPoint; layer: VisualLayer; position: VisualPoint; pointer: number } | null>(null);
-  const state = useRef({ scene, mode, demo, closeContour, selected, bpm, suspended });
-  state.current = { scene, mode, demo, closeContour, selected, bpm, suspended };
+  const state = useRef({ scene, mode, demo, closeContour, selected, bpm, duration, suspended });
+  state.current = { scene, mode, demo, closeContour, selected, bpm, duration, suspended };
 
   useLayoutEffect(() => {
     const root = area.current;
@@ -49,8 +55,24 @@ export function VisualizerCanvas({ scene, selected, mode, demo, closeContour, bp
   useEffect(() => { void renderer.current.loadImages(scene); }, [scene]);
 
   useEffect(() => {
+    const vid = videoRef.current;
+    if (!vid) return;
+    vid.loop = scene.backgroundVideoLoop ?? true;
+    if (!backgroundVideoUrl) {
+      vid.pause();
+      vid.removeAttribute('src');
+      vid.load();
+      return;
+    }
+    if (vid.src !== backgroundVideoUrl) {
+      vid.src = backgroundVideoUrl;
+      vid.load();
+    }
+  }, [backgroundVideoUrl, scene.backgroundVideoLoop]);
+
+  useEffect(() => {
     const node = canvas.current;
-    const ctx = node?.getContext('2d', { alpha: false });
+    const ctx = node?.getContext('2d', { alpha: true });
     if (!node || !ctx) return;
     const analyser = source.analyser();
     const signal = createVisualSignal(analyser.context.sampleRate);
@@ -68,6 +90,26 @@ export function VisualizerCanvas({ scene, selected, mode, demo, closeContour, bp
       const transport = source.transport();
       const showExample = current.demo && !transport.playing && !transport.previewing;
       const timelineTime = transport.positionBeat * 60 / current.bpm;
+
+      // Sync background video playback with transport or demo mode
+      const vid = videoRef.current;
+      if (vid && vid.src && (current.scene.backgroundMode === 'video' || current.scene.backgroundMode === 'timeline')) {
+        const shouldPlay = transport.playing || showExample;
+        if (shouldPlay && vid.paused && vid.readyState >= 2) {
+          void vid.play().catch(() => undefined);
+        } else if (!shouldPlay && !vid.paused) {
+          vid.pause();
+        }
+        if (transport.playing && vid.duration > 0 && Number.isFinite(vid.duration)) {
+          const target = (current.scene.backgroundVideoLoop ?? true)
+            ? timelineTime % vid.duration
+            : Math.min(vid.duration, timelineTime);
+          if (Math.abs(vid.currentTime - target) > 0.35) {
+            vid.currentTime = target;
+          }
+        }
+      }
+
       if (showExample) {
         const hit = Math.exp(-4.2 * ((time * 1.91) % 1));
         for (let i = 0; i < signal.spectrum.length; i++) {
@@ -85,9 +127,18 @@ export function VisualizerCanvas({ scene, selected, mode, demo, closeContour, bp
       }
 
       const editing = draft.current;
-      const scene = editing?.type === 'move' ? { ...current.scene, layers: current.scene.layers.map((layer) =>
+      const activeScene = editing?.type === 'move' ? { ...current.scene, layers: current.scene.layers.map((layer) =>
         layer.id === editing.layer.id ? { ...layer, ...editing.position } : layer) } : current.scene;
-      renderer.current.draw(ctx, scene, signal, node.width, node.height, showExample ? time : timelineTime, elapsed);
+      renderer.current.draw(
+        ctx,
+        activeScene,
+        signal,
+        node.width,
+        node.height,
+        showExample ? time : timelineTime,
+        elapsed,
+        { backgroundVideo: vid, duration: current.duration },
+      );
       if (editing?.type === 'draw') renderContourGuide(ctx, editing.points, node.width, node.height, current.closeContour);
       if (current.mode === 'move' && current.selected) {
         const anchor = editing?.type === 'move' ? editing.position : current.selected;
@@ -141,8 +192,11 @@ export function VisualizerCanvas({ scene, selected, mode, demo, closeContour, bp
     else if (editing.points.length > 2) onDraw(editing.points, size.w / size.h);
   }
   const density = Math.min(mobile ? 1.5 : 2, window.devicePixelRatio || 1, (mobile ? 960 : 1440) / Math.max(size.w, size.h));
+  const isTransparent = scene.backgroundMode === 'transparent';
   return <div ref={area} className="viz-stage">
+    <video ref={videoRef} muted playsInline preload="auto" style={{ display: 'none' }} />
     <canvas ref={canvas} aria-label="Предпросмотр визуализации" data-mode={mode}
+      className={isTransparent ? 'viz-checker' : undefined}
       width={Math.max(1, Math.round(size.w * density))} height={Math.max(1, Math.round(size.h * density))}
       style={{ width: size.w, height: size.h }}
       onPointerDown={begin} onPointerMove={drag} onPointerUp={(e) => end(e, true)}
