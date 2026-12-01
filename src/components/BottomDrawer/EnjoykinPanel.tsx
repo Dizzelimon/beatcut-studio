@@ -199,7 +199,7 @@ export function EnjoykinPanel() {
     setQuickBusy(true);
     try {
       const sliced = extractClipAudioBuffer(buffer, clip, project.bpm);
-      const rendered = await renderSyllablePlanAsync(sliced, plan, strength, project.bpm, rhythmicQuantize ? stepBeats : undefined);
+      const rendered = await renderSyllablePlanAsync(sliced, plan, strength, rhythmicQuantize ? project.bpm : undefined, stepBeats);
       await listen(rendered);
     } catch {
       toast.error('Не удалось прослушать автотюн.');
@@ -370,7 +370,7 @@ export function EnjoykinPanel() {
                 className="rounded-lg border border-line bg-panel2 px-2 py-1 text-xs text-ink"
               >
                 {ENJOYKIN_MELODY_PRESETS.map((p) => (
-                  <option key={p.id} value={p.id}>{p.name}</option>
+                  <option key={p.id} value={p.id}>{p.label}</option>
                 ))}
               </select>
             </label>
@@ -437,7 +437,7 @@ export function EnjoykinPanel() {
                   Прослушать слоги
                 </button>
                 <button type="button" disabled={enjoykinBusy}
-                  onClick={() => void applyEnjoykinPlanToClip(clip.id, plan, strength, rhythmicQuantize ? stepBeats : undefined)}
+                  onClick={() => void applyEnjoykinPlanToClip(clip.id, plan, strength, 'Enjoykin', rhythmicQuantize, stepBeats)}
                   className="rounded-lg bg-accent px-2.5 py-1 text-xs font-bold text-white">
                   Применить слоги
                 </button>
