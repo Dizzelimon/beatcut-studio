@@ -27,11 +27,14 @@ import type {
   Track,
   TrackCompressorSettings,
   TrackEffect,
+  AutomationParam,
+  AutomationPoint,
   TrackEqSettings,
+  TrackRoutingSettings,
   TrackType,
 } from '@shared/types/project';
 
-export type TrackPatch = Partial<Pick<Track, 'name' | 'volume' | 'pan' | 'muted' | 'solo' | 'effects' | 'eq' | 'compressor'>>;
+export type TrackPatch = Partial<Pick<Track, 'name' | 'volume' | 'pan' | 'muted' | 'solo' | 'locked' | 'color' | 'effects' | 'eq' | 'compressor' | 'routing' | 'automation'>>;
 export type ClipPatch = Partial<Omit<AudioClip, 'id' | 'assetId'>>;
 export interface ClipMove {
   clipId: string;
@@ -70,6 +73,8 @@ interface ProjectState {
   updateTrack: (trackId: string, patch: TrackPatch) => void;
   updateTrackEq: (trackId: string, patch: Partial<TrackEqSettings>) => void;
   updateTrackCompressor: (trackId: string, patch: Partial<TrackCompressorSettings>) => void;
+  updateTrackRouting: (trackId: string, patch: Partial<TrackRoutingSettings>) => void;
+  setTrackAutomation: (trackId: string, param: AutomationParam, points: AutomationPoint[], enabled?: boolean) => void;
 
   addTrackEffect: (trackId: string, presetId: string, intensity?: number) => string;
   updateTrackEffect: (
@@ -377,6 +382,37 @@ export const useProjectStore = create<ProjectState>((set, get) => {
             : t,
         ),
       }), `track-comp:${trackId}`),
+
+        updateTrackRouting: (trackId, patch) =>
+      mutate(
+        (p) => ({
+          ...p,
+          tracks: p.tracks.map((t) => {
+            if (t.id !== trackId) return t;
+            const cur: TrackRoutingSettings = t.routing ?? { busGroup: 'master', reverbSend: 0, delaySend: 0, filterCutoffHz: 20000 };
+            return { ...t, routing: { ...cur, ...patch } };
+          }),
+        }),
+        `track-routing-${trackId}`,
+      ),
+
+    setTrackAutomation: (trackId, param, points, enabled = true) =>
+      mutate(
+        (p) => ({
+          ...p,
+          tracks: p.tracks.map((t) => {
+            if (t.id !== trackId) return t;
+            const sorted = [...points].sort((a, b) => a.beat - b.beat);
+            const lanes = [...(t.automation ?? [])];
+            const idx = lanes.findIndex((l) => l.param === param);
+            const nextLane = { param, enabled, points: sorted };
+            if (idx >= 0) lanes[idx] = nextLane;
+            else lanes.push(nextLane);
+            return { ...t, automation: lanes };
+          }),
+        }),
+        `track-auto-${trackId}-${param}`,
+      ),
 
     addTrackEffect: (trackId, presetId, intensity = 0.65) => {
       const id = createId('fx');

@@ -1,4 +1,5 @@
-import type { TrackCompressorSettings, TrackEffect, TrackEqSettings } from '@shared/types/project';
+import type { AutomationPoint, TrackAutomationLane, TrackCompressorSettings, TrackEffect, TrackEqSettings, TrackRoutingSettings } from '@shared/types/project';
+import type { SendAndGroupBuses } from '../AudioEngine';
 import { TrackChannelStrip } from './ParametricEq';
 
 export interface EffectProcessor {
@@ -22,11 +23,35 @@ export function hasEffectPreset(presetId: string): boolean {
   return factories.has(presetId);
 }
 
+export function evaluateAutomationAtBeat(points: AutomationPoint[], beat: number): number | null {
+  if (!points || points.length === 0) return null;
+  if (points.length === 1) return points[0].value;
+  if (beat <= points[0].beat) return points[0].value;
+  const last = points[points.length - 1];
+  if (beat >= last.beat) return last.value;
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i];
+    const b = points[i + 1];
+    if (beat >= a.beat && beat <= b.beat) {
+      const span = b.beat - a.beat;
+      const t = span > 1e-6 ? (beat - a.beat) / span : 0;
+      return a.value + (b.value - a.value) * t;
+    }
+  }
+  return last.value;
+}
+
 export class EffectChain {
   readonly input: GainNode;
   private readonly strip: TrackChannelStrip;
+  private readonly filter: BiquadFilterNode;
+  private readonly sidechainGain: GainNode;
   private readonly panner: StereoPannerNode;
   private readonly out: GainNode;
+  private readonly reverbSendGain: GainNode;
+  private readonly delaySendGain: GainNode;
+  private currentDestination: AudioNode;
+  private sendBuses: SendAndGroupBuses | null = null;
   private analyser: AnalyserNode | null = null;
   private meterSamples: Float32Array<ArrayBuffer> | null = null;
   private readonly processors = new Map<string, { presetId: string; processor: EffectProcessor }>();
@@ -43,20 +68,35 @@ export class EffectChain {
   ) {
     this.input = ctx.createGain();
     this.strip = new TrackChannelStrip(ctx);
+    this.filter = ctx.createBiquadFilter();
+    this.filter.type = 'lowpass';
+    this.filter.frequency.value = 20000;
+    this.filter.Q.value = 0.7;
+    this.sidechainGain = ctx.createGain();
+    this.sidechainGain.gain.value = 1;
     this.panner = ctx.createStereoPanner();
     this.out = ctx.createGain();
+    this.reverbSendGain = ctx.createGain();
+    this.reverbSendGain.gain.value = 0;
+    this.delaySendGain = ctx.createGain();
+    this.delaySendGain.gain.value = 0;
+    this.currentDestination = destination;
 
     this.input.connect(this.strip.input);
-    this.strip.output.connect(this.panner);
-    if (withMeter && typeof OfflineAudioContext === 'undefined' || (withMeter && !(ctx instanceof OfflineAudioContext))) {
+    this.strip.output.connect(this.filter);
+    this.filter.connect(this.sidechainGain);
+    this.sidechainGain.connect(this.panner);
+    this.panner.connect(this.out);
+    this.out.connect(this.reverbSendGain);
+    this.out.connect(this.delaySendGain);
+
+    if (withMeter && (typeof OfflineAudioContext === 'undefined' || !(ctx instanceof OfflineAudioContext))) {
       this.analyser = ctx.createAnalyser();
       this.analyser.fftSize = 256;
       this.meterSamples = new Float32Array(this.analyser.fftSize);
-      this.panner.connect(this.out);
       this.out.connect(this.analyser);
       this.analyser.connect(destination);
     } else {
-      this.panner.connect(this.out);
       this.out.connect(destination);
     }
   }
@@ -158,12 +198,89 @@ export class EffectChain {
     prev.connect(this.panner);
   }
 
+  connectSendBuses(buses: SendAndGroupBuses): void {
+    if (this.sendBuses === buses) return;
+    this.sendBuses = buses;
+    this.reverbSendGain.disconnect();
+    this.delaySendGain.disconnect();
+    this.reverbSendGain.connect(buses.reverbSend);
+    this.delaySendGain.connect(buses.delaySend);
+  }
+
+  setRouting(routing?: TrackRoutingSettings, immediate = false): void {
+    const rev = Math.min(1, Math.max(0, routing?.reverbSend ?? 0));
+    const del = Math.min(1, Math.max(0, routing?.delaySend ?? 0));
+    const cutoff = Math.min(20000, Math.max(120, routing?.filterCutoffHz ?? 20000));
+    if (immediate) {
+      this.reverbSendGain.gain.value = rev;
+      this.delaySendGain.gain.value = del;
+      this.filter.frequency.value = cutoff;
+    } else {
+      const now = this.ctx.currentTime;
+      this.reverbSendGain.gain.setTargetAtTime(rev, now, 0.02);
+      this.delaySendGain.gain.setTargetAtTime(del, now, 0.02);
+      this.filter.frequency.setTargetAtTime(cutoff, now, 0.02);
+    }
+    if (this.sendBuses) {
+      const group = routing?.busGroup ?? 'master';
+      const target = this.sendBuses.groups[group] ?? this.sendBuses.groups.master;
+      if (target !== this.currentDestination) {
+        const outputNode = this.analyser ?? this.out;
+        try {
+          outputNode.disconnect(this.currentDestination);
+        } catch {
+          /* ignore */
+        }
+        outputNode.connect(target);
+        this.currentDestination = target;
+      }
+    }
+  }
+
+  scheduleSidechainDuck(whenSec: number, amount: number, bpm: number): void {
+    const amt = Math.min(0.95, Math.max(0, amount));
+    if (amt < 0.02) return;
+    const t = Math.max(this.ctx.currentTime, whenSec);
+    const beatSec = 60 / Math.max(40, Math.min(240, bpm));
+    const release = Math.min(0.32, beatSec * 0.45);
+    const floor = Math.max(0.06, 1 - amt);
+    this.sidechainGain.gain.cancelScheduledValues(t);
+    this.sidechainGain.gain.setValueAtTime(1, t);
+    this.sidechainGain.gain.linearRampToValueAtTime(floor, t + 0.008);
+    this.sidechainGain.gain.exponentialRampToValueAtTime(1, t + release);
+  }
+
+  scheduleAutomationAt(lanes: TrackAutomationLane[] | undefined, beat: number, whenSec: number): void {
+    if (!lanes || lanes.length === 0) return;
+    const t = Math.max(this.ctx.currentTime, whenSec);
+    for (const lane of lanes) {
+      if (!lane.enabled || lane.points.length === 0) continue;
+      const val = evaluateAutomationAtBeat(lane.points, beat);
+      if (val === null) continue;
+      if (lane.param === 'volume') {
+        this.input.gain.linearRampToValueAtTime(Math.min(1.5, Math.max(0, val)), t);
+      } else if (lane.param === 'pan') {
+        this.panner.pan.linearRampToValueAtTime(Math.min(1, Math.max(-1, val)), t);
+      } else if (lane.param === 'filterCutoff') {
+        // Normalized 0..1 -> exponential 150..20000 Hz
+        const hz = 150 * Math.pow(20000 / 150, Math.min(1, Math.max(0, val)));
+        this.filter.frequency.exponentialRampToValueAtTime(hz, t);
+      } else if (lane.param === 'reverbSend') {
+        this.reverbSendGain.gain.linearRampToValueAtTime(Math.min(1, Math.max(0, val)), t);
+      }
+    }
+  }
+
   dispose(): void {
     for (const entry of this.processors.values()) entry.processor.dispose();
     this.processors.clear();
     this.input.disconnect();
     this.strip.dispose();
     this.panner.disconnect();
+    this.filter.disconnect();
+    this.sidechainGain.disconnect();
+    this.reverbSendGain.disconnect();
+    this.delaySendGain.disconnect();
     this.out.disconnect();
     this.analyser?.disconnect();
   }

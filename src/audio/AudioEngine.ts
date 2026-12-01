@@ -1,4 +1,91 @@
 import { VISUAL_FFT } from '../visualizer/audio';
+import { RealtimeLufsMeter, type LufsReading } from './dsp/LufsMeter';
+import { ensureProWorkletLoaded } from './dsp/ProWorkletProcessor';
+import type { TrackBusGroup } from '@shared/types/project';
+export interface SendAndGroupBuses {
+  reverbSend: GainNode;
+  delaySend: GainNode;
+  groups: Record<TrackBusGroup, GainNode>;
+  dispose: () => void;
+}
+
+function makeSendImpulse(ctx: BaseAudioContext): AudioBuffer {
+  const sr = ctx.sampleRate;
+  const len = Math.floor(sr * 2.2);
+  const buf = ctx.createBuffer(2, len, sr);
+  for (let c = 0; c < 2; c++) {
+    const d = buf.getChannelData(c);
+    let lp = 0;
+    for (let i = 0; i < len; i++) {
+      const env = Math.pow(1 - i / len, 2.7);
+      lp = lp * 0.65 + (Math.random() * 2 - 1) * 0.35;
+      d[i] = lp * env;
+    }
+  }
+  return buf;
+}
+
+export function createSendAndGroupBuses(ctx: BaseAudioContext, masterInput: AudioNode): SendAndGroupBuses {
+  const groups: Record<TrackBusGroup, GainNode> = {
+    master: ctx.createGain(),
+    drums: ctx.createGain(),
+    bass: ctx.createGain(),
+    vocal: ctx.createGain(),
+    synth: ctx.createGain(),
+  };
+  for (const g of Object.values(groups)) {
+    g.gain.value = 1;
+    g.connect(masterInput);
+  }
+
+  // Shared Send Reverb
+  const reverbSend = ctx.createGain();
+  reverbSend.gain.value = 1;
+  const convolver = ctx.createConvolver();
+  convolver.buffer = makeSendImpulse(ctx);
+  const revOut = ctx.createGain();
+  revOut.gain.value = 0.65;
+  reverbSend.connect(convolver);
+  convolver.connect(revOut);
+  revOut.connect(masterInput);
+
+  // Shared Send Delay (stereo feedback)
+  const delaySend = ctx.createGain();
+  delaySend.gain.value = 1;
+  const delayNode = ctx.createDelay(2.0);
+  delayNode.delayTime.value = 0.375;
+  const fb = ctx.createGain();
+  fb.gain.value = 0.38;
+  const delayLp = ctx.createBiquadFilter();
+  delayLp.type = 'lowpass';
+  delayLp.frequency.value = 4200;
+  const delayOut = ctx.createGain();
+  delayOut.gain.value = 0.55;
+  delaySend.connect(delayNode);
+  delayNode.connect(delayLp);
+  delayLp.connect(fb);
+  fb.connect(delayNode);
+  delayLp.connect(delayOut);
+  delayOut.connect(masterInput);
+
+  return {
+    reverbSend,
+    delaySend,
+    groups,
+    dispose: () => {
+      for (const g of Object.values(groups)) g.disconnect();
+      reverbSend.disconnect();
+      convolver.disconnect();
+      revOut.disconnect();
+      delaySend.disconnect();
+      delayNode.disconnect();
+      fb.disconnect();
+      delayLp.disconnect();
+      delayOut.disconnect();
+    },
+  };
+}
+
 export interface MasterBus {
   input: GainNode;
   limiter: DynamicsCompressorNode;
@@ -54,6 +141,8 @@ export class AudioEngine {
 
   private _ctx: AudioContext | null = null;
   private _bus: MasterBus | null = null;
+  private _sendBuses: SendAndGroupBuses | null = null;
+  private lufsMeter: RealtimeLufsMeter | null = null;
   private analyser: AnalyserNode | null = null;
   private visualAnalyser: AnalyserNode | null = null;
   private readonly meterSamples = new Float32Array(1024);
@@ -75,6 +164,9 @@ export class AudioEngine {
       const ctx = new AudioContext({ latencyHint: this.latencyHint });
       this._ctx = ctx;
       this._bus = createMasterBus(ctx);
+      this._sendBuses = createSendAndGroupBuses(ctx, this._bus.input);
+      this.lufsMeter = new RealtimeLufsMeter(ctx.sampleRate);
+      void ensureProWorkletLoaded(ctx);
       const analyser = ctx.createAnalyser();
       analyser.fftSize = this.meterSamples.length;
       this._bus.output.disconnect(ctx.destination);
@@ -96,6 +188,11 @@ export class AudioEngine {
 
   get masterInput(): AudioNode {
     return this.bus.input;
+  }
+
+  get sendBuses(): SendAndGroupBuses {
+    this.init();
+    return this._sendBuses as SendAndGroupBuses;
   }
 
   async resume(): Promise<void> {
@@ -126,6 +223,18 @@ export class AudioEngine {
     let peak = 0;
     for (const sample of this.meterSamples) peak = Math.max(peak, Math.abs(sample));
     return peak;
+  }
+
+  readMasterLufs(): LufsReading {
+    if (!this.analyser || !this.lufsMeter || this._ctx?.state !== 'running') {
+      return { momentary: -70, shortTerm: -70, integrated: -70, truePeakDb: -60 };
+    }
+    this.analyser.getFloatTimeDomainData(this.meterSamples);
+    return this.lufsMeter.pushBlock(this.meterSamples);
+  }
+
+  resetMasterLufs(): void {
+    this.lufsMeter?.reset();
   }
 
   /** Возвращает подавление лимитера в дБ (<= 0; чем меньше, тем сильнее перегрузка микса). */

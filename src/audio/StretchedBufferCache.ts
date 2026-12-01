@@ -2,6 +2,7 @@ import { clamp } from '@shared/defaults';
 import type { AudioClip, Project } from '@shared/types/project';
 import { AudioEngine } from './AudioEngine';
 import { stretchAudioBufferAsync } from './dsp/pitchWorkerClient';
+import { proStretchAndPitchBuffer } from './dsp/ProTimeStretch';
 
 const MAX_CACHE_ENTRIES = 40;
 const cache = new Map<string, AudioBuffer>();
@@ -18,7 +19,7 @@ export function clipNeedsStretch(clip: AudioClip): boolean {
 export function stretchCacheKey(clip: AudioClip): string {
   const rate = clamp(clip.playbackRate || 1, 0.25, 4).toFixed(3);
   const pitch = clamp(clip.pitchSemitones || 0, -24, 24).toFixed(2);
-  return `${clip.assetId}:${rate}:${pitch}`;
+  return `${clip.assetId}:${rate}:${pitch}:${clip.formantPreserve ? "f1" : "f0"}`;
 }
 
 export function getStretchedClipBuffer(clip: AudioClip): AudioBuffer | undefined {
@@ -53,7 +54,7 @@ export function requestStretchedClipBuffer(clip: AudioClip): Promise<AudioBuffer
 
   const rate = clamp(clip.playbackRate || 1, 0.25, 4);
   const pitch = clamp(clip.pitchSemitones || 0, -24, 24);
-  const task = stretchAudioBufferAsync(source, rate, pitch, true)
+  const task = (clip.formantPreserve ? proStretchAndPitchBuffer(source, 1 / rate, pitch, true) : stretchAudioBufferAsync(source, rate, pitch, true))
     .then((rendered) => {
       setCached(key, rendered);
       for (const listener of listeners) listener();

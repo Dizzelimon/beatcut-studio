@@ -80,7 +80,7 @@ export const TimelineClip = memo(function TimelineClip({
         const ui = useUIStore.getState();
         ui.setSelection([clip.id]);
         if (isVideo) ui.setVideoPanelOpen(true);
-        if (asset?.instrument) ui.setDrawerTab('instrument');
+        if (clip.midiData || asset?.instrument) ui.setDrawerTab('instrument');
         else if (asset?.beatPattern) ui.setDrawerTab('beat');
         else ui.setDrawerTab('clip');
         ui.setDrawerOpen(true);
@@ -101,6 +101,7 @@ export const TimelineClip = memo(function TimelineClip({
           <span className="truncate">{clip.name}</span>
         </span>
         <span className="flex shrink-0 items-center gap-1 text-[10px]">
+          {clip.midiData && <span className="rounded bg-[#121216]/30 px-1 font-mono text-[9px]">MIDI</span>}
           {isVideo && clip.video?.muted && <VolumeX size={10} />}
           {isVideo && clip.video?.filter && clip.video.filter !== 'none' && <span>FX</span>}
           {hasRate && <span>{clip.playbackRate.toFixed(1)}×</span>}
@@ -119,17 +120,42 @@ export const TimelineClip = memo(function TimelineClip({
             }}
           />
         )}
-        {waveWidth > 0 && <WaveformCanvas
-          asset={asset}
-          clip={override ? { ...clip, durationBeats } : clip}
-          bpm={bpm}
-          clipWidth={width}
-          offset={waveOffset}
-          width={waveWidth}
-          height={height}
-          color={color}
-          styleMode={waveformStyle}
-        />}
+        {clip.midiData ? (
+          <svg
+            aria-hidden="true"
+            className="pointer-events-none h-full w-full"
+            viewBox={`0 0 ${Math.max(16, clip.midiData.bars * 16)} 48`}
+            preserveAspectRatio="none"
+          >
+            {clip.midiData.notes.map((n, idx) => {
+              const y = Math.max(2, Math.min(44, 46 - ((n.midi - 36) / 48) * 44));
+              return (
+                <rect
+                  key={`${n.midi}-${n.startStep}-${idx}`}
+                  x={n.startStep}
+                  y={y}
+                  width={Math.max(0.7, n.lengthSteps - 0.15)}
+                  height={2.8}
+                  rx={0.6}
+                  fill="#ffffff"
+                  fillOpacity={0.82}
+                />
+              );
+            })}
+          </svg>
+        ) : (
+          waveWidth > 0 && <WaveformCanvas
+            asset={asset}
+            clip={override ? { ...clip, durationBeats } : clip}
+            bpm={bpm}
+            clipWidth={width}
+            offset={waveOffset}
+            width={waveWidth}
+            height={height}
+            color={color}
+            styleMode={waveformStyle}
+          />
+        )}
 
         {/* Visual Fade-In / Fade-Out curves (CapCut / FL Studio style) */}
         {fadeInPx > 2 && (

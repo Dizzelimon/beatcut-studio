@@ -1,4 +1,5 @@
-import type { VisualContour, VisualLayer, VisualShape, VisualizerScene, VisualPoint } from '@shared/visualizer';
+import { evaluateVisualizerKeyframes, type VisualContour, type VisualLayer, type VisualShape, type VisualizerScene, type VisualPoint } from '@shared/visualizer';
+import { WebGL2PostFx } from './webglPostFx';
 import { sampleBand, type VisualSignal } from './audio';
 
 const TAU = 2 * Math.PI;
@@ -159,6 +160,7 @@ export class VisualizerRenderer {
   private time = 0;
   private fxCanvas: HTMLCanvasElement | OffscreenCanvas | null = null;
   private fxCtx: Painter | null = null;
+  private webglFx = new WebGL2PostFx();
 
   async loadImages(scene: VisualizerScene): Promise<void> {
     this.wanted = new Set(scene.layers.flatMap((layer) => layer.image ? [layer.image] : []));
@@ -445,6 +447,35 @@ export class VisualizerRenderer {
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, width, height);
       ctx.restore();
+    }
+
+    // Hardware WebGL2 GLSL Post-FX + Keyframe camera animation (with zero-crash 2D fallback)
+    const kf = evaluateVisualizerKeyframes(scene.keyframes, time);
+    const bloomAmt = clamp((scene.fxBloom ?? 0) + (kf?.bloom ?? 0), 0, 1);
+    const kfZoom = kf ? kf.zoom : 1;
+    const kfRot = kf ? kf.rotation : 0;
+    const kfGlitch = kf ? kf.glitch : 0;
+    const needsGpuPass = (scene.webglFx !== false) && !options?.transparentOutput && (
+      bloomAmt > 0.02 || kfGlitch > 0.02 || Math.abs(kfZoom - 1) > 0.01 || Math.abs(kfRot) > 0.2
+    );
+    if (needsGpuPass && 'canvas' in ctx && ctx.canvas) {
+      const gpuOut = this.webglFx.apply(ctx.canvas as HTMLCanvasElement | OffscreenCanvas, width, height, {
+        time,
+        bass: signal.bass,
+        bloom: bloomAmt,
+        rgbSplit: clamp(scene.fxRgbSplit ?? 0, 0, 1),
+        glitch: clamp(Math.max(scene.fxGlitch ?? 0, kfGlitch), 0, 1),
+        scanlines: 0,
+        vignette: 0,
+        zoom: kfZoom,
+        rotation: kfRot,
+      });
+      if (gpuOut) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.drawImage(gpuOut, 0, 0, width, height);
+        ctx.restore();
+      }
     }
   }
 

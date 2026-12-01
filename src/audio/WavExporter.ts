@@ -1,6 +1,8 @@
 import type { ExportLoudnessMode, ExportOptions } from '@shared/types/audio';
 import type { Project } from '@shared/types/project';
-import { AudioEngine, createMasterBus } from './AudioEngine';
+import { AudioEngine, createMasterBus, createSendAndGroupBuses } from './AudioEngine';
+import { measureBufferLufs } from './dsp/LufsMeter';
+import { scheduleMidiNoteAt } from './InstrumentEngine';
 import { startClipVoice } from './ClipVoice';
 import { EffectChain } from './dsp/EffectChainPlaceholder';
 import { getStretchedClipBuffer, prepareStretchedProjectBuffers } from './StretchedBufferCache';
@@ -47,10 +49,9 @@ function normalizeAudioBuffer(buffer: AudioBuffer, mode: ExportLoudnessMode): vo
   if (mode === 'peak') {
     gain = targetPeak / peak;
   } else {
-    // Approximate -14 LUFS integrated loudness target with -1 dBFS true-peak limiter ceiling
-    const rms = Math.sqrt(sumSq / (len * chCount));
-    const currentDb = 20 * Math.log10(Math.max(1e-6, rms));
-    const neededGain = Math.pow(10, (-14 - currentDb) / 20);
+    // Real ITU-R BS.1770-4 K-weighted -14 LUFS target with -1 dBFS true-peak limiter ceiling
+    const { integratedLufs } = measureBufferLufs(buffer);
+    const neededGain = integratedLufs > -65 ? Math.pow(10, (-14 - integratedLufs) / 20) : 1;
     gain = Math.min(neededGain, targetPeak / peak);
   }
 
@@ -95,7 +96,7 @@ export async function renderProjectToBuffer(
 
   for (const track of audibleTracks) {
     for (const clip of track.clips) {
-      if (!engine.hasBuffer(clip.assetId)) {
+      if (!clip.midiData && !engine.hasBuffer(clip.assetId)) {
         throw new ExportError('MISSING_AUDIO', `Не нашёл звук для клипа «${clip.name}». Добавь файл в «Мои звуки» заново.`);
       }
     }
@@ -109,19 +110,70 @@ export async function renderProjectToBuffer(
   const ctx = new OfflineAudioContext(2, frames, sr);
   const bus = createMasterBus(ctx);
   bus.output.gain.value = project.masterVolume ?? 1;
+  const sendBuses = createSendAndGroupBuses(ctx, bus.input);
 
   for (const track of audibleTracks) {
     const chain = new EffectChain(ctx, bus.input);
+    chain.connectSendBuses(sendBuses);
     chain.setBpm(project.bpm);
     chain.setVolume(track.volume, true);
     chain.setPan(track.pan, true);
     chain.setAudible(true, true);
     chain.setChannelProcessing(track.eq, track.compressor);
+    chain.setRouting(track.routing, true);
     chain.setEffects(track.effects);
+
+    // Offline automation curve scheduling
+    if (track.automation?.some((l) => l.enabled && l.points.length > 0)) {
+      for (let b = rangeStart; b <= endBeat; b += 0.25) {
+        chain.scheduleAutomationAt(track.automation, b, (b - rangeStart) * spb);
+      }
+    }
+
+    // Offline sidechain ducking
+    const scSrc = track.routing?.sidechainSourceTrackId;
+    const scAmt = track.routing?.sidechainAmount ?? 0;
+    if (scSrc && scAmt > 0.02) {
+      const srcTrack = project.tracks.find((t) => t.id === scSrc);
+      if (srcTrack) {
+        for (let b = Math.ceil(rangeStart); b < endBeat; b++) {
+          const active = srcTrack.clips.some((c) => c.startBeat <= b && c.startBeat + c.durationBeats > b);
+          if (active) chain.scheduleSidechainDuck((b - rangeStart) * spb, scAmt, project.bpm);
+        }
+      }
+    }
 
     for (const clip of track.clips) {
       const clipEnd = clip.startBeat + clip.durationBeats;
       if (clipEnd <= rangeStart || clip.startBeat >= endBeat) continue;
+
+      if (clip.midiData) {
+        const stepBeats = 0.25;
+        const loopBeats = Math.max(4, clip.midiData.bars * 4);
+        const sample = clip.midiData.patch.sampleAssetId
+          ? engine.getBuffer(clip.midiData.patch.sampleAssetId)
+          : undefined;
+        const maxReps = Math.ceil(clip.durationBeats / loopBeats);
+        for (let rep = 0; rep < maxReps; rep++) {
+          const repStart = clip.startBeat + rep * loopBeats;
+          for (const note of clip.midiData.notes) {
+            const noteBeat = repStart + note.startStep * stepBeats;
+            if (noteBeat < rangeStart || noteBeat >= Math.min(endBeat, clipEnd)) continue;
+            const durBeats = Math.min(note.lengthSteps * stepBeats, clipEnd - noteBeat);
+            scheduleMidiNoteAt(
+              ctx,
+              chain.input,
+              note,
+              clip.midiData.patch,
+              (noteBeat - rangeStart) * spb,
+              Math.max(0.03, durBeats * spb),
+              sample,
+            );
+          }
+        }
+        continue;
+      }
+
       const stretched = getStretchedClipBuffer(clip);
       const buffer = stretched ?? engine.getBuffer(clip.assetId);
       if (!buffer) continue;

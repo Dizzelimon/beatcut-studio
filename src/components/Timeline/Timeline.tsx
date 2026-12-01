@@ -33,6 +33,8 @@ import { addAssetToTimeline, trimSilenceOnClip } from '../../services/mediaServi
 import { IconButton } from '../common/IconButton';
 import { TrackIcon } from '../common/TrackIcon';
 import { TimelineClip, type ClipDragMode, type ClipVisualOverride } from './TimelineClip';
+import { AUTOMATION_META, AutomationOverlay } from './AutomationOverlay';
+import type { AutomationParam } from '@shared/types/project';
 import { TimelinePlayhead } from './TimelinePlayhead';
 
 const HEADER_WIDTH = 244;
@@ -142,6 +144,7 @@ export function Timeline() {
   const [extraBeats, setExtraBeats] = useState(64);
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [dragOverrides, setDragOverrides] = useState<Record<string, ClipVisualOverride>>({});
+  const [autoParamByTrack, setAutoParamByTrack] = useState<Record<string, AutomationParam | null>>({});
   const [marquee, setMarquee] = useState<MarqueeBox | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [markers, setMarkers] = useState<TimelineMarker[]>([]);
@@ -1106,6 +1109,24 @@ export function Timeline() {
                         <Sparkles size={11} />
                         <span>{track.effects.length > 0 ? track.effects.length : 'FX'}</span>
                       </button>
+                      <select
+                        title="Кривая автоматизации на дорожке (клик — добавить точку, ПКМ — удалить)"
+                        value={autoParamByTrack[track.id] ?? ''}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) => {
+                          const val = (e.target.value || null) as AutomationParam | null;
+                          setAutoParamByTrack((prev) => ({ ...prev, [track.id]: val }));
+                        }}
+                        className={[
+                          'h-6 max-w-[54px] rounded px-1 text-[10px] font-bold',
+                          autoParamByTrack[track.id] ? 'bg-emerald-500/25 text-emerald-300' : 'bg-bg text-mute hover:text-ink',
+                        ].join(' ')}
+                      >
+                        <option value="">Auto</option>
+                        {(Object.keys(AUTOMATION_META) as AutomationParam[]).map((k) => (
+                          <option key={k} value={k}>{AUTOMATION_META[k].label}</option>
+                        ))}
+                      </select>
                       <input
                         type="range"
                         className="bc-range ml-auto w-16"
@@ -1180,6 +1201,15 @@ export function Timeline() {
                         onContextMenu={handleClipContextMenu}
                       />
                     ))}
+                    {autoParamByTrack[track.id] && (
+                      <AutomationOverlay
+                        track={track}
+                        param={autoParamByTrack[track.id] as AutomationParam}
+                        zoom={zoom}
+                        totalWidth={timelineWidth}
+                        height={trackHeight}
+                      />
+                    )}
                   </div>
                 );
               })}

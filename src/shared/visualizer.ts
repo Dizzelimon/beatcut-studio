@@ -64,6 +64,56 @@ export interface VisualLayer {
   textGlitch?: boolean;
 }
 
+export interface VisualizerKeyframe {
+  id: string;
+  timeSec: number;
+  zoom: number;      // 0.6..2.0 (default 1)
+  rotation: number;  // -45..45 deg
+  bloom: number;     // 0..1
+  glitch: number;    // 0..1
+  shake: number;     // 0..1
+  easing?: 'linear' | 'easeInOut' | 'step';
+}
+
+export interface EvaluatedKeyframes {
+  zoom: number;
+  rotation: number;
+  bloom: number;
+  glitch: number;
+  shake: number;
+}
+
+export function evaluateVisualizerKeyframes(keyframes: VisualizerKeyframe[] | undefined, timeSec: number): EvaluatedKeyframes | null {
+  if (!keyframes || keyframes.length === 0) return null;
+  const sorted = [...keyframes].sort((a, b) => a.timeSec - b.timeSec);
+  if (sorted.length === 1 || timeSec <= sorted[0].timeSec) {
+    const k = sorted[0];
+    return { zoom: k.zoom, rotation: k.rotation, bloom: k.bloom, glitch: k.glitch, shake: k.shake };
+  }
+  const last = sorted[sorted.length - 1];
+  if (timeSec >= last.timeSec) {
+    return { zoom: last.zoom, rotation: last.rotation, bloom: last.bloom, glitch: last.glitch, shake: last.shake };
+  }
+  for (let i = 0; i < sorted.length - 1; i++) {
+    const a = sorted[i];
+    const b = sorted[i + 1];
+    if (timeSec >= a.timeSec && timeSec <= b.timeSec) {
+      const span = b.timeSec - a.timeSec;
+      let t = span > 1e-5 ? (timeSec - a.timeSec) / span : 0;
+      if (a.easing === 'step') t = 0;
+      else if (a.easing === 'easeInOut') t = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+      return {
+        zoom: a.zoom + (b.zoom - a.zoom) * t,
+        rotation: a.rotation + (b.rotation - a.rotation) * t,
+        bloom: a.bloom + (b.bloom - a.bloom) * t,
+        glitch: a.glitch + (b.glitch - a.glitch) * t,
+        shake: a.shake + (b.shake - a.shake) * t,
+      };
+    }
+  }
+  return { zoom: last.zoom, rotation: last.rotation, bloom: last.bloom, glitch: last.glitch, shake: last.shake };
+}
+
 export interface VisualizerScene {
   version: 1;
   title: string;
@@ -90,6 +140,9 @@ export interface VisualizerScene {
   fxHueCycle?: number;
   fxFlash?: number;
   fxGlitch?: number;
+  fxBloom?: number;
+  webglFx?: boolean;
+  keyframes?: VisualizerKeyframe[];
 }
 
 export const VISUAL_MAX_LAYERS = 32;

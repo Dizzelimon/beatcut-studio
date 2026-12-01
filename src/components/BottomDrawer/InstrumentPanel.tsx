@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { AudioLines, Download, Keyboard, Lock, Paintbrush, Play, Plus, Redo2, Square, Undo2, Upload } from 'lucide-react';
 import { AudioEngine } from '@audio/AudioEngine';
+import { exportMidiFile, parseMidiFile } from '@audio/MidiFileIO';
+import { webMidiController, type MidiDeviceInfo } from '@audio/WebMidiController';
 import {
   INSTRUMENT_PRESETS,
   MAX_INSTRUMENT_BARS,
@@ -227,6 +229,32 @@ export function InstrumentPanel({ active }: { active: boolean }) {
       setPlayheadStep(-1);
     }
   }, [active, engine]);
+
+  useEffect(() => {
+    if (selected?.clip.midiData && selected.clip.id !== editingId) {
+      setSequence(structuredClone(selected.clip.midiData));
+      setEditingId(selected.clip.id);
+      setActiveNote(null);
+      setOctave(clamp(Math.floor((selected.clip.midiData.notes[0]?.midi ?? 60) / 12) - 1, 0, 7));
+    }
+  }, [selected?.clip.id, selected?.clip.midiData, editingId]);
+
+  useEffect(() => {
+    if (!midiConnected) return;
+    const unsubDev = webMidiController.onDevicesChange(setMidiDevices);
+    const unsubNotes = webMidiController.subscribe((ev) => {
+      if (!active) return;
+      if (ev.type === 'noteon') {
+        press(`midi-${ev.midi}`, ev.midi);
+      } else {
+        release(`midi-${ev.midi}`);
+      }
+    });
+    return () => {
+      unsubDev();
+      unsubNotes();
+    };
+  }, [active, midiConnected, press, release]);
 
   // Fixed QWERTY handler: works immediately whenever Synthesizer tab is active & QWERTY is enabled (no focus trap)
   useEffect(() => {
@@ -532,6 +560,72 @@ export function InstrumentPanel({ active }: { active: boolean }) {
     }
   };
 
+  const insertLiveMidiClip = (): void => {
+    if (!sequence.notes.length) return;
+    const store = useProjectStore.getState();
+    const position = useTransportStore.getState().positionBeat;
+    const durationBeats = sequence.bars * (store.project.timeSignature[0] || 4);
+    const existingMidiClip = editingId
+      ? store.project.tracks.flatMap((t) => t.clips).find((c) => c.id === editingId && Boolean(c.midiData))
+      : undefined;
+
+    if (existingMidiClip) {
+      store.updateClip(existingMidiClip.id, {
+        name: sequence.name || 'MIDI',
+        durationBeats,
+        midiData: structuredClone(sequence),
+      });
+      toast.success('Живой MIDI-клип обновлён на таймлайне!');
+      return;
+    }
+
+    store.batchEdits(() => {
+      let targetTrack = store.project.tracks.find((t) => t.type === 'melody');
+      const trackId = targetTrack ? targetTrack.id : store.addTrack('melody', 'MIDI Синтезатор');
+      const clip = createClipDefaults('midi-virtual', sequence.name || 'MIDI Паттерн', position, durationBeats);
+      clip.midiData = structuredClone(sequence);
+      store.addClip(trackId, clip);
+      useUIStore.getState().setSelection([clip.id]);
+      setEditingId(clip.id);
+    });
+    toast.success('Живой MIDI-клип добавлен! Двойной клик откроет ноты без перерендера.');
+  };
+
+  const handleMidiExport = (): void => {
+    if (!sequence.notes.length) return;
+    const bytes = exportMidiFile(sequence.notes, project.bpm, sequence.name || 'BeatCut');
+    const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'audio/midi' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(sequence.name || 'melody').replace(/[^a-zA-Zа-яА-Я0-9_-]+/g, '_')}.mid`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success('MIDI-файл (.mid) сохранён!');
+  };
+
+  const handleMidiImport = async (file: File): Promise<void> => {
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const parsed = parseMidiFile(bytes);
+      if (!parsed.notes.length) {
+        toast.info('В MIDI-файле не найдено нот.');
+        return;
+      }
+      setSequence((cur) => ({
+        ...cur,
+        name: file.name.replace(/\.midi?$/i, '') || cur.name,
+        bars: parsed.bars,
+        notes: parsed.notes,
+      }));
+      setScaleLock(false);
+      setOctave(clamp(Math.floor((parsed.notes[0]?.midi ?? 60) / 12) - 1, 0, 7));
+      toast.success(`Импортировано ${parsed.notes.length} нот (${parsed.bars} такт.)`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Не удалось прочитать MIDI-файл.');
+    }
+  };
+
   const editNote = (changes: Partial<InstrumentNote>): void => {
     if (!selectedNote) return;
     const nextStart = sequence.notes.filter((note) => note.midi === selectedNote.midi && note.startStep > selectedNote.startStep)
@@ -584,8 +678,55 @@ export function InstrumentPanel({ active }: { active: boolean }) {
           setEditingId(selected.clip.id);
         }}>Открыть ноты клипа</button>}
         {editingId && <button className={BUTTON} disabled={busy || !sequence.notes.length} onClick={() => void insert(true)}>Обновить клип</button>}
+        <button
+          className={BUTTON + ' bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'}
+          disabled={!sequence.notes.length}
+          title="Поставить на таймлайн как живой MIDI-клип (редактируется напрямую без перерендера в WAV)"
+          onClick={insertLiveMidiClip}
+        >
+          <Plus size={13} /> Живой MIDI
+        </button>
         <button className={BUTTON} disabled={!sequence.notes.length} onClick={() => void saveAudioExport('wav',
           sequence.name, async () => encodeWav16(await render()))}><Download size={13} /> WAV</button>
+        <button className={BUTTON} disabled={!sequence.notes.length} title="Экспортировать партию в .mid" onClick={handleMidiExport}>
+          .MID ↓
+        </button>
+        <button className={BUTTON} title="Импортировать стандартный MIDI-файл (.mid)" onClick={() => midiInputRef.current?.click()}>
+          .MID ↑
+        </button>
+        <input
+          ref={midiInputRef}
+          type="file"
+          accept=".mid,.midi"
+          className="hidden"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            if (f) void handleMidiImport(f);
+          }}
+        />
+        <button
+          className={[
+            BUTTON,
+            midiConnected ? 'bg-accent/25 text-accent border border-accent/40' : '',
+          ].join(' ')}
+          title={midiConnected
+            ? (midiDevices.length ? `Подключено: ${midiDevices.map((d) => d.name).join(', ')}` : 'Web MIDI активен (подключите USB-клавиатуру)')
+            : 'Подключить USB MIDI-клавиатуру / контроллер'}
+          onClick={async () => {
+            const ok = await webMidiController.connect();
+            if (ok) {
+              setMidiConnected(true);
+              const list = webMidiController.getDevices();
+              setMidiDevices(list);
+              toast.success(list.length ? `MIDI подключён: ${list[0].name}` : 'Web MIDI включён — подключите USB-клавиатуру.');
+            } else {
+              toast.error('Web MIDI недоступен или доступ отклонён.');
+            }
+          }}
+        >
+          {midiConnected ? `MIDI (${midiDevices.length})` : 'USB MIDI'}
+        </button>
       </div>
 
       <div className="instrument-body min-h-0 flex-1">

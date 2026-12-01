@@ -176,10 +176,11 @@ export function ClipInspector() {
             Слайсер
           </button>
         </div>
-        <div className="grid grid-cols-3 gap-1 pt-0.5">
+        <div className="grid grid-cols-4 gap-1 pt-0.5">
           {([
             ['instrumental', 'Минус'],
             ['vocal', 'Вокал'],
+            ['drums', 'Ударные'],
             ['bass', 'Бас'],
           ] as [StemMode, string][]).map(([stemMode, stemLabel]) => (
             <button
@@ -196,7 +197,7 @@ export function ClipInspector() {
                   const store = useProjectStore.getState();
                   store.batchEdits(() => {
                     const assetOut = registerGeneratedBuffer(`${clip.name} · ${stemLabel}`, stemBuf);
-                    const trType = stemMode === 'vocal' ? 'vocal_enjoykin' : stemMode === 'bass' ? 'beat' : 'melody';
+                    const trType = stemMode === 'vocal' ? 'vocal_enjoykin' : (stemMode === 'bass' || stemMode === 'drums') ? 'beat' : 'melody';
                     const newTrackId = store.addTrack(trType, `${stemLabel} · ${clip.name.slice(0, 18)}`);
                     const newClip = createClipDefaults(assetOut.id, assetOut.name, clip.startBeat, clip.durationBeats);
                     newClip.offsetSeconds = clip.offsetSeconds;
@@ -255,6 +256,37 @@ export function ClipInspector() {
           />
           <span>Сохранять тон при смене скорости</span>
         </label>
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-mute">
+            <input
+              type="checkbox"
+              checked={Boolean(clip.formantPreserve)}
+              onChange={(e) => updateClip(clip.id, { formantPreserve: e.target.checked, preservePitch: true })}
+              className="accent-accent"
+            />
+            <span>Форманты (без «бурундука»)</span>
+          </label>
+          <button
+            type="button"
+            title="Определить темп клипа и автоматически растянуть под BPM проекта"
+            className="rounded-lg bg-accent/20 px-2 py-0.5 text-[10px] font-bold text-accent hover:bg-accent/30"
+            onClick={() => {
+              const buf = AudioEngine.instance.getBuffer(clip.assetId);
+              if (!buf) { toast.error('Звук клипа ещё не загружен.'); return; }
+              const detectedBpm = detectBpmFromBuffer(buf);
+              if (!detectedBpm || detectedBpm < 50) { toast.info('Не удалось определить ритм клипа.'); return; }
+              const ratio = Math.max(0.5, Math.min(2, bpm / detectedBpm));
+              updateClip(clip.id, {
+                playbackRate: Number(ratio.toFixed(3)),
+                preservePitch: true,
+                formantPreserve: true,
+              });
+              toast.success(`Auto-Warp: ${detectedBpm} → ${bpm} BPM (${ratio.toFixed(2)}×)`);
+            }}
+          >
+            Auto-Warp BPM
+          </button>
+        </div>
       </div>
 
       <div className="flex flex-col justify-center gap-3 rounded-xl bg-bg p-3">

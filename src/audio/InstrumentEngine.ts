@@ -365,6 +365,28 @@ function buildMasterFxChain(ctx: BaseAudioContext, destination: AudioNode, instP
 }
 
 /** Мгновенное проигрывание одной ноты в реальном времени без создания OfflineAudioContext (для клавиш и QWERTY). */
+
+/** Планирует одну MIDI-ноту в точном времени AudioContext/OfflineAudioContext (для неразрушающих MIDI-клипов на таймлайне). */
+export function scheduleMidiNoteAt(
+  ctx: BaseAudioContext,
+  destination: AudioNode,
+  note: InstrumentNote,
+  instPatch: InstrumentPatch,
+  whenSec: number,
+  durationSec: number,
+  sample?: AudioBuffer,
+): void {
+  const fx = buildMasterFxChain(ctx, destination, instPatch);
+  const release = clamp(instPatch.releaseMs / 1000, 0.012, 1.8);
+  const fxTail = ((instPatch.reverb ?? 0) > 0.01 ? 1.0 : 0) + ((instPatch.delay ?? 0) > 0.01 ? 0.5 : 0);
+  const start = Math.max(ctx.currentTime, whenSec);
+  scheduleVoice(ctx, fx.input, note, instPatch, start, Math.max(0.03, durationSec), release, sample);
+  if (typeof window !== 'undefined' && !(typeof OfflineAudioContext !== 'undefined' && ctx instanceof OfflineAudioContext)) {
+    const delayMs = Math.max(100, Math.ceil(((start - ctx.currentTime) + durationSec + release + fxTail + 0.15) * 1000));
+    window.setTimeout(fx.cleanup, delayMs);
+  }
+}
+
 export function playLiveNote(
   ctx: AudioContext,
   destination: AudioNode,

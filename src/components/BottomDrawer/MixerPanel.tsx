@@ -3,6 +3,7 @@ import { SlidersHorizontal } from 'lucide-react';
 import { AudioEngine } from '@audio/AudioEngine';
 import { EQ_PRESETS, TrackChannelStrip } from '@audio/dsp/ParametricEq';
 import { DEFAULT_TRACK_COMPRESSOR, DEFAULT_TRACK_EQ, TRACK_TYPE_META } from '@shared/defaults';
+import type { TrackBusGroup } from '@shared/types/project';
 import { useProjectStore } from '@store/useProjectStore';
 import { useUIStore } from '@store/useUIStore';
 import { getScheduler } from '../../services/audioRuntime';
@@ -92,18 +93,31 @@ function MasterChannelStrip() {
   const setMasterVolume = useProjectStore((s) => s.setMasterVolume);
   const barRef = useRef<HTMLDivElement | null>(null);
   const grRef = useRef<HTMLSpanElement | null>(null);
+  const lufsRef = useRef<HTMLSpanElement | null>(null);
+  const tpRef = useRef<HTMLSpanElement | null>(null);
 
   useEffect(() => {
     let raf = 0;
     let level = 0;
+    let frame = 0;
     const draw = (): void => {
       const peak = Math.min(1.2, AudioEngine.instance.readMasterPeak());
       const gr = AudioEngine.instance.readLimiterReduction();
       level = Math.max(Math.sqrt(Math.min(1, peak)), level * 0.86);
       if (barRef.current) barRef.current.style.width = `${Math.round(level * 100)}%`;
       if (grRef.current) {
-        grRef.current.textContent = gr < -0.5 ? `GR ${gr.toFixed(1)} дБ` : 'Чисто';
+        grRef.current.textContent = gr < -0.5 ? `GR ${gr.toFixed(1)}` : 'Чисто';
         grRef.current.style.color = gr < -4 ? '#f87171' : '#94a3b8';
+      }
+      if (++frame % 3 === 0) {
+        const lufs = AudioEngine.instance.readMasterLufs();
+        if (lufsRef.current) {
+          lufsRef.current.textContent = lufs.shortTerm > -65 ? `${lufs.shortTerm.toFixed(1)} LUFS` : '-- LUFS';
+          lufsRef.current.style.color = lufs.shortTerm > -7 ? '#f87171' : lufs.shortTerm > -14.5 ? '#34d399' : '#94a3b8';
+        }
+        if (tpRef.current) {
+          tpRef.current.textContent = lufs.truePeakDb > -55 ? `TP ${lufs.truePeakDb.toFixed(1)}` : 'TP --';
+        }
       }
       raf = requestAnimationFrame(draw);
     };
@@ -112,7 +126,7 @@ function MasterChannelStrip() {
   }, []);
 
   return (
-    <div className="flex w-36 shrink-0 flex-col justify-between gap-2 rounded-xl border border-accent/60 bg-accent/10 p-2">
+    <div className="flex w-40 shrink-0 flex-col justify-between gap-1.5 rounded-xl border border-accent/60 bg-accent/10 p-2">
       <div className="flex items-center justify-between gap-1">
         <span className="text-xs font-extrabold text-accent">МАСТЕР</span>
         <span ref={grRef} className="font-mono text-[10px] text-mute">Чисто</span>
@@ -120,9 +134,21 @@ function MasterChannelStrip() {
       <div className="h-2 w-full overflow-hidden rounded-full bg-panel2">
         <div ref={barRef} className="h-full bg-gradient-to-r from-emerald-400 via-amber-300 to-red-500" style={{ width: '0%' }} />
       </div>
+      <div className="flex items-center justify-between rounded bg-bg/80 px-1.5 py-0.5 font-mono text-[10px]">
+        <span ref={lufsRef} className="font-bold text-mute">-- LUFS</span>
+        <span ref={tpRef} className="text-mute">TP --</span>
+        <button
+          type="button"
+          title="Сбросить замер LUFS"
+          onClick={() => AudioEngine.instance.resetMasterLufs()}
+          className="text-[9px] text-accent hover:underline"
+        >
+          ↺
+        </button>
+      </div>
       <LabeledSlider
         label="Мастер"
-        tip="Итоговая громкость микса"
+        tip="Итоговая громкость микса (-14 LUFS стриминг / -9 LUFS клуб)"
         value={masterVolume}
         min={0}
         max={1.5}
@@ -130,8 +156,70 @@ function MasterChannelStrip() {
         format={(v) => `${Math.round(v * 100)}%`}
         onChange={setMasterVolume}
       />
-      <div className="rounded bg-bg/70 px-1.5 py-1 text-center text-[10px] text-mute">
-        Лимитер · Soft-Clip
+      <div className="rounded bg-bg/70 px-1.5 py-0.5 text-center text-[9px] text-mute">
+        Лимитер · ITU LUFS
+        <div className="grid grid-cols-2 gap-2 border-t border-line pt-1.5 sm:grid-cols-5">
+          <div className="flex flex-col gap-0.5">
+            <span className="text-[10px] font-semibold text-mute">Шина (Bus)</span>
+            <select
+              value={activeTrack.routing?.busGroup ?? 'master'}
+              onChange={(e) => updateTrackRouting(activeTrack.id, { busGroup: e.target.value as TrackBusGroup })}
+              className="rounded-lg border border-line bg-panel2 px-1.5 py-1 text-[11px] font-semibold text-ink"
+            >
+              <option value="master">Master</option>
+              <option value="drums">Drums Bus</option>
+              <option value="bass">Bass Bus</option>
+              <option value="vocal">Vocal Bus</option>
+              <option value="synth">Synth Bus</option>
+            </select>
+          </div>
+          <div className="flex flex-col gap-0.5">
+            <span className="text-[10px] font-semibold text-mute">Sidechain от</span>
+            <select
+              value={activeTrack.routing?.sidechainSourceTrackId ?? ''}
+              onChange={(e) => updateTrackRouting(activeTrack.id, {
+                sidechainSourceTrackId: e.target.value || null,
+                sidechainAmount: e.target.value ? (activeTrack.routing?.sidechainAmount || 0.65) : 0,
+              })}
+              className="rounded-lg border border-line bg-panel2 px-1.5 py-1 text-[11px] font-semibold text-ink"
+            >
+              <option value="">Выкл</option>
+              {project.tracks.filter((t) => t.id !== activeTrack.id).map((t) => (
+                <option key={t.id} value={t.id}>{t.name}</option>
+              ))}
+            </select>
+          </div>
+          <LabeledSlider
+            label="Sidechain"
+            tip="Глубина просадки под удар кика/источника"
+            value={activeTrack.routing?.sidechainAmount ?? 0}
+            min={0}
+            max={0.95}
+            step={0.05}
+            format={(v) => `${Math.round(v * 100)}%`}
+            onChange={(sidechainAmount) => updateTrackRouting(activeTrack.id, { sidechainAmount })}
+          />
+          <LabeledSlider
+            label="Send Reverb"
+            tip="Посыл на общий студийный реверб"
+            value={activeTrack.routing?.reverbSend ?? 0}
+            min={0}
+            max={1}
+            step={0.05}
+            format={(v) => `${Math.round(v * 100)}%`}
+            onChange={(reverbSend) => updateTrackRouting(activeTrack.id, { reverbSend })}
+          />
+          <LabeledSlider
+            label="Send Delay"
+            tip="Посыл на общее эхо (Delay Bus)"
+            value={activeTrack.routing?.delaySend ?? 0}
+            min={0}
+            max={1}
+            step={0.05}
+            format={(v) => `${Math.round(v * 100)}%`}
+            onChange={(delaySend) => updateTrackRouting(activeTrack.id, { delaySend })}
+          />
+        </div>
       </div>
     </div>
   );
@@ -142,6 +230,7 @@ export function MixerPanel() {
   const updateTrack = useProjectStore((s) => s.updateTrack);
   const updateTrackEq = useProjectStore((s) => s.updateTrackEq);
   const updateTrackCompressor = useProjectStore((s) => s.updateTrackCompressor);
+  const updateTrackRouting = useProjectStore((s) => s.updateTrackRouting);
   const selectedTrackId = useUIStore((s) => s.selectedTrackId);
   const setSelectedTrack = useUIStore((s) => s.setSelectedTrack);
 

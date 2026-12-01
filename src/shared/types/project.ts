@@ -38,6 +38,30 @@ export interface ClipVideoSettings {
   zoom?: number;
 }
 
+export type TrackBusGroup = 'master' | 'drums' | 'bass' | 'vocal' | 'synth';
+
+export type AutomationParam = 'volume' | 'pan' | 'filterCutoff' | 'reverbSend';
+
+export interface AutomationPoint {
+  beat: number;
+  value: number;
+}
+
+export interface TrackAutomationLane {
+  param: AutomationParam;
+  enabled: boolean;
+  points: AutomationPoint[];
+}
+
+export interface TrackRoutingSettings {
+  busGroup: TrackBusGroup;
+  reverbSend: number; // 0..1
+  delaySend: number; // 0..1
+  sidechainSourceTrackId?: string | null;
+  sidechainAmount?: number; // 0..1
+  filterCutoffHz?: number; // 120..20000
+}
+
 export interface TrackEqSettings {
   enabled: boolean;
   highPassHz: number;
@@ -105,6 +129,8 @@ export interface AudioClip {
   preservePitch: boolean;
   enjoykinData?: EnjoykinData;
   video?: ClipVideoSettings;
+  midiData?: InstrumentSequence;
+  formantPreserve?: boolean;
 }
 
 export interface Track {
@@ -120,6 +146,8 @@ export interface Track {
   effects: TrackEffect[];
   eq?: TrackEqSettings;
   compressor?: TrackCompressorSettings;
+  routing?: TrackRoutingSettings;
+  automation?: TrackAutomationLane[];
   clips: AudioClip[];
 }
 

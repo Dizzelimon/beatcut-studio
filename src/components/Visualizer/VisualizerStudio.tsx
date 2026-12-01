@@ -289,6 +289,27 @@ export default function VisualizerStudio({ close }: { close: () => void }) {
   }
 
   const exportActive = progress !== null;
+  const keyframes = scene.keyframes ?? [];
+  const addKeyframeAtPlayhead = (): void => {
+    const posBeat = useTransportStore.getState().positionBeat;
+    const timeSec = Math.round(((posBeat * 60) / Math.max(40, project.bpm)) * 10) / 10;
+    const existing = keyframes.filter((k) => Math.abs(k.timeSec - timeSec) > 0.2);
+    const next = [
+      ...existing,
+      {
+        id: `kf_${Date.now().toString(36)}`,
+        timeSec,
+        zoom: 1.18,
+        rotation: (existing.length % 2 === 0 ? 1 : -1) * 4,
+        bloom: 0.65,
+        glitch: 0.45,
+        shake: 0.35,
+        easing: 'easeInOut' as const,
+      },
+    ].sort((a, b) => a.timeSec - b.timeSec);
+    apply({ ...scene, webglFx: true, keyframes: next }, 'keyframes');
+    setNotice(`Ключевой кадр добавлен на ${timeSec.toFixed(1)}с (WebGL2 Zoom/Bloom/Glitch)`);
+  };
   const isVideoOverlay = scene.backgroundMode === 'video' || scene.backgroundMode === 'timeline';
 
   return <dialog ref={dialog} aria-labelledby="visualizer-title" className="viz-dialog"
@@ -306,6 +327,22 @@ export default function VisualizerStudio({ close }: { close: () => void }) {
             onClick={() => useProjectStore.getState().undo()}><Undo2 size={15} /></button>
           <button type="button" className="viz-icon" title="Повторить" aria-label="Повторить" disabled={!canRedo}
             onClick={() => useProjectStore.getState().redo()}><Redo2 size={15} /></button>
+          <button type="button" className="viz-button" aria-pressed={scene.webglFx !== false}
+            title="Аппаратные GLSL-шейдеры WebGL2 (Bloom, Glitch, 3D Zoom/Tilt)"
+            onClick={() => apply({ ...scene, webglFx: scene.webglFx === false }, 'webglFx')}>
+            <Sparkles size={14} /> {scene.webglFx === false ? '2D' : 'WebGL2 GPU'}
+          </button>
+          <button type="button" className="viz-button"
+            title="Поставить ключевой кадр (Keyframe) камеры и эффектов на текущем времени"
+            onClick={addKeyframeAtPlayhead}>
+            <Plus size={14} /> Keyframe ({keyframes.length})
+          </button>
+          {keyframes.length > 0 && (
+            <button type="button" className="viz-button" title="Очистить все ключевые кадры"
+              onClick={() => apply({ ...scene, keyframes: [] }, 'keyframes')}>
+              Сброс KF
+            </button>
+          )}
           <button type="button" className="viz-button" aria-pressed={isVideoOverlay}
             onClick={() => void pickBackgroundVideo()}><Film size={14} /> Поверх видео</button>
           <button type="button" className="viz-button" onClick={() => vizInput.current?.click()}><Upload size={14} /> Открыть VIZ</button>
