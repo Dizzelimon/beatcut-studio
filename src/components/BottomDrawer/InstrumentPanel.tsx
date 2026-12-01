@@ -92,6 +92,9 @@ export function InstrumentPanel({ active }: { active: boolean }) {
   const [futureNotes, setFutureNotes] = useState<InstrumentNote[][]>([]);
   const [cc0Category, setCc0Category] = useState<string>('keys');
   const [loadingCc0, setLoadingCc0] = useState(false);
+  const midiInputRef = useRef<HTMLInputElement>(null);
+  const [midiConnected, setMidiConnected] = useState(false);
+  const [midiDevices, setMidiDevices] = useState<MidiDeviceInfo[]>(() => webMidiController.getDevices());
   const qwertyEnabled = useUIStore((s) => s.instrumentKeyboard);
   const setQwertyEnabled = useUIStore((s) => s.setInstrumentKeyboard);
   const previewNotes = useUIStore((s) => s.instrumentPreviewNotes);
