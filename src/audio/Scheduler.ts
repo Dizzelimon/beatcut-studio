@@ -3,7 +3,7 @@ import type { AudioClip, Project, Track, TrackType } from '@shared/types/project
 import { AudioEngine } from './AudioEngine';
 import { startClipVoice, type ClipVoice } from './ClipVoice';
 import { EffectChain } from './dsp/EffectChainPlaceholder';
-import { scheduleMidiNoteAt } from './InstrumentEngine';
+import { createInstrumentFxBus, scheduleMidiNoteAt } from './InstrumentEngine';
 import {
   clipNeedsStretch,
   getStretchedClipBuffer,
@@ -40,6 +40,8 @@ export class Scheduler {
   private hooks: SchedulerHooks = {};
 
   private readonly voices = new Set<ClipVoice>();
+  private readonly midiStoppers = new Set<() => void>();
+  private readonly midiBuses = new Map<string, { patchRef: unknown; bus: { input: GainNode; cleanup: () => void } }>();
   private readonly clicks = new Set<OscillatorNode>();
   private readonly chains = new Map<string, EffectChain>();
   private readonly lastClipRefs = new Map<string, AudioClip[]>();
@@ -312,15 +314,29 @@ export class Scheduler {
                 const noteBeat = repStart + note.startStep * stepBeats;
                 if (noteBeat >= from - EPS && noteBeat < to - EPS && noteBeat < clipEnd - EPS) {
                   const durBeats = Math.min(note.lengthSteps * stepBeats, clipEnd - noteBeat);
-                  scheduleMidiNoteAt(
-                    this.engine.context,
-                    chain.input,
-                    note,
-                    clip.midiData.patch,
-                    this.timeOfBeat(noteBeat, anchor),
-                    Math.max(0.03, durBeats * spb),
-                    sample,
-                  );
+                  if (this.midiStoppers.size < 36) {
+                    let cachedBus = this.midiBuses.get(track.id);
+                    if (!cachedBus || cachedBus.patchRef !== clip.midiData.patch) {
+                      cachedBus?.bus.cleanup();
+                      const bus = createInstrumentFxBus(this.engine.context, chain.input, clip.midiData.patch);
+                      cachedBus = { patchRef: clip.midiData.patch, bus };
+                      this.midiBuses.set(track.id, cachedBus);
+                    }
+                    const noteTime = this.timeOfBeat(noteBeat, anchor);
+                    const noteDur = Math.max(0.03, durBeats * spb);
+                    const stopFn = scheduleMidiNoteAt(
+                      this.engine.context,
+                      cachedBus.bus.input,
+                      note,
+                      clip.midiData.patch,
+                      noteTime,
+                      noteDur,
+                      sample,
+                    );
+                    this.midiStoppers.add(stopFn);
+                    const lifeMs = Math.max(80, Math.ceil(((noteTime - this.engine.context.currentTime) + noteDur + 0.8) * 1000));
+                    window.setTimeout(() => this.midiStoppers.delete(stopFn), lifeMs);
+                  }
                 }
               }
             }
@@ -429,6 +445,8 @@ export class Scheduler {
       }
     }
     this.voices.clear();
+    for (const stopMidi of this.midiStoppers) stopMidi();
+    this.midiStoppers.clear();
     for (const osc of this.clicks) {
       try {
         osc.stop(now);
@@ -463,6 +481,8 @@ export class Scheduler {
       if (!alive.has(id)) {
         chain.dispose();
         this.chains.delete(id);
+        this.midiBuses.get(id)?.bus.cleanup();
+        this.midiBuses.delete(id);
         this.lastClipRefs.delete(id);
       }
     }

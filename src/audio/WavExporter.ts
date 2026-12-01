@@ -2,7 +2,7 @@ import type { ExportLoudnessMode, ExportOptions } from '@shared/types/audio';
 import type { Project } from '@shared/types/project';
 import { AudioEngine, createMasterBus, createSendAndGroupBuses } from './AudioEngine';
 import { measureBufferLufs } from './dsp/LufsMeter';
-import { scheduleMidiNoteAt } from './InstrumentEngine';
+import { createInstrumentFxBus, scheduleMidiNoteAt } from './InstrumentEngine';
 import { startClipVoice } from './ClipVoice';
 import { EffectChain } from './dsp/EffectChainPlaceholder';
 import { getStretchedClipBuffer, prepareStretchedProjectBuffers } from './StretchedBufferCache';
@@ -148,6 +148,7 @@ export async function renderProjectToBuffer(
       if (clipEnd <= rangeStart || clip.startBeat >= endBeat) continue;
 
       if (clip.midiData) {
+        const fxBus = createInstrumentFxBus(ctx, chain.input, clip.midiData.patch);
         const stepBeats = 0.25;
         const loopBeats = Math.max(4, clip.midiData.bars * 4);
         const sample = clip.midiData.patch.sampleAssetId
@@ -162,7 +163,7 @@ export async function renderProjectToBuffer(
             const durBeats = Math.min(note.lengthSteps * stepBeats, clipEnd - noteBeat);
             scheduleMidiNoteAt(
               ctx,
-              chain.input,
+              fxBus.input,
               note,
               clip.midiData.patch,
               (noteBeat - rangeStart) * spb,

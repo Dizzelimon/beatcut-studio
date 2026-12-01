@@ -581,8 +581,7 @@ export async function assembleProjectFromSong(song: ComposedSong): Promise<Proje
 
     const secDurSec = sec.bars * 4 * spb;
     const frames = Math.max(256, Math.ceil((secDurSec + 0.6) * sr));
-    const offline = new OfflineAudioContext(2, frames, sr);
-    const buf = offline.createBuffer(2, frames, sr);
+    const buf = AudioEngine.instance.context.createBuffer(2, frames, sr);
     const L = buf.getChannelData(0);
     const R = buf.getChannelData(1);
 

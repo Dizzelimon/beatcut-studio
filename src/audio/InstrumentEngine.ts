@@ -366,7 +366,45 @@ function buildMasterFxChain(ctx: BaseAudioContext, destination: AudioNode, instP
 
 /** Мгновенное проигрывание одной ноты в реальном времени без создания OfflineAudioContext (для клавиш и QWERTY). */
 
-/** Планирует одну MIDI-ноту в точном времени AudioContext/OfflineAudioContext (для неразрушающих MIDI-клипов на таймлайне). */
+/**
+ * Создаёт ОДНУ общую шину эффектов (Drive/Volume) на всю дорожку синтезатора,
+ * вместо создания тяжёлых ConvolverNode/DelayNode на каждую отдельную ноту.
+ */
+export function createInstrumentFxBus(
+  ctx: BaseAudioContext,
+  destination: AudioNode,
+  instPatch: InstrumentPatch,
+): { input: GainNode; cleanup: () => void } {
+  const input = ctx.createGain();
+  input.gain.value = clamp(instPatch.volume, 0, 1) * 0.65;
+  const nodes: AudioNode[] = [input];
+  let tail: AudioNode = input;
+
+  if (instPatch.drive > 0.02) {
+    const saturator = ctx.createWaveShaper();
+    saturator.curve = makeDriveCurve(instPatch.drive);
+    saturator.oversample = 'none';
+    tail.connect(saturator);
+    tail = saturator;
+    nodes.push(saturator);
+  }
+
+  tail.connect(destination);
+  return {
+    input,
+    cleanup: () => {
+      for (const n of nodes) {
+        try { n.disconnect(); } catch { /* ignore */ }
+      }
+    },
+  };
+}
+
+/**
+ * Сверхлёгкое планирование одной MIDI-ноты в точном времени AudioContext/OfflineAudioContext.
+ * НЕ создаёт ConvolverNode/DelayNode на ноту (эффекты пространства идут через общие Send-шины микшера)
+ * и ограничивает унисон до 2 голосов, чтобы 6-дорожечный трек работал без лагов и мгновенно экспортировался.
+ */
 export function scheduleMidiNoteAt(
   ctx: BaseAudioContext,
   destination: AudioNode,
@@ -375,16 +413,16 @@ export function scheduleMidiNoteAt(
   whenSec: number,
   durationSec: number,
   sample?: AudioBuffer,
-): void {
-  const fx = buildMasterFxChain(ctx, destination, instPatch);
-  const release = clamp(instPatch.releaseMs / 1000, 0.012, 1.8);
-  const fxTail = ((instPatch.reverb ?? 0) > 0.01 ? 1.0 : 0) + ((instPatch.delay ?? 0) > 0.01 ? 0.5 : 0);
+): () => void {
+  const lightPatch: InstrumentPatch = (instPatch.unison ?? 1) > 2
+    ? { ...instPatch, unison: 2 }
+    : instPatch;
+  const release = clamp(lightPatch.releaseMs / 1000, 0.012, 0.75);
   const start = Math.max(ctx.currentTime, whenSec);
-  scheduleVoice(ctx, fx.input, note, instPatch, start, Math.max(0.03, durationSec), release, sample);
-  if (typeof window !== 'undefined' && !(typeof OfflineAudioContext !== 'undefined' && ctx instanceof OfflineAudioContext)) {
-    const delayMs = Math.max(100, Math.ceil(((start - ctx.currentTime) + durationSec + release + fxTail + 0.15) * 1000));
-    window.setTimeout(fx.cleanup, delayMs);
-  }
+  const endVoice = scheduleVoice(ctx, destination, note, lightPatch, start, Math.max(0.03, durationSec), release, sample);
+  return () => {
+    try { endVoice(ctx.currentTime, 0.02); } catch { /* ignore */ }
+  };
 }
 
 export function playLiveNote(
