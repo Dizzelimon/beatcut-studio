@@ -20,7 +20,7 @@ export interface MusicalScale {
   label: string;
 }
 
-export type TrackType = 'beat' | 'melody' | 'vocal_enjoykin' | 'meme_sfx' | 'jam';
+export type TrackType = 'video' | 'beat' | 'melody' | 'vocal_enjoykin' | 'meme_sfx' | 'jam';
 
 export type AssetSourceKind = 'audio' | 'video' | 'generated';
 
@@ -115,6 +115,8 @@ export interface Track {
   pan: number;
   muted: boolean;
   solo: boolean;
+  locked?: boolean;
+  color?: string;
   effects: TrackEffect[];
   eq?: TrackEqSettings;
   compressor?: TrackCompressorSettings;
@@ -134,6 +136,7 @@ export interface JamPadSlot {
 export interface BeatStep {
   active: boolean;
   velocity: number;
+  roll?: 1 | 2 | 3 | 4;
 }
 
 export interface BeatLane {

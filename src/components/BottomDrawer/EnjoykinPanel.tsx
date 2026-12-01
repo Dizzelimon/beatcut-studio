@@ -1,7 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ChevronUp, Mic, Play, Scissors, Sparkles, Wand2 } from 'lucide-react';
+import { Check, Mic, Play, Scissors, Sliders, Sparkles, Wand2 } from 'lucide-react';
 import { AudioEngine } from '@audio/AudioEngine';
 import type { SyllablePitchPlan } from '@audio/dsp/EnjoykinPitchEngine';
+import {
+  DEFAULT_VOCAL_SETTINGS,
+  VOCAL_STUDIO_PRESETS,
+  renderVocalStudioBuffer,
+  type VocalStudioSettings,
+} from '@audio/dsp/VocalStudioEngine';
 import {
   ENJOYKIN_MELODY_PRESETS,
   getScaleNotesInRange,
@@ -19,10 +25,10 @@ import {
   prepareSingingPreview,
   type EnjoykinPreview,
 } from '../../services/enjoykinPreviewService';
+import { registerGeneratedBuffer } from '../../services/mediaService';
 import {
   applyEnjoykinPlanToClip,
   extractClipAudioBuffer,
-  quickAutoTuneClip,
   sliceClipBySyllablesOnTimeline,
 } from '../../services/stage2Service';
 import { importVoiceFile } from '../../services/voiceService';
@@ -36,14 +42,18 @@ export function EnjoykinPanel() {
   const found =
     selectedClipIds.length === 1 ? findClipInProject(project, selectedClipIds[0]) : null;
 
+  const [mode, setMode] = useState<'studio' | 'autotune'>('studio');
+  const [presetId, setPresetId] = useState<string>('studio');
+  const [settings, setSettings] = useState<VocalStudioSettings>(DEFAULT_VOCAL_SETTINGS);
+  const [studioBusy, setStudioBusy] = useState(false);
+
   const [plan, setPlan] = useState<SyllablePitchPlan[]>([]);
-  const [strength, setStrength] = useState(1.0);
+  const [strength, setStrength] = useState(0.75);
   const [melodyId, setMelodyId] = useState(ENJOYKIN_MELODY_PRESETS[0].id);
   const [rhythmicQuantize, setRhythmicQuantize] = useState(false);
   const [stepBeats, setStepBeats] = useState(0.5);
   const [analyzing, setAnalyzing] = useState(false);
   const [recording, setRecording] = useState(false);
-  const [advanced, setAdvanced] = useState(false);
   const [quickBusy, setQuickBusy] = useState(false);
   const [preview, setPreview] = useState<EnjoykinPreview | null>(null);
 
@@ -71,9 +81,9 @@ export function EnjoykinPanel() {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
         <Mic size={26} className="text-track-vocal" />
-        <div className="text-sm font-semibold text-ink">Режим Enjoykin — заставь любую фразу петь</div>
+        <div className="text-sm font-semibold text-ink">Вокал Студия — обработка голоса, FX и автотюн</div>
         <div className="max-w-md text-xs text-mute">
-          Выбери клип с фразой, запиши голос с микрофона или выбери файл — программа сама нарежет слоги и споёт их в тональность.
+          Выбери голосовой клип на таймлайне, запиши голос с микрофона или загрузи файл — применяй студийные пресеты (Рэп, Фонк, Радио, Робот, Космос) или мягкий автотюн в тональность.
         </div>
         {importActions}
         {recorder}
@@ -88,6 +98,52 @@ export function EnjoykinPanel() {
       await AudioEngine.instance.previewAudio(take, undefined, { offset: 0, duration: take.duration, rate: clip.playbackRate });
     } catch {
       toast.error('Не удалось прослушать фразу.');
+    }
+  };
+
+  const renderStudioClip = async (): Promise<AudioBuffer | null> => {
+    const raw = AudioEngine.instance.getBuffer(clip.assetId);
+    if (!raw) {
+      toast.error('Буфер клипа не найден.');
+      return null;
+    }
+    const sliced = extractClipAudioBuffer(raw, clip, project.bpm);
+    return renderVocalStudioBuffer(sliced, settings);
+  };
+
+  const previewStudio = async (): Promise<void> => {
+    setStudioBusy(true);
+    try {
+      const processed = await renderStudioClip();
+      if (processed) await listen(processed);
+    } catch {
+      toast.error('Не удалось обработать вокал.');
+    } finally {
+      setStudioBusy(false);
+    }
+  };
+
+  const applyStudioToClip = async (): Promise<void> => {
+    setStudioBusy(true);
+    try {
+      const processed = await renderStudioClip();
+      if (!processed) return;
+      const store = useProjectStore.getState();
+      const presetName = VOCAL_STUDIO_PRESETS.find((p) => p.id === presetId)?.name ?? 'Вокал FX';
+      store.batchEdits(() => {
+        const generated = registerGeneratedBuffer(`${clip.name} · ${presetName}`, processed);
+        const tailBeats = (processed.duration * project.bpm) / 60;
+        store.replaceClipAsset(clip.id, generated.id, generated.name);
+        store.updateClip(clip.id, {
+          offsetSeconds: 0,
+          durationBeats: clip.loop ? clip.durationBeats : Math.max(clip.durationBeats, tailBeats),
+        });
+      });
+      toast.success(`Обработка «${presetName}» применена к клипу!`);
+    } catch {
+      toast.error('Не удалось применить обработку к клипу.');
+    } finally {
+      setStudioBusy(false);
     }
   };
 
@@ -117,249 +173,280 @@ export function EnjoykinPanel() {
       const built = await buildSyllablePlanAsync(sliced, project.musicalScale);
       if (findClipInProject(useProjectStore.getState().project, clip.id)?.clip !== clip) return;
       setPlan(built);
-      toast.success(`Найдено слогов: ${built.length}. Выбирай мелодию или крути ноты!`);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Ошибка поиска слогов.');
+      toast.success(`Найдено слогов: ${built.length}.`);
+    } catch {
+      toast.error('Не удалось проанализировать слоги.');
     } finally {
       setAnalyzing(false);
     }
   };
 
-  const previewSingleSyllable = async (item: SyllablePitchPlan): Promise<void> => {
+  const applyMelodyPreset = (id: string): void => {
+    setMelodyId(id);
+    const preset = ENJOYKIN_MELODY_PRESETS.find((p) => p.id === id);
+    if (!preset || plan.length === 0) return;
+    setPlan((prev) =>
+      prev.map((item, idx) => ({
+        ...item,
+        targetMidi: scaleDegreeToMidi(project.musicalScale, preset.degrees[idx % preset.degrees.length], 4),
+      })),
+    );
+  };
+
+  const previewCustomPlan = async (): Promise<void> => {
     const buffer = AudioEngine.instance.getBuffer(clip.assetId);
-    if (!buffer) return;
+    if (!buffer || plan.length === 0) return;
+    setQuickBusy(true);
     try {
       const sliced = extractClipAudioBuffer(buffer, clip, project.bpm);
-      const start = Math.max(0, Math.floor(item.startSeconds * sliced.sampleRate));
-      const end = Math.min(sliced.length, Math.ceil(item.endSeconds * sliced.sampleRate));
-      if (end - start < 64) return;
-      const single = new AudioBuffer({ sampleRate: sliced.sampleRate, length: end - start, numberOfChannels: sliced.numberOfChannels });
-      for (let c = 0; c < sliced.numberOfChannels; c++) {
-        single.getChannelData(c).set(sliced.getChannelData(c).subarray(start, end));
-      }
-      const rendered = await renderSyllablePlanAsync(
-        single,
-        [{ startSeconds: 0, endSeconds: single.duration, detectedMidi: item.detectedMidi, targetMidi: item.targetMidi }],
-        strength,
-      );
-      await AudioEngine.instance.previewAudio(rendered);
+      const rendered = await renderSyllablePlanAsync(sliced, plan, strength, project.bpm, rhythmicQuantize ? stepBeats : undefined);
+      await listen(rendered);
     } catch {
-      /* ignore */
+      toast.error('Не удалось прослушать автотюн.');
+    } finally {
+      setQuickBusy(false);
     }
-  };
-
-  const shiftSyllableInScale = (index: number, deltaSteps: number): void => {
-    if (scaleNotes.length === 0) return;
-    setPlan((prev) =>
-      prev.map((item, i) => {
-        if (i !== index) return item;
-        let curIdx = scaleNotes.findIndex((n) => n.midi >= item.targetMidi);
-        if (curIdx < 0) curIdx = scaleNotes.length - 1;
-        const nextIdx = Math.max(0, Math.min(scaleNotes.length - 1, curIdx + deltaSteps));
-        return { ...item, targetMidi: scaleNotes[nextIdx].midi };
-      }),
-    );
-  };
-
-  const applyMelodyPreset = (degrees: number[]): void => {
-    if (plan.length === 0) {
-      toast.info('Сначала нажми «1. Найти слоги».');
-      return;
-    }
-    setPlan((prev) =>
-      prev.map((item, i) => {
-        const deg = degrees[i % degrees.length];
-        return { ...item, targetMidi: scaleDegreeToMidi(project.musicalScale, deg, 3) };
-      }),
-    );
   };
 
   return (
-    <div className="flex h-full flex-col gap-2.5 overflow-y-auto">
-      {recorder}
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-bg p-2.5">
-        <select
-          aria-label="Выбор мелодии"
-          value={melodyId}
-          onChange={(e) => setMelodyId(e.target.value)}
-          className="rounded-lg border border-line bg-panel2 px-2 py-1.5 text-xs text-ink"
-        >
-          {ENJOYKIN_MELODY_PRESETS.map((p) => (
-            <option key={p.id} value={p.id}>{p.label}</option>
-          ))}
-        </select>
-
-        <label className="flex items-center gap-1.5 text-xs text-mute" title="Расставить слоги точно в ритм трека (эффект YTPMV / Enjoykin)">
-          <input
-            type="checkbox"
-            checked={rhythmicQuantize}
-            onChange={(e) => setRhythmicQuantize(e.target.checked)}
-            className="accent-track-vocal"
-          />
-          <span>В ритм</span>
-        </label>
-        {rhythmicQuantize && (
-          <select
-            aria-label="Шаг ритмизации"
-            value={stepBeats}
-            onChange={(e) => setStepBeats(Number(e.target.value))}
-            className="rounded-lg border border-line bg-panel2 px-1.5 py-1 text-xs text-ink"
-          >
-            <option value={0.25}>¼ доли (быстро)</option>
-            <option value={0.5}>½ доли (средне)</option>
-            <option value={1}>1 доля (медленно)</option>
-          </select>
-        )}
-
-        <button type="button" disabled={quickBusy || enjoykinBusy} onClick={() => void sing()} className="inline-flex items-center gap-1.5 rounded-lg bg-track-vocal px-3 py-2 text-xs font-bold text-white disabled:opacity-50">
-          <Sparkles size={14} /> {quickBusy ? 'Готовлю мелодию…' : 'Спеть фразу'}
-        </button>
-
-        {activePreview && (
-          <>
-            <button type="button" onClick={() => void listen(activePreview.original)} className="rounded-lg bg-panel2 px-2 py-2 text-xs hover:bg-line">Оригинал</button>
-            <button type="button" onClick={() => void listen(activePreview.voice)} className="rounded-lg bg-panel2 px-2 py-2 text-xs hover:bg-line">Результат</button>
-            <button type="button" onClick={() => applySingingPreview(activePreview)} className="rounded-lg bg-accent px-3 py-2 text-xs font-semibold text-white">Применить к клипу</button>
-          </>
-        )}
-        <button type="button" aria-expanded={advanced} onClick={() => setAdvanced(!advanced)} className="ml-auto rounded-lg bg-panel2 px-2 py-2 text-xs hover:bg-line">
-          {advanced ? 'Скрыть слоги' : 'Настроить слоги'}
-        </button>
-      </div>
-
-      {!advanced && <p className="px-2 text-xs text-mute">Клип «{clip.name}». Выбери мелодию, при желании включи «В ритм» и нажми «Спеть фразу».</p>}
-      {!advanced && importActions}
-
-      {advanced && <>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
+    <div className="flex h-full min-h-0 flex-col gap-2 overflow-y-auto pr-1 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2">
+        <div className="flex items-center gap-2">
+          <Mic size={15} className="text-track-vocal" />
+          <span className="font-bold text-ink">Вокал Студия · {clip.name}</span>
+          <div className="ml-2 flex rounded-lg bg-bg p-0.5">
             <button
               type="button"
-              disabled={analyzing || enjoykinBusy}
-              onClick={() => void analyzeSyllables()}
-              className="flex items-center gap-1.5 rounded-lg bg-track-vocal px-3 py-1.5 text-xs font-bold text-white hover:opacity-90 disabled:opacity-50"
+              onClick={() => setMode('studio')}
+              className={`rounded-md px-2.5 py-1 text-[11px] font-semibold ${mode === 'studio' ? 'bg-track-vocal text-white' : 'text-mute hover:text-ink'}`}
             >
-              <Mic size={14} />
-              <span>{analyzing ? 'Ищу слоги...' : '1. Найти слоги'}</span>
+              <Sliders size={11} className="mr-1 inline" /> Обработка и FX
             </button>
-
             <button
               type="button"
-              disabled={enjoykinBusy}
-              onClick={() => void quickAutoTuneClip(clip.id, strength)}
-              className="flex items-center gap-1.5 rounded-lg bg-panel2 px-3 py-1.5 text-xs font-semibold text-ink hover:bg-line disabled:opacity-50"
+              onClick={() => setMode('autotune')}
+              className={`rounded-md px-2.5 py-1 text-[11px] font-semibold ${mode === 'autotune' ? 'bg-accent text-white' : 'text-mute hover:text-ink'}`}
             >
-              <Wand2 size={14} className="text-track-sfx" />
-              <span>Автотюн в 1 клик</span>
-            </button>
-
-            <button
-              type="button"
-              disabled={enjoykinBusy}
-              onClick={() => void sliceClipBySyllablesOnTimeline(clip.id)}
-              className="flex items-center gap-1.5 rounded-lg bg-panel2 px-2.5 py-1.5 text-xs font-semibold text-ink hover:bg-line disabled:opacity-50"
-            >
-              <Scissors size={13} />
-              <span>Нарезать на таймлайне</span>
-            </button>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <label className="flex items-center gap-2 text-xs text-mute">
-              <span>Сила</span>
-              <input
-                type="range"
-                className="bc-range w-24"
-                min={0.2}
-                max={1}
-                step={0.05}
-                value={strength}
-                onChange={(e) => setStrength(Number(e.target.value))}
-              />
-              <span className="w-9 font-mono text-ink">{Math.round(strength * 100)}%</span>
-            </label>
-
-            <button
-              type="button"
-              disabled={plan.length === 0 || enjoykinBusy}
-              onClick={() => void applyEnjoykinPlanToClip(clip.id, plan, strength, 'Enjoykin', rhythmicQuantize, stepBeats)}
-              className="flex items-center gap-1.5 rounded-lg bg-accent px-3.5 py-1.5 text-xs font-bold text-white hover:opacity-90 disabled:opacity-40"
-            >
-              <Sparkles size={14} />
-              <span>{enjoykinBusy ? 'Обрабатываю...' : 'Применить ноты'}</span>
+              <Sparkles size={11} className="mr-1 inline" /> Мягкий Автотюн
             </button>
           </div>
         </div>
+        {importActions}
+      </div>
 
-        {plan.length > 0 ? (
-          <div className="flex min-h-0 flex-1 flex-col gap-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] text-mute">Мелодии ({project.musicalScale.label}):</span>
-              {ENJOYKIN_MELODY_PRESETS.map((preset) => (
+      {mode === 'studio' ? (
+        <div className="grid gap-3 md:grid-cols-[1fr_1.2fr]">
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-semibold text-mute">Готовые голосовые пресеты (1 клик)</div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {VOCAL_STUDIO_PRESETS.map((preset) => (
                 <button
                   key={preset.id}
                   type="button"
-                  onClick={() => applyMelodyPreset(preset.degrees)}
-                  className="rounded-md bg-panel2 px-2 py-1 text-[11px] font-medium text-ink hover:bg-accent hover:text-white"
+                  onClick={() => {
+                    setPresetId(preset.id);
+                    setSettings({ ...preset.settings });
+                  }}
+                  className={`rounded-xl border p-2 text-left transition-colors ${
+                    presetId === preset.id
+                      ? 'border-track-vocal bg-track-vocal/15 text-ink'
+                      : 'border-line bg-bg text-ink hover:bg-panel2'
+                  }`}
                 >
-                  {preset.label}
+                  <div className="font-bold">{preset.name}</div>
+                  <div className="mt-0.5 text-[10px] text-mute">{preset.desc}</div>
                 </button>
               ))}
             </div>
+          </div>
 
-            <div className="flex flex-1 gap-2 overflow-x-auto pb-1">
-              {plan.map((item, idx) => (
-                <div
-                  key={`${item.startSeconds}-${idx}`}
-                  className="flex w-24 shrink-0 flex-col items-center justify-between rounded-xl border border-line bg-bg p-2"
-                >
-                  <div className="flex w-full items-center justify-between text-[10px] font-semibold text-mute">
-                    <span>Слог {idx + 1}</span>
-                    <button
-                      type="button"
-                      title="Прослушать этот слог"
-                      onClick={() => void previewSingleSyllable(item)}
-                      className="rounded p-0.5 text-ink hover:bg-panel2"
-                    >
-                      <Play size={10} />
-                    </button>
-                  </div>
+          <div className="flex flex-col justify-between gap-2 rounded-xl border border-line bg-bg p-3">
+            <div className="grid grid-cols-2 gap-x-3 gap-y-2">
+              <label className="grid gap-0.5">
+                <span className="flex justify-between text-[11px] text-mute">
+                  <span>Тон (Питч)</span>
+                  <strong className="font-mono text-ink">{settings.pitchSemitones > 0 ? `+${settings.pitchSemitones}` : settings.pitchSemitones} п/т</strong>
+                </span>
+                <input type="range" className="bc-range" min={-12} max={12} step={1} value={settings.pitchSemitones}
+                  onChange={(e) => setSettings({ ...settings, pitchSemitones: Number(e.target.value) })} />
+              </label>
+              <label className="grid gap-0.5">
+                <span className="flex justify-between text-[11px] text-mute">
+                  <span>Яркость (EQ)</span>
+                  <strong className="font-mono text-ink">{settings.toneDb > 0 ? `+${settings.toneDb}` : settings.toneDb} дБ</strong>
+                </span>
+                <input type="range" className="bc-range" min={-6} max={6} step={0.5} value={settings.toneDb}
+                  onChange={(e) => setSettings({ ...settings, toneDb: Number(e.target.value) })} />
+              </label>
+              <label className="grid gap-0.5">
+                <span className="flex justify-between text-[11px] text-mute">
+                  <span>Компрессор</span>
+                  <strong className="font-mono text-ink">{Math.round(settings.compression * 100)}%</strong>
+                </span>
+                <input type="range" className="bc-range" min={0} max={1} step={0.05} value={settings.compression}
+                  onChange={(e) => setSettings({ ...settings, compression: Number(e.target.value) })} />
+              </label>
+              <label className="grid gap-0.5">
+                <span className="flex justify-between text-[11px] text-mute">
+                  <span>Сатурация</span>
+                  <strong className="font-mono text-ink">{Math.round(settings.drive * 100)}%</strong>
+                </span>
+                <input type="range" className="bc-range" min={0} max={1} step={0.05} value={settings.drive}
+                  onChange={(e) => setSettings({ ...settings, drive: Number(e.target.value) })} />
+              </label>
+              <label className="grid gap-0.5">
+                <span className="flex justify-between text-[11px] text-mute">
+                  <span>Реверберация</span>
+                  <strong className="font-mono text-ink">{Math.round(settings.reverb * 100)}%</strong>
+                </span>
+                <input type="range" className="bc-range" min={0} max={1} step={0.05} value={settings.reverb}
+                  onChange={(e) => setSettings({ ...settings, reverb: Number(e.target.value) })} />
+              </label>
+              <label className="grid gap-0.5">
+                <span className="flex justify-between text-[11px] text-mute">
+                  <span>Дилей (Эхо)</span>
+                  <strong className="font-mono text-ink">{Math.round(settings.delay * 100)}%</strong>
+                </span>
+                <input type="range" className="bc-range" min={0} max={1} step={0.05} value={settings.delay}
+                  onChange={(e) => setSettings({ ...settings, delay: Number(e.target.value) })} />
+              </label>
+              <label className="grid gap-0.5">
+                <span className="flex justify-between text-[11px] text-mute">
+                  <span>Хорус</span>
+                  <strong className="font-mono text-ink">{Math.round(settings.chorus * 100)}%</strong>
+                </span>
+                <input type="range" className="bc-range" min={0} max={1} step={0.05} value={settings.chorus}
+                  onChange={(e) => setSettings({ ...settings, chorus: Number(e.target.value) })} />
+              </label>
+              <div className="flex items-center gap-3 pt-2">
+                <label className="flex items-center gap-1.5 text-[11px]">
+                  <input type="checkbox" className="accent-accent" checked={settings.radio}
+                    onChange={(e) => setSettings({ ...settings, radio: e.target.checked })} />
+                  <span>Радио / Мегафон</span>
+                </label>
+                <label className="flex items-center gap-1.5 text-[11px]">
+                  <input type="checkbox" className="accent-accent" checked={settings.robot}
+                    onChange={(e) => setSettings({ ...settings, robot: e.target.checked })} />
+                  <span>Робот</span>
+                </label>
+              </div>
+            </div>
 
-                  <button
-                    type="button"
-                    onClick={() => shiftSyllableInScale(idx, 1)}
-                    title="Нота выше по гамме"
-                    className="flex h-6 w-full items-center justify-center rounded bg-panel2 text-ink hover:bg-line"
-                  >
-                    <ChevronUp size={14} />
-                  </button>
-
-                  <div className="font-mono text-base font-bold text-track-vocal">
-                    {midiToNoteName(item.targetMidi)}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => shiftSyllableInScale(idx, -1)}
-                    title="Нота ниже по гамме"
-                    className="flex h-6 w-full items-center justify-center rounded bg-panel2 text-ink hover:bg-line"
-                  >
-                    <ChevronDown size={14} />
-                  </button>
-
-                  <div className="font-mono text-[10px] text-mute">
-                    {(item.endSeconds - item.startSeconds).toFixed(2)}с
-                  </div>
-                </div>
-              ))}
+            <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2.5">
+              <button
+                type="button"
+                disabled={studioBusy}
+                onClick={() => void previewStudio()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-panel2 px-3 py-2 text-xs font-semibold hover:bg-line disabled:opacity-50"
+              >
+                <Play size={13} /> {studioBusy ? 'Обработка…' : 'Прослушать'}
+              </button>
+              <button
+                type="button"
+                disabled={studioBusy}
+                onClick={() => void applyStudioToClip()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-track-vocal px-3.5 py-2 text-xs font-bold text-white hover:opacity-90 disabled:opacity-50"
+              >
+                <Check size={13} /> Применить к клипу
+              </button>
+              <button
+                type="button"
+                onClick={() => void sliceClipBySyllablesOnTimeline(clip.id)}
+                className="ml-auto inline-flex items-center gap-1.5 rounded-lg bg-panel2 px-2.5 py-2 text-xs font-semibold text-mute hover:bg-line hover:text-ink"
+              >
+                <Scissors size={12} /> Нарезать по слогам
+              </button>
             </div>
           </div>
-        ) : (
-          <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-line bg-bg/50 px-4 text-center text-xs text-mute">
-            Клип «{clip.name}» готов. Нажми <strong className="mx-1 text-ink">«1. Найти слоги»</strong>, чтобы разбить речь на ноты и задать мелодию, или <strong className="mx-1 text-ink">«Автотюн в 1 клик»</strong>.
+        </div>
+      ) : (
+        <div className="space-y-2 rounded-xl border border-line bg-bg p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-1.5">
+              <span className="text-mute">Мелодия ({project.musicalScale.label}):</span>
+              <select
+                value={melodyId}
+                onChange={(e) => applyMelodyPreset(e.target.value)}
+                className="rounded-lg border border-line bg-panel2 px-2 py-1 text-xs text-ink"
+              >
+                {ENJOYKIN_MELODY_PRESETS.map((p) => (
+                  <option key={p.id} value={p.id}>{p.name}</option>
+                ))}
+              </select>
+            </label>
+            <label className="flex items-center gap-1.5">
+              <span className="text-mute">Сила:</span>
+              <input type="range" className="bc-range w-24" min={0.2} max={1} step={0.05} value={strength}
+                onChange={(e) => setStrength(Number(e.target.value))} />
+              <span className="font-mono">{Math.round(strength * 100)}%</span>
+            </label>
+            <label className="flex items-center gap-1.5">
+              <input type="checkbox" className="accent-accent" checked={rhythmicQuantize}
+                onChange={(e) => setRhythmicQuantize(e.target.checked)} />
+              <span>Выровнять в ритм</span>
+            </label>
+            {rhythmicQuantize && (
+              <select value={stepBeats} onChange={(e) => setStepBeats(Number(e.target.value))}
+                className="rounded-lg border border-line bg-panel2 px-2 py-1 text-xs text-ink">
+                <option value={0.25}>1/16</option>
+                <option value={0.5}>1/8</option>
+                <option value={1}>1/4</option>
+              </select>
+            )}
           </div>
-        )}
-      </>}
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" disabled={quickBusy || enjoykinBusy} onClick={() => void sing()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">
+              <Wand2 size={13} /> {quickBusy ? 'Считаю…' : 'Прослушать автотюн'}
+            </button>
+            {activePreview && (
+              <button type="button" onClick={() => { applySingingPreview(activePreview); setPreview(null); }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-track-vocal px-3 py-1.5 text-xs font-bold text-white">
+                <Check size={13} /> Применить к клипу
+              </button>
+            )}
+            <button type="button" disabled={analyzing} onClick={() => void analyzeSyllables()}
+              className="rounded-lg bg-panel2 px-3 py-1.5 text-xs font-semibold hover:bg-line">
+              {analyzing ? 'Анализ…' : 'Редактор слогов'}
+            </button>
+          </div>
+          {plan.length > 0 && (
+            <div className="space-y-2 border-t border-line pt-2">
+              <div className="flex flex-wrap gap-1.5">
+                {plan.map((item, idx) => (
+                  <label key={idx} className="grid gap-0.5 rounded-lg bg-panel2 p-1.5 text-[10px]">
+                    <span className="text-mute">Слог {idx + 1}</span>
+                    <select
+                      value={item.targetMidi}
+                      onChange={(e) => {
+                        const midi = Number(e.target.value);
+                        setPlan((prev) => prev.map((it, i) => (i === idx ? { ...it, targetMidi: midi } : it)));
+                      }}
+                      className="rounded border border-line bg-bg px-1 py-0.5 text-xs text-ink"
+                    >
+                      {scaleNotes.map((n) => (
+                        <option key={n.midi} value={n.midi}>{midiToNoteName(n.midi)}</option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+              </div>
+              <div className="flex gap-2">
+                <button type="button" disabled={quickBusy} onClick={() => void previewCustomPlan()}
+                  className="rounded-lg bg-panel2 px-2.5 py-1 text-xs font-semibold hover:bg-line">
+                  Прослушать слоги
+                </button>
+                <button type="button" disabled={enjoykinBusy}
+                  onClick={() => void applyEnjoykinPlanToClip(clip.id, plan, strength, rhythmicQuantize ? stepBeats : undefined)}
+                  className="rounded-lg bg-accent px-2.5 py-1 text-xs font-bold text-white">
+                  Применить слоги
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+      {recorder}
     </div>
   );
 }

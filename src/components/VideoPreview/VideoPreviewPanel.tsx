@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Film, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
+import { Download, Film, Scissors, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
+import { detectBeatCutPointsSeconds } from '@audio/dsp/SmartStudioTools';
+import { toast } from '@store/useUIStore';
 import { AudioEngine } from '@audio/AudioEngine';
 import type { AudioClip, MediaAsset, VideoFilterPreset } from '@shared/types/project';
 import { useProjectStore } from '@store/useProjectStore';
@@ -95,6 +97,86 @@ export function VideoPreviewPanel() {
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
   }, [active?.clip.video?.pulseToBeat, status]);
+
+
+  const runAutoBeatCut = (): void => {
+    const store = useProjectStore.getState();
+    const curProject = store.project;
+    const byId = new Map(curProject.assets.map((a) => [a.id, a]));
+
+    // Find target video clip (active at playhead or first video clip on timeline)
+    let targetVideo: AudioClip | null = active?.clip ?? null;
+    if (!targetVideo) {
+      for (const tr of curProject.tracks) {
+        if (tr.muted || tr.locked) continue;
+        const foundVid = tr.clips.find((c) => byId.get(c.assetId)?.sourceKind === 'video');
+        if (foundVid) { targetVideo = foundVid; break; }
+      }
+    }
+    if (!targetVideo) {
+      toast.info('Добавь видео на таймлайн, чтобы запустить авто-монтаж под бит.');
+      return;
+    }
+
+    // Find best audio clip for beat detection (prefer non-video music track, fallback to video's own audio)
+    let beatClip: AudioClip | null = null;
+    for (const tr of curProject.tracks) {
+      if (tr.muted) continue;
+      for (const c of tr.clips) {
+        const a = byId.get(c.assetId);
+        if (a && a.sourceKind !== 'video' && AudioEngine.instance.hasBuffer(a.id)) {
+          if (!beatClip || c.durationBeats > beatClip.durationBeats) beatClip = c;
+        }
+      }
+    }
+    const sourceClip = beatClip ?? targetVideo;
+    const audioBuf = AudioEngine.instance.getBuffer(sourceClip.assetId);
+    if (!audioBuf) {
+      toast.error('Аудио для анализа ритма ещё не загружено.');
+      return;
+    }
+
+    const cutSecs = detectBeatCutPointsSeconds(audioBuf, 0.55, 1.45);
+    const spb = 60 / curProject.bpm;
+    const cutBeats = cutSecs
+      .map((sec) => sourceClip.startBeat + (sec - sourceClip.offsetSeconds) / (spb * (sourceClip.playbackRate || 1)))
+      .filter((b) => b > targetVideo!.startBeat + 0.35 && b < targetVideo!.startBeat + targetVideo!.durationBeats - 0.35)
+      .slice(0, 48);
+
+    if (cutBeats.length === 0) {
+      toast.info('Сильных ударов ритма в пределах видеоклипа не найдено.');
+      return;
+    }
+
+    const zooms = [1.0, 1.14, 1.06, 1.22];
+    const filters: VideoFilterPreset[] = ['none', 'vivid', 'contrast', 'none'];
+    let curId = targetVideo.id;
+    const createdIds: string[] = [curId];
+
+    store.batchEdits(() => {
+      for (const b of cutBeats) {
+        const res = store.splitClip(curId, b);
+        if (!res) break;
+        curId = res[1];
+        createdIds.push(curId);
+      }
+      createdIds.forEach((cid, i) => {
+        store.updateClip(cid, {
+          video: {
+            enabled: true,
+            ...(targetVideo!.video ?? {}),
+            pulseToBeat: true,
+            zoom: zooms[i % zooms.length],
+            filter: targetVideo!.video?.filter && targetVideo!.video.filter !== 'none'
+              ? targetVideo!.video.filter
+              : filters[i % filters.length],
+          },
+        });
+      });
+    });
+
+    toast.success(`Авто-монтаж под бит: сделано ${createdIds.length} склеек с динамическим зумом!`);
+  };
 
   const aspectClass =
     videoAspect === '9:16'
@@ -269,9 +351,19 @@ export function VideoPreviewPanel() {
 
         <button
           type="button"
+          onClick={runAutoBeatCut}
+          title="Автоматически нарезать видео на сильных ударах бита и добавить динамический зум-пульс"
+          className="mt-auto flex items-center justify-center gap-2 rounded-xl border border-purple-500/40 bg-purple-500/15 px-3 py-2 text-xs font-bold text-purple-200 hover:bg-purple-500/25"
+        >
+          <Scissors size={14} />
+          <span>Авто-монтаж под бит (BeatCut AI)</span>
+        </button>
+
+        <button
+          type="button"
           disabled={exporting}
           onClick={() => void exportProjectVideoMp4()}
-          className="mt-auto flex items-center justify-center gap-2 rounded-xl bg-accent px-3 py-2.5 text-xs font-bold text-white hover:opacity-90 disabled:opacity-50"
+          className="flex items-center justify-center gap-2 rounded-xl bg-accent px-3 py-2.5 text-xs font-bold text-white hover:opacity-90 disabled:opacity-50"
         >
           <Download size={14} />
           <span>{exporting ? 'Собираю видео…' : 'Экспорт видео MP4 (с новым звуком)'}</span>

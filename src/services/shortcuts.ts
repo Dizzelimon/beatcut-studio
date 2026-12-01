@@ -66,15 +66,23 @@ export function installShortcuts(): () => void {
         const store = useProjectStore.getState();
         const beat = useTransportStore.getState().positionBeat;
         const selection: string[] = [];
+        const unlocked = new Set(store.project.tracks.filter((t) => !t.locked).flatMap((t) => t.clips.map((c) => c.id)));
         store.batchEdits(() => {
-          for (const id of new Set(selected)) selection.push(store.splitClip(id, beat)?.[1] ?? id);
+          for (const id of new Set(selected)) {
+            selection.push(unlocked.has(id) ? (store.splitClip(id, beat)?.[1] ?? id) : id);
+          }
         });
         ui.setSelection(selection);
       }
     } else if (!ctrl && (key === 'delete' || key === 'backspace') && selected.length > 0) {
       e.preventDefault();
-      useProjectStore.getState().removeClips(selected);
-      ui.setSelection([]);
+      const store = useProjectStore.getState();
+      const unlocked = new Set(store.project.tracks.filter((t) => !t.locked).flatMap((t) => t.clips.map((c) => c.id)));
+      const removable = selected.filter((id) => unlocked.has(id));
+      if (removable.length > 0) {
+        store.removeClips(removable);
+        ui.setSelection(selected.filter((id) => !unlocked.has(id)));
+      }
     } else if (!ctrl && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && selected.length > 0) {
       e.preventDefault();
       const store = useProjectStore.getState();

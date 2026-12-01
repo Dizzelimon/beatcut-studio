@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ChevronDown, ChevronUp, Drum, Grid3x3, Mic, Piano, Sliders, SlidersHorizontal } from 'lucide-react';
+import { ChevronDown, ChevronUp, Drum, Grid3x3, Mic, Piano, Sliders, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { useUIStore, type DrawerTab } from '@store/useUIStore';
 import { BeatMakerPanel } from './BeatMakerPanel';
 import { ClipInspector } from './ClipInspector';
@@ -7,14 +7,16 @@ import { EnjoykinPanel } from './EnjoykinPanel';
 import { InstrumentPanel } from './InstrumentPanel';
 import { JamPadsPanel } from './JamPadsPanel';
 import { MixerPanel } from './MixerPanel';
+import { SoundForgePanel } from './SoundForgePanel';
 
 const TABS: Array<{ id: DrawerTab; label: string; icon: ReactNode; color: string }> = [
   { id: 'clip', label: 'Свойства клипа', icon: <Sliders size={14} />, color: 'text-ink' },
   { id: 'mixer', label: 'Микшер и EQ', icon: <SlidersHorizontal size={14} />, color: 'text-accent' },
   { id: 'instrument', label: 'Синтезатор', icon: <Piano size={14} />, color: 'text-track-melody' },
+  { id: 'forge', label: 'Генератор звуков', icon: <Sparkles size={14} />, color: 'text-sky-400' },
   { id: 'beat', label: 'Бит-машина', icon: <Drum size={14} />, color: 'text-track-beat' },
   { id: 'pads', label: 'Jam Pads (Incredibox)', icon: <Grid3x3 size={14} />, color: 'text-track-jam' },
-  { id: 'enjoykin', label: 'Режим Enjoykin (Голос)', icon: <Mic size={14} />, color: 'text-track-vocal' },
+  { id: 'enjoykin', label: 'Вокал Студия', icon: <Mic size={14} />, color: 'text-track-vocal' },
 ];
 
 export function BottomDrawer({ visible }: { visible: boolean }) {
@@ -66,6 +68,7 @@ export function BottomDrawer({ visible }: { visible: boolean }) {
         <div className="min-h-0 flex-1 p-3">
           {drawerTab === 'clip' && <ClipInspector />}
           {drawerTab === 'mixer' && <MixerPanel />}
+          {drawerTab === 'forge' && <SoundForgePanel />}
           {drawerTab === 'beat' && <BeatMakerPanel />}
           {drawerTab === 'pads' && <JamPadsPanel />}
           {drawerTab === 'enjoykin' && <EnjoykinPanel />}

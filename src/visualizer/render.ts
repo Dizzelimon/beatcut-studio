@@ -189,7 +189,7 @@ export class VisualizerRenderer {
       } else {
         return null;
       }
-   this.fxCtx = this.fxCanvas.getContext('2d') as Painter | null;
+      this.fxCtx = this.fxCanvas.getContext('2d') as Painter | null;
     }
     return this.fxCtx;
   }
@@ -233,7 +233,16 @@ export class VisualizerRenderer {
     }
 
     if (scene.backgroundGradient) {
-      const gradient = ctx.createLinearGradient(0, 0, width * .87, height);
+      let x0 = 0, y0 = 0, x1 = width * .87, y1 = height;
+      if (scene.backgroundAnimated) {
+        const angle = this.time * 0.45;
+        const r = Math.hypot(width, height) * 0.52;
+        x0 = width / 2 - Math.cos(angle) * r;
+        y0 = height / 2 - Math.sin(angle) * r;
+        x1 = width / 2 + Math.cos(angle) * r;
+        y1 = height / 2 + Math.sin(angle) * r;
+      }
+      const gradient = ctx.createLinearGradient(x0, y0, x1, y1);
       gradient.addColorStop(0, scene.background);
       gradient.addColorStop(1, scene.backgroundEnd);
       ctx.fillStyle = gradient;
@@ -258,7 +267,7 @@ export class VisualizerRenderer {
     // Global bass energy for camera shake, bass zoom, flash, RGB split
     let bassRaw = 0;
     for (let i = 0; i < 8; i++) bassRaw = Math.max(bassRaw, sampleBand(signal, 'bass', i, 8));
-    const bassAlpha = 1 - Math.exp(-dt / (bassRaw > this.bassSmooth ? 0.025 : 0.11));
+    const bassAlpha = 1 - Math.exp(-dt / (bassRaw > this.bassSmooth ? 0.008 : 0.095));
     this.bassPrev = this.bassSmooth;
     this.bassSmooth += (bassRaw - this.bassSmooth) * bassAlpha;
     const bassHit = Math.max(0, this.bassSmooth - this.bassPrev * 0.82);
@@ -270,6 +279,7 @@ export class VisualizerRenderer {
     const fxScanlines = clamp(scene.fxScanlines ?? 0, 0, 1);
     const fxHueCycle = clamp(scene.fxHueCycle ?? 0, 0, 2);
     const fxFlash = clamp(scene.fxFlash ?? 0, 0, 1);
+    const fxGlitch = clamp(scene.fxGlitch ?? 0, 0, 1);
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalCompositeOperation = 'source-over';
@@ -320,7 +330,8 @@ export class VisualizerRenderer {
       for (let i = 0; i < levels.length; i++) {
         const raw = sampleBand(signal, layer.band, i, levels.length);
         const target = clamp((raw - layer.threshold) * layer.sensitivity, 0, 1);
-        const response = 1 - Math.exp(-dt / ((target > levels[i] ? .025 : .06) + layer.smoothing ** 2 * .52));
+        const tau = target > levels[i] ? (0.008 + layer.smoothing * 0.018) : (0.045 + layer.smoothing ** 2 * 0.42);
+        const response = 1 - Math.exp(-dt / tau);
         levels[i] += (target - levels[i]) * response;
         if (levels[i] >= peaks[i]) peaks[i] = levels[i];
         else peaks[i] = Math.max(levels[i], peaks[i] - dt * 0.65);
@@ -380,6 +391,34 @@ export class VisualizerRenderer {
           ctx.drawImage(this.fxCanvas as CanvasImageSource, -shift, 0);
           ctx.restore();
         }
+      }
+    }
+
+    // VHS / Cyberpunk horizontal slice glitch blocks on beats
+    if (fxGlitch > 0 && this.bassSmooth > 0.16 && !options?.transparentOutput) {
+      const fx = this.ensureFxBuffer(width, height);
+      if (fx && this.fxCanvas) {
+        fx.setTransform(1, 0, 0, 1, 0, 0);
+        fx.globalCompositeOperation = 'source-over';
+        fx.globalAlpha = 1;
+        fx.clearRect(0, 0, width, height);
+        fx.drawImage(ctx.canvas as CanvasImageSource, 0, 0);
+        const slices = Math.max(2, Math.floor(fxGlitch * 9 * this.bassSmooth));
+        const seedBase = Math.floor(timestamp * 24);
+        ctx.save();
+        for (let s = 0; s < slices; s++) {
+          const h1 = Math.abs(Math.sin(seedBase * 12.9898 + s * 78.233)) % 1;
+          const h2 = Math.abs(Math.sin(seedBase * 39.346 + s * 11.135)) % 1;
+          const sy = Math.floor(h1 * height * 0.9);
+          const sh = Math.max(4, Math.floor((0.015 + h2 * 0.055) * height));
+          const shift = Math.round((h2 - 0.5) * width * 0.09 * fxGlitch * this.bassSmooth);
+          ctx.drawImage(this.fxCanvas as CanvasImageSource, 0, sy, width, sh, shift, sy, width, sh);
+          if (s % 2 === 0) {
+            ctx.fillStyle = s % 4 === 0 ? 'rgba(0,240,255,0.22)' : 'rgba(255,0,110,0.22)';
+            ctx.fillRect(0, sy, width, Math.max(2, Math.floor(sh * 0.25)));
+          }
+        }
+        ctx.restore();
       }
     }
 
@@ -814,6 +853,73 @@ export class VisualizerRenderer {
         break;
       }
 
+      case 'starfield': {
+        const n = Math.max(16, levels.length);
+        const speed = (0.35 + Math.abs(layer.motion) * 0.9) * (1 + energy * 1.45 * layer.width);
+        const fov = Math.min(width, height) * 0.85 * layer.scale;
+        ctx.lineWidth = Math.max(1, size * 0.0022 * layer.thickness);
+        for (let i = 0; i < n; i++) {
+          const a = i * 2.39996323;
+          const r = 0.14 + ((i * 73) % 100) / 100 * 0.86;
+          const sx = Math.cos(a) * r;
+          const sy = Math.sin(a) * r;
+          const z = 1 - (((i / n) + time * speed * 0.38) % 1);
+          const zPrev = Math.min(1, z + 0.035 + energy * 0.075 * layer.width);
+          const px = (sx / Math.max(0.04, z)) * fov;
+          const py = (sy / Math.max(0.04, z)) * fov;
+          const ox = (sx / Math.max(0.04, zPrev)) * fov;
+          const oy = (sy / Math.max(0.04, zPrev)) * fov;
+          if (Math.abs(px) > width && Math.abs(py) > height) continue;
+          ctx.moveTo(ox, oy);
+          ctx.lineTo(px, py);
+        }
+        paintPath(ctx, false, glow * 0.7);
+        break;
+      }
+
+      case 'embers': {
+        const n = Math.max(12, levels.length);
+        const speed = 0.18 + Math.abs(layer.motion) * 0.48;
+        const spanW = width * 0.95;
+        const spanH = height * 1.1;
+        for (let i = 0; i < n; i++) {
+          const seed = (i * 0.6180339887) % 1;
+          const life = (seed + time * speed * (0.55 + (i % 5) * 0.14)) % 1;
+          const xBase = (((i * 37) % 97) / 97 - 0.5) * spanW;
+          const wind = Math.sin(time * 2.2 + i * 1.7) * size * 0.045;
+          const x = xBase + wind;
+          const y = (0.5 - life) * spanH;
+          const fade = Math.sin(life * Math.PI);
+          const dot = size * (0.002 + (i % 6) * 0.0008 + levels[i] * 0.0085 * layer.width) * layer.thickness * fade;
+          if (dot < 0.4) continue;
+          ctx.moveTo(x + dot, y);
+          ctx.arc(x, y, dot, 0, TAU);
+        }
+        paintPath(ctx, true, glow * 0.8);
+        break;
+      }
+
+      case 'radialWave': {
+        const n = Math.max(32, Math.min(192, levels.length));
+        const baseR = size * 0.28;
+        for (const sign of layer.mirror ? [1, -1] : [1]) {
+          ctx.beginPath();
+          for (let i = 0; i <= n; i++) {
+            const idx = i % n;
+            const theta = (idx / n) * TAU - Math.PI / 2;
+            const wVal = sourceWaveform(signal, idx, n, layer);
+            const r = baseR + sign * wVal * size * 0.14 * layer.width;
+            const x = Math.cos(theta) * r;
+            const y = Math.sin(theta) * r;
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.closePath();
+          paintPath(ctx, layer.fill && sign === 1, glow);
+        }
+        break;
+      }
+
       case 'particles': {
         const n = levels.length;
         const speed = 0.2 + Math.abs(layer.motion) * 0.9;
@@ -850,6 +956,16 @@ export class VisualizerRenderer {
             ctx.strokeStyle = 'rgba(0,0,0,0.78)';
             ctx.lineWidth = Math.max(2, px * 0.085);
             ctx.strokeText(line, 0, ty, size * 1.75);
+            ctx.restore();
+          }
+          if (layer.textGlitch && energy > 0.22) {
+            const off = Math.round(px * 0.09 * energy * layer.width);
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.fillStyle = '#00F0FF';
+            ctx.fillText(line, -off, ty, size * 1.75);
+            ctx.fillStyle = '#FF006E';
+            ctx.fillText(line, off, ty + (energy > 0.55 ? 2 : 0), size * 1.75);
             ctx.restore();
           }
           ctx.fillText(line, 0, ty, size * 1.75);

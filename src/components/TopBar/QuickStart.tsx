@@ -84,7 +84,7 @@ export function QuickStart({ onCheckUpdate }: { onCheckUpdate: () => void }) {
           <ol className="ml-5 list-decimal space-y-2 text-sm leading-5 text-mute marker:font-semibold marker:text-accent">
             <li>Перетащи аудио/видео или загрузи «Стартовый набор звуков» слева.</li>
             <li>Собери бит в «Бит-машине», аккорды в «Синтезаторе» или джеми на Jam Pads.</li>
-            <li>Выбери клип с голосом → «Режим Enjoykin» → «Спеть фразу»!</li>
+            <li>Выбери клип с голосом → «Вокал Студия» → выбери пресет и нажми «Применить»!</li>
             <li>Подкрути баланс в «Микшер и EQ» и нажми «Экспорт» (WAV / MP3 / MP4).</li>
           </ol>
           <button

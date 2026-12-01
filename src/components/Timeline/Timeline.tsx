@@ -1,8 +1,13 @@
 import { insertRecordedSound, RECORDED_SOUND_DRAG } from '../../services/recordedSoundService';
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
   CheckSquare,
   Copy,
+  Film,
+  Flag,
+  Lock,
   Magnet,
   Mic,
   MousePointer2,
@@ -11,17 +16,18 @@ import {
   Scissors,
   Sparkles,
   Trash2,
+  Unlock,
   Wand2,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { TRACK_TYPE_META, clamp } from '@shared/defaults';
+import { TRACK_CUSTOM_COLORS, TRACK_TYPE_META, clamp } from '@shared/defaults';
 import { SNAP_STEP_BEATS, type LoopRegion, type SnapMode } from '@shared/types/audio';
 import type { AudioClip, Track, TrackType } from '@shared/types/project';
 import { useProjectStore } from '@store/useProjectStore';
 import { useTransportStore } from '@store/useTransportStore';
 import { MAX_ZOOM, MIN_ZOOM, toast, useUIStore } from '@store/useUIStore';
-import { transportSeek } from '../../services/audioRuntime';
+import { getScheduler, transportSeek } from '../../services/audioRuntime';
 import { reverseClip, normalizeClip } from '../../services/clipEditingService';
 import { addAssetToTimeline, trimSilenceOnClip } from '../../services/mediaService';
 import { IconButton } from '../common/IconButton';
@@ -29,11 +35,11 @@ import { TrackIcon } from '../common/TrackIcon';
 import { TimelineClip, type ClipDragMode, type ClipVisualOverride } from './TimelineClip';
 import { TimelinePlayhead } from './TimelinePlayhead';
 
-const HEADER_WIDTH = 224;
+const HEADER_WIDTH = 244;
 const RULER_HEIGHT = 32;
 const MIN_LOOP_BEATS = 0.5;
 
-const ADD_TRACK_TYPES: TrackType[] = ['beat', 'melody', 'vocal_enjoykin', 'meme_sfx', 'jam'];
+const ADD_TRACK_TYPES: TrackType[] = ['video', 'beat', 'melody', 'vocal_enjoykin', 'meme_sfx', 'jam'];
 
 function snapBeat(beat: number, mode: SnapMode, beatsPerBar: number): number {
   const safe = Math.max(0, beat);
@@ -55,10 +61,53 @@ interface ContextMenuState {
   clip: AudioClip;
 }
 
+interface TimelineMarker {
+  id: string;
+  beat: number;
+  label: string;
+  color: string;
+}
+
+const MARKER_PRESETS = [
+  { label: 'Интро', color: '#38BDF8' },
+  { label: 'Куплет', color: '#A78BFA' },
+  { label: 'Разгон', color: '#FBBF24' },
+  { label: 'Дроп', color: '#F43F5E' },
+  { label: 'Припев', color: '#34D399' },
+  { label: 'Аутро', color: '#94A3B8' },
+] as const;
+
+function TrackHeaderMeter({ trackId }: { trackId: string }) {
+  const barRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    let raf = 0;
+    let level = 0;
+    const draw = (): void => {
+      const peak = Math.min(1, getScheduler().getTrackPeak(trackId));
+      level = Math.max(Math.sqrt(peak), level * 0.85);
+      if (barRef.current) barRef.current.style.width = `${Math.round(level * 100)}%`;
+      raf = requestAnimationFrame(draw);
+    };
+    raf = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(raf);
+  }, [trackId]);
+
+  return (
+    <div className="h-1 w-full overflow-hidden rounded-full bg-bg/80" aria-hidden="true">
+      <div
+        ref={barRef}
+        className="h-full bg-gradient-to-r from-emerald-400 via-amber-300 to-rose-500 transition-[width] duration-75"
+        style={{ width: '0%' }}
+      />
+    </div>
+  );
+}
+
 export function Timeline() {
   const project = useProjectStore((s) => s.project);
   const addTrack = useProjectStore((s) => s.addTrack);
   const removeTrack = useProjectStore((s) => s.removeTrack);
+  const moveTrack = useProjectStore((s) => s.moveTrack);
   const updateTrack = useProjectStore((s) => s.updateTrack);
   const removeClips = useProjectStore((s) => s.removeClips);
   const duplicateClips = useProjectStore((s) => s.duplicateClips);
@@ -81,18 +130,23 @@ export function Timeline() {
   const setSelection = useUIStore((s) => s.setSelection);
   const setSelectedTrack = useUIStore((s) => s.setSelectedTrack);
   const setLibraryTab = useUIStore((s) => s.setLibraryTab);
+  const setTrackHeight = useUIStore((s) => s.setTrackHeight);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const tracksAreaRef = useRef<HTMLDivElement | null>(null);
   const cancelDrag = useRef<(() => void) | null>(null);
   const rulerDrag = useRef<{ id: number; mode: 'seek' | 'start' | 'end' | 'range'; anchor: number; limit: number } | null>(null);
 
-  const [viewport, setViewport] = useState({ left: 0, right: 1024 });
+  const [viewport, setViewport] = useState({ left: 0, right: 1400 });
+  const [containerWidth, setContainerWidth] = useState(1200);
+  const [extraBeats, setExtraBeats] = useState(64);
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [dragOverrides, setDragOverrides] = useState<Record<string, ClipVisualOverride>>({});
   const [marquee, setMarquee] = useState<MarqueeBox | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+  const [markers, setMarkers] = useState<TimelineMarker[]>([]);
 
+  // Ctrl + Wheel: zoom smoothly toward mouse cursor (FL Studio / CapCut style)
   useEffect(() => {
     const scroll = scrollRef.current;
     if (!scroll) return;
@@ -100,7 +154,16 @@ export function Timeline() {
       if (event.ctrlKey) {
         event.preventDefault();
         const ui = useUIStore.getState();
-        ui.setZoom(ui.zoom * (event.deltaY < 0 ? 1.15 : 0.87));
+        const oldZoom = ui.zoom;
+        const nextZoom = clamp(oldZoom * (event.deltaY < 0 ? 1.15 : 0.87), MIN_ZOOM, MAX_ZOOM);
+        if (Math.abs(nextZoom - oldZoom) < 0.01) return;
+        const rect = scroll.getBoundingClientRect();
+        const pointerOffset = Math.max(0, event.clientX - rect.left - HEADER_WIDTH);
+        const beatAtCursor = (scroll.scrollLeft + pointerOffset) / oldZoom;
+        ui.setZoom(nextZoom);
+        requestAnimationFrame(() => {
+          scroll.scrollLeft = Math.max(0, beatAtCursor * nextZoom - pointerOffset);
+        });
       } else if (event.shiftKey && event.deltaY !== 0) {
         event.preventDefault();
         scroll.scrollLeft += event.deltaY;
@@ -113,14 +176,25 @@ export function Timeline() {
     };
   }, []);
 
+  // Measure viewport & auto-expand timeline when scrolling near the right edge (no black void!)
   useEffect(() => {
     const scroll = scrollRef.current;
     if (!scroll) return;
     const measure = () => {
+      const cw = scroll.clientWidth;
+      setContainerWidth((prev) => (Math.abs(prev - cw) < 2 ? prev : cw));
       const block = 256;
       const left = Math.max(0, Math.floor(scroll.scrollLeft / block) * block - block);
-      const right = Math.ceil((scroll.scrollLeft + Math.max(0, scroll.clientWidth - HEADER_WIDTH)) / block) * block + block;
+      const right = Math.ceil((scroll.scrollLeft + Math.max(0, cw - HEADER_WIDTH)) / block) * block + block;
       setViewport((current) => current.left === left && current.right === right ? current : { left, right });
+
+      // Dynamic infinite scroll: expand timeline when user scrolls within 320px of right edge
+      const remainingRight = scroll.scrollWidth - (scroll.scrollLeft + cw);
+      if (remainingRight < 320 && scroll.scrollLeft > 40) {
+        const curZoom = useUIStore.getState().zoom;
+        const visibleEndBeats = Math.ceil((scroll.scrollLeft + cw - HEADER_WIDTH) / curZoom) + 32;
+        setExtraBeats((prev) => (visibleEndBeats > prev ? Math.min(4096, visibleEndBeats) : prev));
+      }
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -137,12 +211,11 @@ export function Timeline() {
       const playheadX = positionBeat * zoom;
       const width = scroll.clientWidth - HEADER_WIDTH;
       if (width <= 0) return;
-      if (playheadX > scroll.scrollLeft + width * .88) scroll.scrollLeft = Math.max(0, playheadX - width * .15);
+      if (playheadX > scroll.scrollLeft + width * .86) scroll.scrollLeft = Math.max(0, playheadX - width * .18);
       else if (playheadX < scroll.scrollLeft) scroll.scrollLeft = Math.max(0, playheadX - 32);
     });
   }, [followPlayhead, zoom]);
 
-  // Закрытие контекстного меню по клику вне
   useEffect(() => {
     if (!contextMenu) return;
     const close = (): void => setContextMenu(null);
@@ -157,17 +230,23 @@ export function Timeline() {
 
   const beatsPerBar = project.timeSignature[0] || 4;
 
+  // Always fill 100%+ of the viewport width AND extend past clips/loop/extraBeats — zero black void
   const totalBeats = useMemo(() => {
-    let maxBeat = Math.max(32, loop.endBeat);
+    const viewportBeats = Math.ceil(Math.max(800, containerWidth - HEADER_WIDTH) / Math.max(MIN_ZOOM, zoom)) + beatsPerBar * 4;
+    let maxBeat = Math.max(64, viewportBeats, extraBeats, loop.endBeat + 16);
     for (const track of project.tracks) {
       for (const clip of track.clips) {
-        maxBeat = Math.max(maxBeat, clip.startBeat + clip.durationBeats + 16);
+        maxBeat = Math.max(maxBeat, clip.startBeat + clip.durationBeats + 32);
       }
     }
     return Math.ceil(maxBeat / beatsPerBar) * beatsPerBar;
-  }, [project.tracks, beatsPerBar, loop.endBeat]);
+  }, [project.tracks, beatsPerBar, loop.endBeat, containerWidth, zoom, extraBeats]);
 
   const timelineWidth = totalBeats * zoom;
+
+  // Virtualize ruler beats so even 2000+ beats stays ultra-fast
+  const visibleBeatStart = Math.max(0, Math.floor(viewport.left / zoom) - beatsPerBar);
+  const visibleBeatEnd = Math.min(totalBeats, Math.ceil(viewport.right / zoom) + beatsPerBar);
 
   const clientXToBeat = useCallback((clientX: number): number => {
     const el = scrollRef.current;
@@ -175,6 +254,18 @@ export function Timeline() {
     const rect = el.getBoundingClientRect();
     const x = clientX - rect.left + el.scrollLeft - HEADER_WIDTH;
     return Math.max(0, x / useUIStore.getState().zoom);
+  }, []);
+
+  const autoScrollAtEdge = useCallback((clientX: number): void => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const trackLeft = rect.left + HEADER_WIDTH;
+    if (clientX > rect.right - 44) {
+      el.scrollLeft += 24;
+    } else if (clientX < trackLeft + 36 && el.scrollLeft > 0) {
+      el.scrollLeft = Math.max(0, el.scrollLeft - 24);
+    }
   }, []);
 
   const selectAllClips = useCallback((): void => {
@@ -185,10 +276,47 @@ export function Timeline() {
 
   const handleDeleteClips = useCallback((ids: string[]): void => {
     if (ids.length === 0) return;
-    if (confirmDelete && !window.confirm(`Удалить выбранные клипы (${ids.length} шт.)?`)) return;
-    removeClips(ids);
+    const tracks = useProjectStore.getState().project.tracks;
+    const unlockedIds = ids.filter((id) => {
+      const tr = tracks.find((t) => t.clips.some((c) => c.id === id));
+      return !tr?.locked;
+    });
+    if (unlockedIds.length === 0) {
+      toast.info('Дорожка заблокирована. Сними замок, чтобы удалить клипы.');
+      return;
+    }
+    if (confirmDelete && !window.confirm(`Удалить выбранные клипы (${unlockedIds.length} шт.)?`)) return;
+    removeClips(unlockedIds);
     setSelection([]);
   }, [confirmDelete, removeClips, setSelection]);
+
+  const splitAtPlayhead = useCallback((): void => {
+    const store = useProjectStore.getState();
+    const beat = useTransportStore.getState().positionBeat;
+    const targets: AudioClip[] = [];
+    for (const track of store.project.tracks) {
+      if (track.locked) continue;
+      for (const clip of track.clips) {
+        const under = beat > clip.startBeat + 0.05 && beat < clip.startBeat + clip.durationBeats - 0.05;
+        if (!under) continue;
+        if (selectedClipIds.length === 0 || selectedClipIds.includes(clip.id)) {
+          targets.push(clip);
+        }
+      }
+    }
+    if (targets.length === 0) {
+      toast.info('Поставь ползунок внутрь клипа, чтобы разрезать его.');
+      return;
+    }
+    const rightIds: string[] = [];
+    store.batchEdits(() => {
+      for (const clip of targets) {
+        const res = store.splitClip(clip.id, beat);
+        if (res) rightIds.push(res[1]);
+      }
+    });
+    if (rightIds.length > 0) setSelection(rightIds);
+  }, [selectedClipIds, setSelection]);
 
   const updateLoop = (next: LoopRegion): void => {
     const transport = useTransportStore.getState();
@@ -214,6 +342,7 @@ export function Timeline() {
   const moveRulerDrag = (event: React.PointerEvent<HTMLDivElement>): void => {
     const drag = rulerDrag.current;
     if (drag?.id !== event.pointerId) return;
+    autoScrollAtEdge(event.clientX);
     const rawBeat = clientXToBeat(event.clientX);
     if (drag.mode === 'seek') {
       transportSeek(rawBeat);
@@ -230,6 +359,28 @@ export function Timeline() {
     }
   };
 
+  const startPlayheadScrub = useCallback((event: React.PointerEvent<HTMLDivElement>): void => {
+    if (event.button !== 0 || !event.isPrimary) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const pointerId = event.pointerId;
+    transportSeek(clientXToBeat(event.clientX));
+    const onMove = (ev: PointerEvent): void => {
+      if (ev.pointerId !== pointerId) return;
+      autoScrollAtEdge(ev.clientX);
+      transportSeek(clientXToBeat(ev.clientX));
+    };
+    const onEnd = (ev: PointerEvent): void => {
+      if (ev.pointerId !== pointerId) return;
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onEnd);
+      window.removeEventListener('pointercancel', onEnd);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
+  }, [autoScrollAtEdge, clientXToBeat]);
+
   const nudgeLoop = (event: React.KeyboardEvent, edge: 'start' | 'end'): void => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     event.preventDefault();
@@ -241,7 +392,7 @@ export function Timeline() {
     }
   };
 
-  // Выделение рамкой (Marquee) мышкой по пустому пространству дорожек
+  // Выделение рамкой (Marquee) мышкой по пустому пространству дорожек; одиночный клик перемещает ползунок
   const startMarquee = (event: React.PointerEvent<HTMLDivElement>): void => {
     if (event.button !== 0 || !event.isPrimary) return;
     const container = tracksAreaRef.current;
@@ -294,15 +445,18 @@ export function Timeline() {
       setSelection(computeHits(box));
     };
 
-    const cleanup = (): void => {
+    const cleanup = (wasClick: boolean, clientX: number): void => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onEnd);
       window.removeEventListener('pointercancel', onEnd);
       setMarquee(null);
+      if (wasClick && !active && !additive) {
+        transportSeek(clientXToBeat(clientX));
+      }
     };
 
     const onEnd = (ev: PointerEvent): void => {
-      if (ev.pointerId === pointerId) cleanup();
+      if (ev.pointerId === pointerId) cleanup(ev.type === 'pointerup', ev.clientX);
     };
 
     window.addEventListener('pointermove', onMove);
@@ -310,7 +464,7 @@ export function Timeline() {
     window.addEventListener('pointercancel', onEnd);
   };
 
-  // Оптимизированный драг клипа: во время pointermove меняем только dragOverrides (без дергания Zustand/Scheduler!), коммит на pointerup
+  // Оптимизированный драг клипа (перемещение, обрезка краёв и перетаскивание фейдов Fade-In / Fade-Out)
   const startClipDrag = useCallback((
     e: React.PointerEvent, clip: AudioClip, trackIndex: number, mode: ClipDragMode,
   ): void => {
@@ -322,6 +476,13 @@ export function Timeline() {
     const store = useProjectStore.getState();
     const { tracks, timeSignature } = store.project;
     const { tool: activeTool, snapMode: activeSnap, zoom: activeZoom } = ui;
+
+    if (tracks[trackIndex]?.locked) {
+      ui.setSelection([clip.id]);
+      ui.setSelectedTrack(tracks[trackIndex].id);
+      toast.info('Дорожка заблокирована. Нажми на замок, чтобы редактировать.');
+      return;
+    }
 
     if (activeTool === 'scissors' && mode === 'move') {
       const cutBeat = snapBeat(clientXToBeat(e.clientX), activeSnap, timeSignature[0]);
@@ -355,6 +516,7 @@ export function Timeline() {
     const origEnd = clip.startBeat + clip.durationBeats;
     const groupClips: Array<{ clip: AudioClip; trackIndex: number }> = [];
     for (let t = 0; t < tracks.length; t++) {
+      if (tracks[t].locked) continue;
       for (const c of tracks[t].clips) {
         if (groupIds.includes(c.id)) groupClips.push({ clip: c, trackIndex: t });
       }
@@ -370,6 +532,8 @@ export function Timeline() {
       moves?: Array<{ clipId: string; trackId: string; startBeat: number }>;
       trimLeftBeat?: number;
       trimRightBeat?: number;
+      fadeInBeats?: number;
+      fadeOutBeats?: number;
       targetTrackId?: string;
     } = {};
 
@@ -377,6 +541,7 @@ export function Timeline() {
       if (ev.pointerId !== pointerId) return;
       if (!hasMoved && Math.abs(ev.clientX - startX) < 3 && Math.abs(ev.clientY - startY) < 3) return;
       hasMoved = true;
+      autoScrollAtEdge(ev.clientX);
 
       const deltaBeats = (ev.clientX - startX) / activeZoom;
       const curSnap = ev.altKey ? 'off' : activeSnap;
@@ -418,7 +583,7 @@ export function Timeline() {
             durationBeats: item.clip.durationBeats,
             trackOffset: trackDelta * currentTrackH,
           };
-          if (targetTrack) {
+          if (targetTrack && !targetTrack.locked) {
             moves.push({ clipId: item.clip.id, trackId: targetTrack.id, startBeat: nextStart });
           }
         }
@@ -433,10 +598,20 @@ export function Timeline() {
         const nextStart = clamp(snap(origStart + deltaBeats), minStart, Math.max(minStart, origEnd - 0.05));
         nextOverrides[clip.id] = { startBeat: nextStart, durationBeats: origEnd - nextStart };
         lastProposal = { trimLeftBeat: nextStart };
-      } else {
+      } else if (mode === 'trimRight') {
         const nextEnd = Math.max(origStart + 0.05, snap(origEnd + deltaBeats));
         nextOverrides[clip.id] = { startBeat: origStart, durationBeats: nextEnd - origStart };
         lastProposal = { trimRightBeat: nextEnd };
+      } else if (mode === 'fadeIn') {
+        const maxFade = Math.max(0, clip.durationBeats - clip.fadeOutBeats);
+        const nextFade = clamp(Math.round((clip.fadeInBeats + deltaBeats) * 16) / 16, 0, maxFade);
+        nextOverrides[clip.id] = { startBeat: origStart, durationBeats: clip.durationBeats, fadeInBeats: nextFade };
+        lastProposal = { fadeInBeats: nextFade };
+      } else if (mode === 'fadeOut') {
+        const maxFade = Math.max(0, clip.durationBeats - clip.fadeInBeats);
+        const nextFade = clamp(Math.round((clip.fadeOutBeats - deltaBeats) * 16) / 16, 0, maxFade);
+        nextOverrides[clip.id] = { startBeat: origStart, durationBeats: clip.durationBeats, fadeOutBeats: nextFade };
+        lastProposal = { fadeOutBeats: nextFade };
       }
 
       setDragOverrides(nextOverrides);
@@ -458,6 +633,10 @@ export function Timeline() {
           store.trimClipLeft(clip.id, lastProposal.trimLeftBeat);
         } else if (lastProposal.trimRightBeat !== undefined) {
           store.trimClipRight(clip.id, lastProposal.trimRightBeat);
+        } else if (lastProposal.fadeInBeats !== undefined) {
+          store.updateClip(clip.id, { fadeInBeats: lastProposal.fadeInBeats });
+        } else if (lastProposal.fadeOutBeats !== undefined) {
+          store.updateClip(clip.id, { fadeOutBeats: lastProposal.fadeOutBeats });
         }
       }
     };
@@ -472,7 +651,7 @@ export function Timeline() {
     window.addEventListener('pointerup', onEnd);
     window.addEventListener('pointercancel', onEnd);
     window.addEventListener('blur', onBlurCancel);
-  }, [clientXToBeat]);
+  }, [autoScrollAtEdge, clientXToBeat]);
 
   const handleClipContextMenu = useCallback((e: MouseEvent, clip: AudioClip): void => {
     e.preventDefault();
@@ -490,10 +669,21 @@ export function Timeline() {
     if (!assetId && !recordingId) return;
     e.preventDefault();
     e.stopPropagation();
+    if (track.locked) {
+      toast.info('Дорожка заблокирована.');
+      return;
+    }
     const dropBeat = snapBeat(clientXToBeat(e.clientX), snapMode, beatsPerBar);
     if (recordingId) void insertRecordedSound(recordingId, track.id, dropBeat);
     else addAssetToTimeline(assetId, track.id, dropBeat);
     setSelectedTrack(track.id);
+  };
+
+  const cycleTrackColor = (track: Track): void => {
+    const current = track.color ?? TRACK_TYPE_META[track.type].color;
+    const idx = TRACK_CUSTOM_COLORS.indexOf(current as (typeof TRACK_CUSTOM_COLORS)[number]);
+    const next = TRACK_CUSTOM_COLORS[(idx + 1) % TRACK_CUSTOM_COLORS.length];
+    updateTrack(track.id, { color: next });
   };
 
   const singleSelectedId = selectedClipIds.length === 1 ? selectedClipIds[0] : null;
@@ -520,6 +710,14 @@ export function Timeline() {
           >
             <Scissors size={14} />
             <span>Ножницы</span>
+          </IconButton>
+          <IconButton
+            tip="Разрезать клипы по ползунку (S)"
+            className="h-8 px-2.5 text-xs"
+            onClick={splitAtPlayhead}
+          >
+            <Scissors size={13} className="text-accent" />
+            <span className="hidden lg:inline">Разрезать (S)</span>
           </IconButton>
 
           {totalClipsCount > 0 && (
@@ -603,6 +801,35 @@ export function Timeline() {
         </div>
 
         <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              const beat = snapBeat(useTransportStore.getState().positionBeat, snapMode, beatsPerBar);
+              const preset = MARKER_PRESETS[markers.length % MARKER_PRESETS.length];
+              setMarkers((prev) => [...prev, { id: `${Date.now()}_${prev.length}`, beat, label: preset.label, color: preset.color }]);
+              toast.info(`Маркер «${preset.label}» поставлен (клик — переход, ПКМ — удалить).`);
+            }}
+            title="Поставить маркер секции (Интро/Куплет/Дроп) на позиции ползунка"
+            className="hidden items-center gap-1 rounded-lg bg-panel2 px-2 py-1 text-[11px] font-semibold text-mute hover:bg-line hover:text-ink lg:inline-flex"
+          >
+            <Flag size={11} className="text-amber-400" /> Маркер
+          </button>
+          <button
+            type="button"
+            onClick={() => setTrackHeight(trackHeight <= 64 ? 82 : trackHeight <= 82 ? 104 : 64)}
+            title="Переключить высоту дорожек (Компакт / Стандарт / Крупно)"
+            className="hidden rounded-lg bg-panel2 px-2 py-1 text-[11px] font-semibold text-mute hover:bg-line hover:text-ink xl:inline-flex"
+          >
+            {trackHeight <= 64 ? 'Компакт' : trackHeight <= 82 ? 'Стандарт' : 'Крупно'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setExtraBeats((prev) => Math.min(4096, prev + beatsPerBar * 16))}
+            title="Добавить ещё 16 тактов на таймлайн"
+            className="hidden rounded-lg bg-panel2 px-2 py-1 text-[11px] font-semibold text-mute hover:bg-line hover:text-ink xl:inline-flex"
+          >
+            +16 такт.
+          </button>
           <IconButton tip="Отдалить таймлайн" className="h-7 w-7 px-0" onClick={() => setZoom(zoom * 0.8)}>
             <ZoomOut size={14} />
           </IconButton>
@@ -624,24 +851,25 @@ export function Timeline() {
 
       <div ref={scrollRef} className="relative flex-1 overflow-auto">
         <div style={{ width: HEADER_WIDTH + timelineWidth, minHeight: '100%' }} className="relative">
+          {/* Линейка тактов */}
           <div className="sticky top-0 z-30 flex border-b border-line bg-panel" style={{ height: RULER_HEIGHT }}>
             <div
               style={{ width: HEADER_WIDTH }}
-              className="sticky left-0 z-40 flex shrink-0 items-center justify-between border-r border-line bg-panel px-3 text-xs font-semibold text-mute"
+              className="sticky left-0 z-50 flex shrink-0 items-center justify-between border-r border-line bg-panel px-3 text-xs font-semibold text-mute"
             >
               <span>Дорожки ({project.tracks.length})</span>
               <div className="relative">
                 <button
                   type="button"
                   onClick={() => setAddMenuOpen((v) => !v)}
-                  title="Добавить новую дорожку"
+                  title="Добавить новую дорожку (видео, бит, мелодия, голос)"
                   className="flex items-center gap-1 rounded-md bg-panel2 px-2 py-1 text-xs font-semibold text-ink hover:bg-accent hover:text-white"
                 >
                   <Plus size={13} />
                   <span>Добавить</span>
                 </button>
                 {addMenuOpen && (
-                  <div className="absolute left-0 top-8 z-50 w-44 rounded-xl border border-line bg-panel2 p-1.5 shadow-clip">
+                  <div className="absolute left-0 top-8 z-[60] w-48 rounded-xl border border-line bg-panel2 p-1.5 shadow-clip">
                     {ADD_TRACK_TYPES.map((type) => (
                       <button
                         key={type}
@@ -649,6 +877,7 @@ export function Timeline() {
                         onClick={() => {
                           const id = addTrack(type);
                           setSelectedTrack(id);
+                          if (type === 'video') useUIStore.getState().setVideoPanelOpen(true);
                           setAddMenuOpen(false);
                         }}
                         className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-ink hover:bg-line"
@@ -666,7 +895,7 @@ export function Timeline() {
               onPointerDown={startRulerDrag}
               onPointerMove={moveRulerDrag}
               onLostPointerCapture={() => { rulerDrag.current = null; }}
-              title="Щёлкни для перемотки. Shift + перетаскивание задаёт петлю."
+              title="Щёлкни или потяни для перемотки. Shift + перетаскивание задаёт петлю."
               style={{ width: timelineWidth }}
               className="relative cursor-pointer touch-none select-none bg-bg/60"
             >
@@ -691,7 +920,8 @@ export function Timeline() {
                   ))}
                 </div>
               )}
-              {Array.from({ length: totalBeats }, (_, beat) => {
+              {Array.from({ length: Math.max(0, visibleBeatEnd - visibleBeatStart) }, (_, i) => {
+                const beat = visibleBeatStart + i;
                 const isBar = beat % beatsPerBar === 0;
                 return (
                   <div
@@ -710,14 +940,37 @@ export function Timeline() {
                   </div>
                 );
               })}
+              {markers.map((marker) => (
+                <button
+                  key={marker.id}
+                  type="button"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    transportSeek(marker.beat);
+                  }}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setMarkers((prev) => prev.filter((m) => m.id !== marker.id));
+                  }}
+                  style={{ left: marker.beat * zoom, backgroundColor: marker.color }}
+                  title={`Маркер «${marker.label}» · клик — перейти, ПКМ — удалить`}
+                  className="absolute bottom-0.5 z-20 flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[9px] font-extrabold text-[#121216] shadow hover:brightness-110"
+                >
+                  <Flag size={8} />
+                  <span>{marker.label}</span>
+                </button>
+              ))}
             </div>
           </div>
 
           <div className="relative flex">
-            {/* Левые заголовки дорожек */}
-            <div style={{ width: HEADER_WIDTH }} className="sticky left-0 z-20 shrink-0 bg-panel">
-              {project.tracks.map((track) => {
-                const meta = TRACK_TYPE_META[track.type];
+            {/* Левые заголовки дорожек — z-30, чтобы ползунок (z-25) НИКОГДА не наезжал поверх кнопок */}
+            <div style={{ width: HEADER_WIDTH }} className="sticky left-0 z-30 shrink-0 bg-panel shadow-[4px_0_12px_rgba(0,0,0,0.35)]">
+              {project.tracks.map((track, trackIdx) => {
+                const meta = TRACK_TYPE_META[track.type] ?? TRACK_TYPE_META.meme_sfx;
+                const trackColor = track.color ?? meta.color;
                 const isSelectedTrack = selectedTrackId === track.id;
                 return (
                   <div
@@ -729,31 +982,70 @@ export function Timeline() {
                       isSelectedTrack ? 'bg-panel2' : 'bg-panel',
                     ].join(' ')}
                   >
-                    <div className="flex items-center gap-2">
-                      <span style={{ backgroundColor: meta.color }} className="h-4 w-1 shrink-0 rounded-full" />
-                      <TrackIcon type={track.type} size={14} />
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          cycleTrackColor(track);
+                        }}
+                        title="Сменить цвет дорожки"
+                        style={{ backgroundColor: trackColor }}
+                        className="h-4 w-1.5 shrink-0 rounded-full hover:scale-y-125"
+                      />
+                      <TrackIcon type={track.type} size={14} color={trackColor} />
                       <input
                         type="text"
                         value={track.name}
                         onChange={(e) => updateTrack(track.id, { name: e.target.value })}
                         className="min-w-0 flex-1 truncate bg-transparent text-xs font-semibold text-ink outline-none focus:rounded focus:bg-bg focus:px-1"
                       />
+                      <button
+                        type="button"
+                        disabled={trackIdx === 0}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          moveTrack(track.id, -1);
+                        }}
+                        title="Поднять дорожку выше"
+                        className="rounded p-0.5 text-mute hover:bg-line hover:text-ink disabled:opacity-25"
+                      >
+                        <ArrowUp size={11} />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={trackIdx === project.tracks.length - 1}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          moveTrack(track.id, 1);
+                        }}
+                        title="Опустить дорожку ниже"
+                        className="rounded p-0.5 text-mute hover:bg-line hover:text-ink disabled:opacity-25"
+                      >
+                        <ArrowDown size={11} />
+                      </button>
                       {project.tracks.length > 1 && (
                         <button
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
+                            if (track.locked) {
+                              toast.info('Сними блокировку, чтобы удалить дорожку.');
+                              return;
+                            }
                             removeTrack(track.id);
                           }}
                           title="Удалить дорожку"
-                          className="rounded p-1 text-mute hover:bg-red-500/20 hover:text-red-400"
+                          className="rounded p-0.5 text-mute hover:bg-red-500/20 hover:text-red-400"
                         >
-                          <Trash2 size={12} />
+                          <Trash2 size={11} />
                         </button>
                       )}
                     </div>
 
-                    <div className="flex items-center gap-1.5">
+                    <TrackHeaderMeter trackId={track.id} />
+
+                    <div className="flex items-center gap-1">
                       <button
                         type="button"
                         title="Заглушить дорожку (Mute)"
@@ -784,6 +1076,20 @@ export function Timeline() {
                       </button>
                       <button
                         type="button"
+                        title={track.locked ? 'Разблокировать дорожку' : 'Заблокировать дорожку от случайных правок'}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          updateTrack(track.id, { locked: !track.locked });
+                        }}
+                        className={[
+                          'flex h-6 w-6 items-center justify-center rounded',
+                          track.locked ? 'bg-amber-500/25 text-amber-300' : 'bg-bg text-mute hover:text-ink',
+                        ].join(' ')}
+                      >
+                        {track.locked ? <Lock size={11} /> : <Unlock size={11} />}
+                      </button>
+                      <button
+                        type="button"
                         title="Эффекты и эквалайзер дорожки"
                         onClick={(e) => {
                           e.stopPropagation();
@@ -802,7 +1108,7 @@ export function Timeline() {
                       </button>
                       <input
                         type="range"
-                        className="bc-range ml-auto w-20"
+                        className="bc-range ml-auto w-16"
                         onPointerDown={(e) => useProjectStore.getState().beginEditGesture(e.pointerId)}
                         min={0}
                         max={1.5}
@@ -817,7 +1123,7 @@ export function Timeline() {
               })}
             </div>
 
-            {/* Область дорожек и клипов с поддержкой Marquee-выделения рамкой */}
+            {/* Область дорожек и клипов с поддержкой Marquee-выделения рамкой и клика для перемотки */}
             <div
               ref={tracksAreaRef}
               style={{ width: timelineWidth }}
@@ -825,7 +1131,8 @@ export function Timeline() {
               className="relative isolate z-0 select-none"
             >
               {project.tracks.map((track, trackIdx) => {
-                const meta = TRACK_TYPE_META[track.type];
+                const meta = TRACK_TYPE_META[track.type] ?? TRACK_TYPE_META.meme_sfx;
+                const trackColor = track.color ?? meta.color;
                 return (
                   <div
                     key={track.id}
@@ -840,7 +1147,7 @@ export function Timeline() {
                     onPointerDown={() => setSelectedTrack(track.id)}
                     className={[
                       'relative border-b border-line/70',
-                      trackIdx % 2 === 0 ? 'bg-bg' : 'bg-panel/25',
+                      track.type === 'video' ? 'bg-purple-950/15' : trackIdx % 2 === 0 ? 'bg-bg' : 'bg-panel/25',
                       tool === 'scissors' ? 'cursor-crosshair' : 'cursor-default',
                     ].join(' ')}
                   >
@@ -859,8 +1166,9 @@ export function Timeline() {
                         clip={clip}
                         asset={assetsById.get(clip.assetId)}
                         trackIndex={trackIdx}
-                        color={meta.color}
+                        color={trackColor}
                         selected={selectedClipIds.includes(clip.id)}
+                        locked={Boolean(track.locked)}
                         showHandles={tool === 'select'}
                         zoom={zoom}
                         bpm={project.bpm}
@@ -891,14 +1199,14 @@ export function Timeline() {
             </div>
           </div>
 
-          <TimelinePlayhead zoom={zoom} headerWidth={HEADER_WIDTH} />
+          <TimelinePlayhead zoom={zoom} headerWidth={HEADER_WIDTH} onScrubStart={startPlayheadScrub} />
         </div>
       </div>
 
       {/* Контекстное меню клипа в стиле CapCut / FL Studio */}
       {contextMenu && (
         <div
-          style={{ left: Math.min(contextMenu.x, window.innerWidth - 220), top: Math.min(contextMenu.y, window.innerHeight - 280) }}
+          style={{ left: Math.min(contextMenu.x, window.innerWidth - 220), top: Math.min(contextMenu.y, window.innerHeight - 310) }}
           onPointerDown={(e) => e.stopPropagation()}
           className="fixed z-[95] grid w-52 gap-0.5 rounded-xl border border-line bg-panel2 p-1.5 text-xs shadow-clip"
         >
@@ -925,6 +1233,18 @@ export function Timeline() {
           >
             <Copy size={13} /> Дублировать (Ctrl+D)
           </button>
+          {assetsById.get(contextMenu.clip.assetId)?.sourceKind === 'video' && (
+            <button
+              type="button"
+              className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-purple-300 hover:bg-line"
+              onClick={() => {
+                useUIStore.getState().setVideoPanelOpen(true);
+                setContextMenu(null);
+              }}
+            >
+              <Film size={13} /> Открыть видео-монитор
+            </button>
+          )}
           <button
             type="button"
             className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-line"
@@ -955,7 +1275,7 @@ export function Timeline() {
               setContextMenu(null);
             }}
           >
-            <Mic size={13} /> Спеть фразу (Enjoykin)
+            <Mic size={13} /> Вокал Студия / Автотюн
           </button>
           <button
             type="button"

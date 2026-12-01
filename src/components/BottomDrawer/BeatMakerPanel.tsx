@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ArrowUpRight, Copy, Play, Plus, RefreshCw, Sparkles, Trash2, Volume2, VolumeX } from 'lucide-react';
 import { AudioEngine } from '@audio/AudioEngine';
-import { renderBeatPatternToBuffer, triggerLaneStep } from '@audio/BeatMakerEngine';
+import { applyGenreTemplateToPattern, GENRE_BEAT_TEMPLATES, renderBeatPatternToBuffer, triggerLaneStep } from '@audio/BeatMakerEngine';
 import { encodeWav16 } from '@audio/WavExporter';
 import { clamp, createId } from '@shared/defaults';
 import { findClipInProject, useProjectStore } from '@store/useProjectStore';
@@ -53,6 +53,25 @@ export function BeatMakerPanel() {
                   return { ...st, velocity: nextVel };
                 }
                 return { ...st, active: !st.active };
+              }),
+            }
+          : lane,
+      ),
+    }));
+  };
+
+  const cycleRoll = (laneId: string, stepIdx: number): void => {
+    updateBeatPattern(pattern.id, (pat) => ({
+      ...pat,
+      lanes: pat.lanes.map((lane) =>
+        lane.id === laneId
+          ? {
+              ...lane,
+              steps: lane.steps.map((st, idx) => {
+                if (idx !== stepIdx) return st;
+                const cur = st.roll ?? 1;
+                const next = (cur === 1 ? 2 : cur === 2 ? 3 : cur === 3 ? 4 : 1) as 1 | 2 | 3 | 4;
+                return { ...st, active: true, roll: next };
               }),
             }
           : lane,
@@ -170,6 +189,24 @@ export function BeatMakerPanel() {
               </button>
             )}
           </div>
+
+          <select
+            aria-label="Сгенерировать бит по жанру"
+            value=""
+            onChange={(e) => {
+              const tpl = GENRE_BEAT_TEMPLATES.find((g) => g.id === e.target.value);
+              if (!tpl) return;
+              updateBeatPattern(pattern.id, (pat) => applyGenreTemplateToPattern(pat, tpl));
+              useProjectStore.getState().setBpm(tpl.bpm);
+              toast.success(`Сгенерирован бит: ${tpl.label} (ПКМ по шагу — ролл 2×/3×/4×)`);
+            }}
+            className="rounded-lg border border-line bg-bg px-2 py-1 text-[11px] font-semibold text-ink"
+          >
+            <option value="" disabled>Генератор бита…</option>
+            {GENRE_BEAT_TEMPLATES.map((g) => (
+              <option key={g.id} value={g.id}>{g.label}</option>
+            ))}
+          </select>
 
           <label className="flex cursor-pointer items-center gap-1.5 rounded-lg bg-bg px-2 py-1 text-xs font-semibold">
             <input
@@ -359,9 +396,9 @@ export function BeatMakerPanel() {
                     onClick={(e) => toggleStep(lane.id, sIdx, e.shiftKey)}
                     onContextMenu={(e) => {
                       e.preventDefault();
-                      toggleStep(lane.id, sIdx, true);
+                      cycleRoll(lane.id, sIdx);
                     }}
-                    title="Клик — вкл/выкл, Правый клик или Shift+Клик — сила удара"
+                    title="Клик — вкл/выкл, Shift+Клик — сила удара, ПКМ — ролл (2× / 3× / 4×)"
                     aria-label={`${lane.name}, шаг ${sIdx + 1}`}
                     aria-pressed={step.active}
                     className={[
@@ -375,10 +412,17 @@ export function BeatMakerPanel() {
                     ].join(' ')}
                   >
                     {step.active && (
-                      <span
-                        className="pointer-events-none absolute inset-x-0 bottom-0 bg-track-beat"
-                        style={{ height: `${Math.round(clamp(step.velocity, 0.25, 1) * 100)}%` }}
-                      />
+                      <>
+                        <span
+                          className="pointer-events-none absolute inset-x-0 bottom-0 bg-track-beat"
+                          style={{ height: `${Math.round(clamp(step.velocity, 0.25, 1) * 100)}%` }}
+                        />
+                        {step.roll && step.roll > 1 && (
+                          <span className="pointer-events-none relative z-10 text-[9px] font-black text-[#121216]">
+                            {step.roll}×
+                          </span>
+                        )}
+                      </>
                     )}
                   </button>
                 );

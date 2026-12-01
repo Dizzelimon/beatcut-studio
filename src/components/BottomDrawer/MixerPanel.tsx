@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { SlidersHorizontal } from 'lucide-react';
+import { AudioEngine } from '@audio/AudioEngine';
 import { EQ_PRESETS, TrackChannelStrip } from '@audio/dsp/ParametricEq';
 import { DEFAULT_TRACK_COMPRESSOR, DEFAULT_TRACK_EQ, TRACK_TYPE_META } from '@shared/defaults';
 import { useProjectStore } from '@store/useProjectStore';
@@ -85,6 +86,57 @@ function TrackStripMeter({ trackId }: { trackId: string }) {
   );
 }
 
+
+function MasterChannelStrip() {
+  const masterVolume = useProjectStore((s) => s.project.masterVolume ?? 1);
+  const setMasterVolume = useProjectStore((s) => s.setMasterVolume);
+  const barRef = useRef<HTMLDivElement | null>(null);
+  const grRef = useRef<HTMLSpanElement | null>(null);
+
+  useEffect(() => {
+    let raf = 0;
+    let level = 0;
+    const draw = (): void => {
+      const peak = Math.min(1.2, AudioEngine.instance.readMasterPeak());
+      const gr = AudioEngine.instance.readLimiterReduction();
+      level = Math.max(Math.sqrt(Math.min(1, peak)), level * 0.86);
+      if (barRef.current) barRef.current.style.width = `${Math.round(level * 100)}%`;
+      if (grRef.current) {
+        grRef.current.textContent = gr < -0.5 ? `GR ${gr.toFixed(1)} дБ` : 'Чисто';
+        grRef.current.style.color = gr < -4 ? '#f87171' : '#94a3b8';
+      }
+      raf = requestAnimationFrame(draw);
+    };
+    raf = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  return (
+    <div className="flex w-36 shrink-0 flex-col justify-between gap-2 rounded-xl border border-accent/60 bg-accent/10 p-2">
+      <div className="flex items-center justify-between gap-1">
+        <span className="text-xs font-extrabold text-accent">МАСТЕР</span>
+        <span ref={grRef} className="font-mono text-[10px] text-mute">Чисто</span>
+      </div>
+      <div className="h-2 w-full overflow-hidden rounded-full bg-panel2">
+        <div ref={barRef} className="h-full bg-gradient-to-r from-emerald-400 via-amber-300 to-red-500" style={{ width: '0%' }} />
+      </div>
+      <LabeledSlider
+        label="Мастер"
+        tip="Итоговая громкость микса"
+        value={masterVolume}
+        min={0}
+        max={1.5}
+        step={0.02}
+        format={(v) => `${Math.round(v * 100)}%`}
+        onChange={setMasterVolume}
+      />
+      <div className="rounded bg-bg/70 px-1.5 py-1 text-center text-[10px] text-mute">
+        Лимитер · Soft-Clip
+      </div>
+    </div>
+  );
+}
+
 export function MixerPanel() {
   const project = useProjectStore((s) => s.project);
   const updateTrack = useProjectStore((s) => s.updateTrack);
@@ -103,6 +155,7 @@ export function MixerPanel() {
     <div className="grid h-full min-h-0 grid-cols-1 gap-3 lg:grid-cols-[1.25fr_1.5fr]">
       {/* Каналы микшера в стиле FL Studio */}
       <div className="flex gap-2 overflow-x-auto rounded-xl bg-bg p-2">
+        <MasterChannelStrip />
         {project.tracks.map((track) => {
           const meta = TRACK_TYPE_META[track.type];
           const selected = track.id === activeTrack.id;

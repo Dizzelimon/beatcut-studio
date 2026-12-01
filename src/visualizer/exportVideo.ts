@@ -1,11 +1,19 @@
 import { encodeWav16, renderProjectToBuffer } from '@audio/WavExporter';
 import { VISUAL_EXPORT_MAX_SECONDS, visualDimensions, type VisualizerScene } from '@shared/visualizer';
 import type { Project } from '@shared/types/project';
-import type { VisualizerBackgroundVideo, VisualizerExportSetup } from '@shared/types/ipc';
+import type { IpcResult, VisualizerBackgroundVideo, VisualizerExportSetup } from '@shared/types/ipc';
 import { useUIStore } from '@store/useUIStore';
 import { useTransportStore } from '@store/useTransportStore';
 import { offlineVisualSignal } from './audio';
 import { VisualizerRenderer } from './render';
+
+export interface VisualizerExportProgress {
+  ratio: number;
+  fps: number;
+  etaSeconds: number;
+  frame: number;
+  totalFrames: number;
+}
 
 function resolveBackgroundVideo(project: Project, scene: VisualizerScene, rangeStartSec: number): VisualizerBackgroundVideo | undefined {
   const mode = scene.backgroundMode ?? 'color';
@@ -48,9 +56,9 @@ function resolveBackgroundVideo(project: Project, scene: VisualizerScene, rangeS
 export async function exportVisualizerVideo(
   project: Project,
   scene: VisualizerScene,
-  options: Pick<VisualizerExportSetup, 'quality' | 'fps'> & { loopOnly: boolean },
+  options: Pick<VisualizerExportSetup, 'quality' | 'fps'> & { loopOnly: boolean; useGpu?: boolean },
   signal: AbortSignal,
-  progress: (value: number) => void,
+  progress: (info: VisualizerExportProgress) => void,
 ): Promise<string | null> {
   const ui = useUIStore.getState();
   if (ui.exporting) throw new Error('Дождись завершения текущего экспорта.');
@@ -77,8 +85,9 @@ export async function exportVisualizerVideo(
     signal.throwIfAborted();
     const frames = Math.min(options.fps * VISUAL_EXPORT_MAX_SECONDS, Math.ceil(audio.duration * options.fps));
     const backgroundVideo = resolveBackgroundVideo(project, scene, rangeStartSec);
-    const usePng = Boolean(backgroundVideo);
+    const transparent = Boolean(backgroundVideo);
 
+    // Use rawvideo RGBA pipe for both opaque and transparent overlays — eliminates slow PNG/JPEG compression!
     const started = await window.bcut.visualizerStart({
       wav: encodeWav16(audio, false),
       name: project.name + ' — ' + scene.title,
@@ -86,7 +95,8 @@ export async function exportVisualizerVideo(
       fps: options.fps,
       quality: options.quality,
       frames,
-      frameFormat: usePng ? 'png' : 'jpeg',
+      frameFormat: 'rawvideo',
+      useGpu: options.useGpu !== false,
       backgroundVideo,
     });
     if (!started.ok) {
@@ -95,13 +105,18 @@ export async function exportVisualizerVideo(
     }
     job = started.data;
     signal.throwIfAborted();
+
     const [width, height] = visualDimensions(scene.aspect, options.quality);
     const canvas = new OffscreenCanvas(width, height);
-    const context = canvas.getContext('2d', { alpha: usePng });
+    const context = canvas.getContext('2d', { alpha: transparent, willReadFrequently: true });
     if (!context) throw new Error('Не удалось создать холст для экспорта.');
     const renderer = new VisualizerRenderer();
     const analysis = offlineVisualSignal(audio);
     await renderer.loadImages(scene);
+
+    const startedAt = performance.now();
+    let pendingWrite: Promise<IpcResult<number>> | null = null;
+
     for (let i = 0; i < frames; i++) {
       signal.throwIfAborted();
       const time = i / options.fps;
@@ -113,13 +128,37 @@ export async function exportVisualizerVideo(
         height,
         time + rangeStartSec,
         1 / options.fps,
-        { transparentOutput: usePng, duration: audio.duration },
+        { transparentOutput: transparent, duration: audio.duration },
       );
-      const blob = await canvas.convertToBlob(usePng ? { type: 'image/png' } : { type: 'image/jpeg', quality: .93 });
-      const wrote = await window.bcut.visualizerFrame(job, new Uint8Array(await blob.arrayBuffer()));
-      if (!wrote.ok) throw new Error(wrote.error.message);
-      if (i % 4 === 0 || i === frames - 1) progress((i + 1) / frames);
+      const imageData = context.getImageData(0, 0, width, height);
+      const frameBytes = new Uint8Array(imageData.data.buffer, imageData.data.byteOffset, imageData.data.byteLength);
+
+      // Overlap CPU canvas rendering of frame i with IPC + FFmpeg encoding of frame i-1
+      if (pendingWrite) {
+        const wrote = await pendingWrite;
+        if (!wrote.ok) throw new Error(wrote.error.message);
+      }
+      pendingWrite = window.bcut.visualizerFrame(job, frameBytes);
+
+      if (i % 6 === 0 || i === frames - 1) {
+        const elapsedSec = Math.max(0.05, (performance.now() - startedAt) / 1000);
+        const speedFps = (i + 1) / elapsedSec;
+        const etaSeconds = Math.max(0, (frames - (i + 1)) / Math.max(1, speedFps));
+        progress({
+          ratio: (i + 1) / frames,
+          fps: speedFps,
+          etaSeconds,
+          frame: i + 1,
+          totalFrames: frames,
+        });
+      }
     }
+
+    if (pendingWrite) {
+      const wrote = await pendingWrite;
+      if (!wrote.ok) throw new Error(wrote.error.message);
+    }
+
     signal.throwIfAborted();
     const done = await window.bcut.visualizerFinish(job);
     if (!done.ok) throw new Error(done.error.message);

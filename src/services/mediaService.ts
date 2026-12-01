@@ -132,9 +132,11 @@ export function addAssetToTimeline(assetId: string, trackId?: string, startBeat?
   const ui = useUIStore.getState();
   const targetTrackId =
     trackId ??
-    store.project.tracks.find(({ id }) => id === ui.selectedTrackId)?.id ??
-    store.project.tracks[0]?.id ??
-    store.addTrack('meme_sfx');
+    (asset.sourceKind === 'video'
+      ? (store.project.tracks.find((t) => t.type === 'video')?.id ?? store.addTrack('video'))
+      : (store.project.tracks.find(({ id }) => id === ui.selectedTrackId)?.id ??
+        store.project.tracks[0]?.id ??
+        store.addTrack('meme_sfx')));
 
   const spb = 60 / store.project.bpm;
   const durationBeats = Math.max(clipMinimumBeats(store.project.bpm), asset.durationSeconds / spb);

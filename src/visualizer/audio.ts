@@ -2,30 +2,88 @@ import type { VisualBand } from '@shared/visualizer';
 
 export const VISUAL_FFT = 2048;
 export const BAND_RANGES: Record<VisualBand, [number, number]> = {
-  all: [35, 14500], bass: [28, 240], mid: [240, 2500], treble: [2500, 14500],
+  all: [35, 14500],
+  bass: [28, 220],
+  mid: [220, 2600],
+  treble: [2600, 14500],
 };
+
 export interface VisualSignal {
   spectrum: Float32Array<ArrayBuffer>;
   waveform: Float32Array<ArrayBuffer>;
   sampleRate: number;
 }
+
 export function createVisualSignal(sampleRate: number): VisualSignal {
   return { spectrum: new Float32Array(VISUAL_FFT / 2), waveform: new Float32Array(VISUAL_FFT), sampleRate };
 }
 
 export function spectrumLevel(db: number): number {
-  return Number.isFinite(db) ? Math.min(1, Math.max(0, (db + 76) / 64)) : 0;
+  if (!Number.isFinite(db)) return 0;
+  const norm = Math.min(1, Math.max(0, (db + 74) / 60));
+  // Subtle perceptual curve so quiet noise floor stays clean and beat peaks punch crisply
+  return Math.pow(norm, 1.22);
 }
 
+/**
+ * Профессиональная выборка частоты с:
+ * 1) Логарифмической интерполяцией соседних бинов на низах (без «лесенок» из одинаковых столбиков).
+ * 2) Компенсацией наклона розового шума (~+3.2 дБ/октаву) — низы, середина и верха реагируют равномерно.
+ */
 export function sampleBand(signal: VisualSignal, band: VisualBand, index: number, count: number): number {
   const [low, high] = BAND_RANGES[band];
-  const ratio = Math.min(high, signal.sampleRate / 2.01) / low;
+  const nyquist = signal.sampleRate / 2.01;
+  const maxFreq = Math.min(high, nyquist);
+  const ratio = maxFreq / low;
   const scale = VISUAL_FFT / signal.sampleRate;
-  const a = Math.max(1, Math.floor(low * ratio ** (index / count) * scale));
-  const b = Math.min(signal.spectrum.length - 1, Math.max(a, Math.ceil(low * ratio ** ((index + 1) / count) * scale) - 1));
-  let highest = -Infinity;
-  for (let bin = a; bin <= b; bin++) highest = Math.max(highest, signal.spectrum[bin]);
-  return spectrumLevel(highest);
+
+  const f0 = low * ratio ** (index / count);
+  const f1 = low * ratio ** ((index + 1) / count);
+  const fCenter = Math.sqrt(f0 * f1);
+
+  const exactStart = Math.max(1, f0 * scale);
+  const exactEnd = Math.min(signal.spectrum.length - 1, Math.max(exactStart, f1 * scale));
+
+  let db: number;
+  if (exactEnd - exactStart < 1.2) {
+    // Sub-bin linear interpolation for smooth bass bars (no staircase duplicates)
+    const pos = Math.min(signal.spectrum.length - 1.001, (exactStart + exactEnd) * 0.5);
+    const i0 = Math.floor(pos);
+    const i1 = Math.min(signal.spectrum.length - 1, i0 + 1);
+    const frac = pos - i0;
+    const v0 = signal.spectrum[i0];
+    const v1 = signal.spectrum[i1];
+    db = Number.isFinite(v0) && Number.isFinite(v1) ? v0 + (v1 - v0) * frac : Math.max(v0, v1);
+  } else {
+    const a = Math.max(1, Math.floor(exactStart));
+    const b = Math.min(signal.spectrum.length - 1, Math.ceil(exactEnd));
+    let sum = 0;
+    let peak = -Infinity;
+    let n = 0;
+    for (let bin = a; bin <= b; bin++) {
+      const v = signal.spectrum[bin];
+      if (!Number.isFinite(v)) continue;
+      sum += v;
+      if (v > peak) peak = v;
+      n++;
+    }
+    // Blend 65% peak + 35% average for energetic yet smooth bars
+    db = n > 0 ? peak * 0.65 + (sum / n) * 0.35 : -Infinity;
+  }
+
+  if (!Number.isFinite(db)) return 0;
+
+  // Perceptual pink-noise tilt compensation (+3.2 dB per octave above 120 Hz, slight sub-bass tame)
+  const octavesFromRef = Math.log2(Math.max(28, fCenter) / 140);
+  const tiltDb = band === 'all'
+    ? Math.max(-4.5, Math.min(13.5, octavesFromRef * 2.4))
+    : band === 'treble'
+      ? 6.5
+      : band === 'mid'
+        ? 2.0
+        : -2.0;
+
+  return spectrumLevel(db + tiltDb);
 }
 
 export function offlineVisualSignal(buffer: AudioBuffer): (at: number) => VisualSignal {

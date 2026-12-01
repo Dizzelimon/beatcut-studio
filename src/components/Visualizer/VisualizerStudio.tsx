@@ -13,7 +13,7 @@ import { useProjectStore } from '@store/useProjectStore';
 import { useTransportStore } from '@store/useTransportStore';
 import { toast } from '@store/useUIStore';
 import { transportPause, transportPlay, transportStop } from '../../services/audioRuntime';
-import { exportVisualizerVideo } from '../../visualizer/exportVideo';
+import { exportVisualizerVideo, type VisualizerExportProgress } from '../../visualizer/exportVideo';
 import { downloadVisualizerFile, importSvgContours, importVisualizerImage, readVisualizerFile } from '../../visualizer/sceneFiles';
 import { VisualizerCanvas, type VisualCanvasMode } from './VisualizerCanvas';
 import { VisualizerInspector } from './VisualizerInspector';
@@ -28,7 +28,7 @@ const visualSource = {
 
 const ADDABLE: readonly VisualType[] = [
   'bars', 'ring', 'spectrumLine', 'wave', 'pulse', 'shockwave',
-  'particles', 'orb', 'rays', 'tunnel', 'text', 'progressBar',
+  'radialWave', 'particles', 'starfield', 'embers', 'orb', 'rays', 'tunnel', 'text', 'progressBar',
 ];
 
 const COLORWAYS = [
@@ -60,8 +60,10 @@ export default function VisualizerStudio({ close }: { close: () => void }) {
   const [quality, setQuality] = useState<720 | 1080>(1080);
   const [fps, setFps] = useState<24 | 30 | 60>(30);
   const [loopOnly, setLoopOnly] = useState(false);
-  const [progress, setProgress] = useState<number | null>(null);
+  const [useGpu, setUseGpu] = useState(true);
+  const [progress, setProgress] = useState<VisualizerExportProgress | null>(null);
   const [notice, setNotice] = useState('');
+  const [dragLayerId, setDragLayerId] = useState<string | null>(null);
   const imageInput = useRef<HTMLInputElement>(null);
   const svgInput = useRef<HTMLInputElement>(null);
   const vizInput = useRef<HTMLInputElement>(null);
@@ -151,6 +153,17 @@ export default function VisualizerStudio({ close }: { close: () => void }) {
     const target = index + distance;
     if (index < 0 || target < 0 || target >= layers.length) return;
     [layers[index], layers[target]] = [layers[target], layers[index]];
+    updateScene({ layers });
+  }
+
+  function reorderLayer(fromId: string, toId: string) {
+    if (fromId === toId) return;
+    const layers = [...currentScene().layers];
+    const fromIdx = layers.findIndex((l) => l.id === fromId);
+    const toIdx = layers.findIndex((l) => l.id === toId);
+    if (fromIdx < 0 || toIdx < 0) return;
+    const [moved] = layers.splice(fromIdx, 1);
+    layers.splice(toIdx, 0, moved);
     updateScene({ layers });
   }
 
@@ -260,9 +273,9 @@ export default function VisualizerStudio({ close }: { close: () => void }) {
     const controller = new AbortController();
     exportTask.current = controller;
     setNotice('');
-    setProgress(0);
+    setProgress({ ratio: 0, fps: 0, etaSeconds: 0, frame: 0, totalFrames: 0 });
     try {
-      const file = await exportVisualizerVideo(project, scene, { quality, fps, loopOnly: hasLoop && loopOnly }, controller.signal, setProgress);
+      const file = await exportVisualizerVideo(project, scene, { quality, fps, loopOnly: hasLoop && loopOnly, useGpu }, controller.signal, setProgress);
       if (file) {
         setNotice('Сохранено · ' + file.replace(/^.*[/\\]/, ''));
         toast.success('Визуализация MP4 сохранена.');
@@ -321,7 +334,12 @@ export default function VisualizerStudio({ close }: { close: () => void }) {
             <button type="button" className="viz-button" disabled={reachedLimit} onClick={() => svgInput.current?.click()}><Upload size={14} /> SVG</button>
           </div>
           <div className="viz-layer-list">
-            {[...scene.layers].reverse().map((layer) => <div key={layer.id} className={`viz-layer ${layer.id === selectedId ? 'is-active' : ''}`}>
+            {[...scene.layers].reverse().map((layer) => <div key={layer.id} draggable
+              onDragStart={() => setDragLayerId(layer.id)}
+              onDragOver={(e) => { if (dragLayerId && dragLayerId !== layer.id) e.preventDefault(); }}
+              onDrop={(e) => { e.preventDefault(); if (dragLayerId) reorderLayer(dragLayerId, layer.id); setDragLayerId(null); }}
+              onDragEnd={() => setDragLayerId(null)}
+              className={`viz-layer ${layer.id === selectedId ? 'is-active' : ''}`}>
               <button type="button" aria-pressed={layer.id === selectedId} title={layer.name} onClick={() => select(layer.id)}>
                 <i style={{ background: layer.type === 'image' ? '#87A1C4' : layer.color }} />
                 <span><strong>{layer.name || VISUAL_LAYER_NAMES[layer.type]}</strong><small>{VISUAL_LAYER_NAMES[layer.type]}</small></span>
@@ -435,10 +453,21 @@ export default function VisualizerStudio({ close }: { close: () => void }) {
         </div>
       </div>
       <footer className="viz-footer">
-        <div className="viz-export-status" aria-live="polite">{exportActive
-          ? <><progress max={1} value={progress} aria-label="Прогресс экспорта" /><span>{progress === 0 ? 'Подготовка звука' : Math.round(progress * 100) + '%'}</span></>
+        <div className="viz-export-status" aria-live="polite">{exportActive && progress
+          ? <>
+            <progress max={1} value={progress.ratio} aria-label="Прогресс экспорта" />
+            <span>
+              {progress.ratio === 0
+                ? 'Подготовка звука и GPU…'
+                : `${Math.round(progress.ratio * 100)}% · ${Math.round(progress.fps)} к/с · ~${Math.floor(progress.etaSeconds / 60)}:${String(Math.ceil(progress.etaSeconds % 60)).padStart(2, '0')}`}
+            </span>
+          </>
           : notice && <span title={notice}>{notice}</span>}</div>
         <div className="viz-export-settings">
+          <label title="Аппаратное кодирование NVIDIA NVENC / AMD AMF / Intel QSV с автооткатом на CPU">
+            <input type="checkbox" className="accent-accent" checked={useGpu}
+              disabled={exportActive} onChange={(event) => setUseGpu(event.target.checked)} /> GPU
+          </label>
           <label><input type="checkbox" className="accent-accent" checked={hasLoop && loopOnly}
             disabled={!hasLoop || exportActive} onChange={(event) => setLoopOnly(event.target.checked)} /> Только петля</label>
           <select aria-label="Разрешение видео" value={quality} disabled={exportActive}

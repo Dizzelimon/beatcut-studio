@@ -110,7 +110,8 @@ export interface VisualizerExportSetup {
   quality: 720 | 1080;
   fps: 24 | 30 | 60;
   frames: number;
-  frameFormat?: 'jpeg' | 'png';
+  frameFormat?: 'jpeg' | 'png' | 'rawvideo';
+  useGpu?: boolean;
   backgroundVideo?: VisualizerBackgroundVideo;
 }
 

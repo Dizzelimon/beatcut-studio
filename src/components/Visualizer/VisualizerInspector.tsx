@@ -81,6 +81,7 @@ export function VisualizerInspector({
             {scene.backgroundGradient && <Color label="Цвет края" value={scene.backgroundEnd} change={(backgroundEnd) => updateScene({ backgroundEnd }, 'backgroundEnd')} />}
           </div>
           <Toggle checked={scene.backgroundGradient} change={(backgroundGradient) => updateScene({ backgroundGradient })}>Градиент фона</Toggle>
+          {scene.backgroundGradient && <Toggle checked={Boolean(scene.backgroundAnimated)} change={(backgroundAnimated) => updateScene({ backgroundAnimated })}>Анимированный фон</Toggle>}
         </>}
         {(bgMode === 'video' || bgMode === 'timeline') && <>
           {bgMode === 'video' && pickBackgroundVideo && (
@@ -122,8 +123,10 @@ export function VisualizerInspector({
             change={(fxBassZoom) => updateScene({ fxBassZoom }, 'fxBassZoom')} />
           <Slider label="Тряска камеры" value={scene.fxShake ?? 0} min={0} max={1} step={0.02}
             change={(fxShake) => updateScene({ fxShake }, 'fxShake')} />
-          <Slider label="RGB-сдвиг (Glitch)" value={scene.fxRgbSplit ?? 0} min={0} max={1} step={0.02}
+          <Slider label="RGB-сдвиг (Хром.)" value={scene.fxRgbSplit ?? 0} min={0} max={1} step={0.02}
             change={(fxRgbSplit) => updateScene({ fxRgbSplit }, 'fxRgbSplit')} />
+          <Slider label="VHS / Cyberpunk Глитч" value={scene.fxGlitch ?? 0} min={0} max={1} step={0.02}
+            change={(fxGlitch) => updateScene({ fxGlitch }, 'fxGlitch')} />
           <Slider label="Вспышка на басе" value={scene.fxFlash ?? 0} min={0} max={1} step={0.02}
             change={(fxFlash) => updateScene({ fxFlash }, 'fxFlash')} />
           <Slider label="Виньетка" value={scene.fxVignette ?? 0} min={0} max={1} step={0.02}
@@ -140,7 +143,7 @@ export function VisualizerInspector({
   const slider = (key: NumericLayerField, label: string, min: number, max: number, step: number, suffix?: string, fallback = 0) =>
     <Slider label={label} value={(layer[key] as number | undefined) ?? fallback} min={min} max={max} step={step} suffix={suffix}
       change={(n) => updateLayer({ [key]: n }, key)} />;
-  const flip = (key: 'gradient' | 'mirror' | 'fill' | 'symmetry' | 'peakCaps' | 'rainbow' | 'roundMask' | 'textStroke', title: string) =>
+  const flip = (key: 'gradient' | 'mirror' | 'fill' | 'symmetry' | 'peakCaps' | 'rainbow' | 'roundMask' | 'textStroke' | 'textGlitch', title: string) =>
     <Toggle checked={Boolean(layer[key])} change={(value) => updateLayer({ [key]: value })}>{title}</Toggle>;
 
   return <aside className="viz-inspector" aria-label="Настройки слоя">
@@ -190,13 +193,14 @@ export function VisualizerInspector({
         </label>
         {slider('letterSpacing', 'Интервал букв', 0, 24, 1, 'px', 0)}
         {flip('textStroke', 'Чёрная обводка (для видео)')}
+        {flip('textGlitch', 'Аудио-глитч текста')}
       </>}
       {layer.type === 'path' && <>
         <button type="button" className="viz-button" onClick={redraw}>Нарисовать заново</button>
         <Toggle checked={layer.contours.length > 0 && layer.contours.every((p) => p.closed)} change={closePath}>Замкнуть контур</Toggle>
       </>}
-      {(layer.type === 'pulse' || layer.type === 'spectrumLine') && flip('fill', 'Заливка')}
-      {['bars', 'ring', 'wave', 'spectrumLine', 'path'].includes(layer.type) && flip('mirror', 'Зеркальная реакция')}
+      {(layer.type === 'pulse' || layer.type === 'spectrumLine' || layer.type === 'radialWave') && flip('fill', 'Заливка')}
+      {['bars', 'ring', 'wave', 'radialWave', 'spectrumLine', 'path'].includes(layer.type) && flip('mirror', 'Зеркальная реакция')}
       {['bars', 'ring', 'spectrumLine', 'path'].includes(layer.type) && flip('symmetry', 'Симметрия от центра')}
       {(layer.type === 'bars' || layer.type === 'ring') && flip('peakCaps', 'Пиковые индикаторы')}
     </div>
@@ -213,7 +217,7 @@ export function VisualizerInspector({
         {slider('audioScale', 'Пульс масштаба', 0, 1.5, .02, '', 0)}
         {slider('threshold', 'Порог реакции', 0, 1, .01)}
         {layer.type !== 'wave' && slider('smoothing', 'Плавность', 0, .99, .01)}
-        {['bars', 'ring', 'spectrumLine', 'particles', 'path', 'shockwave', 'orb', 'rays', 'tunnel'].includes(layer.type)
+        {['bars', 'ring', 'spectrumLine', 'radialWave', 'particles', 'starfield', 'embers', 'path', 'shockwave', 'orb', 'rays', 'tunnel'].includes(layer.type)
           && slider('count', 'Детализация', 4, 192, 1)}
       </div>
     </details>

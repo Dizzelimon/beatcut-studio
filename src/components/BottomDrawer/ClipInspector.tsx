@@ -1,4 +1,9 @@
 import { ArrowLeftRight, Copy, Drum, Film, Mic, Piano, RotateCcw, Scissors, Trash2, Wand2 } from 'lucide-react';
+import { AudioEngine } from '@audio/AudioEngine';
+import { detectBpmFromBuffer, detectKeyFromBuffer } from '@audio/dsp/AudioAnalyzer';
+import { isolateStemBuffer, type StemMode } from '@audio/dsp/SmartStudioTools';
+import { createClipDefaults } from '@shared/defaults';
+import { registerGeneratedBuffer } from '../../services/mediaService';
 import { findClipInProject, useProjectStore } from '@store/useProjectStore';
 import { useTransportStore } from '@store/useTransportStore';
 import { editClipTime, normalizeClip, reverseClip } from '../../services/clipEditingService';
@@ -120,8 +125,94 @@ export function ClipInspector() {
           <button className="flex items-center justify-center gap-1 rounded-lg bg-panel2 px-2 py-1 text-[11px] hover:bg-line"
             onClick={() => reverseClip(clip.id)}><ArrowLeftRight size={12} /> Реверс</button>
         </div>
-        <button className="rounded-lg bg-panel2 px-2 py-1 text-[11px] hover:bg-line"
+                <button className="rounded-lg bg-panel2 px-2 py-1 text-[11px] hover:bg-line"
           onClick={() => normalizeClip(clip.id)}>Выровнять громкость</button>
+        <div className="grid grid-cols-2 gap-1">
+          <button
+            type="button"
+            className="rounded-lg bg-accent/20 px-2 py-1 text-[11px] font-semibold text-accent hover:bg-accent/30"
+            title="Определить темп (BPM) и тональность клипа и применить к проекту"
+            onClick={() => {
+              const buf = AudioEngine.instance.getBuffer(clip.assetId);
+              if (!buf) { toast.error('Звук клипа ещё не загружен.'); return; }
+              const bpm = detectBpmFromBuffer(buf);
+              const key = detectKeyFromBuffer(buf);
+              const store = useProjectStore.getState();
+              if (bpm) store.setBpm(bpm);
+              if (key) store.setScale(key);
+              if (bpm || key) {
+                toast.success(`Определено: ${bpm ? `${bpm} BPM` : ''}${bpm && key ? ' · ' : ''}${key ? key.label : ''}`);
+              } else {
+                toast.info('Не удалось точно определить BPM/тональность — слишком короткий или тихий клип.');
+              }
+            }}
+          >
+            BPM / Тон
+          </button>
+          <button
+            type="button"
+            className="rounded-lg bg-panel2 px-2 py-1 text-[11px] font-semibold hover:bg-line"
+            title="Слайсер: нарезать клип на ровные куски по 1 доле"
+            onClick={() => {
+              const store = useProjectStore.getState();
+              if (clip.durationBeats < 1.5) {
+                toast.info('Клип слишком короткий для нарезки по долям.');
+                return;
+              }
+              const step = clip.durationBeats >= 8 ? 2 : 1;
+              let currentId = clip.id;
+              let count = 0;
+              store.batchEdits(() => {
+                for (let b = clip.startBeat + step; b < clip.startBeat + clip.durationBeats - 0.1; b += step) {
+                  const res = store.splitClip(currentId, b);
+                  if (!res) break;
+                  currentId = res[1];
+                  count++;
+                }
+              });
+              if (count > 0) toast.success(`Слайсер нарезал клип на ${count + 1} частей!`);
+            }}
+          >
+            Слайсер
+          </button>
+        </div>
+        <div className="grid grid-cols-3 gap-1 pt-0.5">
+          {([
+            ['instrumental', 'Минус'],
+            ['vocal', 'Вокал'],
+            ['bass', 'Бас'],
+          ] as [StemMode, string][]).map(([stemMode, stemLabel]) => (
+            <button
+              key={stemMode}
+              type="button"
+              title={`Локальное выделение дорожки: ${stemLabel} (появится на новой дорожке)`}
+              className="rounded-lg bg-track-vocal/15 px-1.5 py-1 text-[10px] font-bold text-track-vocal hover:bg-track-vocal/25"
+              onClick={async () => {
+                const buf = AudioEngine.instance.getBuffer(clip.assetId);
+                if (!buf) { toast.error('Звук клипа ещё не загружен.'); return; }
+                try {
+                  toast.info(`Выделяю «${stemLabel}»…`);
+                  const stemBuf = await isolateStemBuffer(buf, stemMode);
+                  const store = useProjectStore.getState();
+                  store.batchEdits(() => {
+                    const assetOut = registerGeneratedBuffer(`${clip.name} · ${stemLabel}`, stemBuf);
+                    const trType = stemMode === 'vocal' ? 'vocal_enjoykin' : stemMode === 'bass' ? 'beat' : 'melody';
+                    const newTrackId = store.addTrack(trType, `${stemLabel} · ${clip.name.slice(0, 18)}`);
+                    const newClip = createClipDefaults(assetOut.id, assetOut.name, clip.startBeat, clip.durationBeats);
+                    newClip.offsetSeconds = clip.offsetSeconds;
+                    newClip.playbackRate = clip.playbackRate;
+                    store.addClip(newTrackId, newClip);
+                  });
+                  toast.success(`Дорожка «${stemLabel}» создана!`);
+                } catch {
+                  toast.error('Не удалось разделить дорожку.');
+                }
+              }}
+            >
+              {stemLabel}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="flex flex-col justify-center gap-2 rounded-xl bg-bg p-3">

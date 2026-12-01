@@ -1,7 +1,7 @@
 export const VISUAL_ASPECTS = ['16:9', '9:16', '1:1'] as const;
 export const VISUAL_TYPES = [
   'bars', 'ring', 'wave', 'spectrumLine', 'pulse', 'shockwave',
-  'particles', 'orb', 'rays', 'tunnel', 'path', 'image', 'text', 'progressBar',
+  'particles', 'starfield', 'embers', 'radialWave', 'orb', 'rays', 'tunnel', 'path', 'image', 'text', 'progressBar',
 ] as const;
 export const VISUAL_SHAPES = ['circle', 'square', 'triangle', 'star', 'heart', 'hexagon'] as const;
 export const VISUAL_BANDS = ['all', 'bass', 'mid', 'treble'] as const;
@@ -61,6 +61,7 @@ export interface VisualLayer {
   roundMask?: boolean;
   letterSpacing?: number;
   textStroke?: boolean;
+  textGlitch?: boolean;
 }
 
 export interface VisualizerScene {
@@ -70,6 +71,7 @@ export interface VisualizerScene {
   background: string;
   backgroundEnd: string;
   backgroundGradient: boolean;
+  backgroundAnimated?: boolean;
   layers: VisualLayer[];
   // Video overlay & background options
   backgroundMode?: VisualBackgroundMode;
@@ -87,6 +89,7 @@ export interface VisualizerScene {
   fxScanlines?: number;
   fxHueCycle?: number;
   fxFlash?: number;
+  fxGlitch?: number;
 }
 
 export const VISUAL_MAX_LAYERS = 32;
@@ -101,6 +104,9 @@ export const VISUAL_LAYER_NAMES: Record<VisualType, string> = {
   pulse: 'Пульсирующая фигура',
   shockwave: 'Ударные волны',
   particles: 'Частицы',
+  starfield: '3D-звёзды / Варп',
+  embers: 'Искры / Огонь',
+  radialWave: 'Радиальная волна',
   orb: 'Энергосфера',
   rays: 'Световые лучи',
   tunnel: '3D-сетка / Туннель',
@@ -119,6 +125,9 @@ export function newVisualLayer(type: VisualType, values: Partial<VisualLayer> = 
     : type === 'tunnel' ? { band: 'bass', sensitivity: 1.25, count: 18, motion: 0.6, glow: 14, opacity: 0.72 }
     : type === 'spectrumLine' ? { band: 'all', count: 72, fill: true, symmetry: true, glow: 18, width: 1.15 }
     : type === 'progressBar' ? { y: 0.92, scale: 1, width: 1.15, glow: 8, opacity: 0.9, sensitivity: 0, gradient: true }
+    : type === 'starfield' ? { band: 'bass', count: 140, motion: 0.85, glow: 12, blend: 'lighter', color: '#8BE9FD', colorEnd: '#BD93F9' }
+    : type === 'embers' ? { band: 'all', count: 96, motion: 0.65, glow: 18, blend: 'lighter', color: '#FF9100', colorEnd: '#FF1744' }
+    : type === 'radialWave' ? { band: 'all', count: 128, glow: 20, width: 1.15, fill: false, mirror: false }
     : {};
   return {
     id: globalThis.crypto?.randomUUID?.() ?? String(++idCounter),
@@ -166,6 +175,10 @@ export type VisualPresetId =
   | 'tunnel'
   | 'lofi'
   | 'plasma'
+  | 'cyberpunk'
+  | 'inferno'
+  | 'hyperspace'
+  | 'liquid'
   | 'overlay'
   | 'empty';
 
@@ -180,6 +193,10 @@ export const VISUAL_PRESET_LIST: readonly { id: VisualPresetId; label: string; a
   { id: 'plasma', label: 'Энергосфера', a: '#FF9100', b: '#FF2E93' },
   { id: 'signal', label: 'Сигнал HUD', a: '#82A9FF', b: '#CBE6D6' },
   { id: 'lofi', label: 'Lo-Fi Винил', a: '#FF9A8B', b: '#FF6A88' },
+  { id: 'cyberpunk', label: 'Киберпанк VHS', a: '#00F0FF', b: '#FF006E' },
+  { id: 'inferno', label: 'Огонь и искры', a: '#FF6D00', b: '#FF1744' },
+  { id: 'hyperspace', label: 'Гиперпрыжок 3D', a: '#38BDF8', b: '#818CF8' },
+  { id: 'liquid', label: 'Жидкий неон', a: '#00FFA3', b: '#DC1FFF' },
   { id: 'overlay', label: 'Поверх видео', a: '#38BDF8', b: '#F472B6' },
   { id: 'empty', label: 'Пустая сцена', a: '#242737', b: '#45516B' },
 ];
@@ -299,6 +316,48 @@ export function visualPreset(id: VisualPresetId): VisualizerScene {
       newVisualLayer('progressBar', { y: 0.91, color: '#FFD6A5', colorEnd: '#FF6A88', width: 1.1 }),
     ],
   };
+  if (id === 'cyberpunk') return {
+    ...scene, title: 'Киберпанк VHS', background: '#070410', backgroundEnd: '#1B0729', backgroundAnimated: true,
+    fxGlitch: 0.55, fxRgbSplit: 0.5, fxScanlines: 0.4, fxShake: 0.3, fxVignette: 0.55,
+    layers: [
+      newVisualLayer('starfield', { count: 120, color: '#00F0FF', colorEnd: '#FF006E', motion: 0.75, opacity: 0.65 }),
+      newVisualLayer('radialWave', { y: 0.48, scale: 0.88, color: '#00F0FF', colorEnd: '#FF006E', glow: 24, mirror: true }),
+      newVisualLayer('bars', { y: 0.82, scale: 1.5, count: 64, barStyle: 'segmented', symmetry: true, peakCaps: true, color: '#00F0FF', colorEnd: '#FF006E', glow: 18 }),
+      text('CYBERPUNK 2077', { y: 0.2, scale: 0.9, color: '#00F0FF', letterSpacing: 10, glow: 18, textGlitch: true, textStroke: true }),
+    ],
+  };
+  if (id === 'inferno') return {
+    ...scene, title: 'Огонь и искры', background: '#140504', backgroundEnd: '#330A06', backgroundAnimated: true,
+    fxBassZoom: 0.1, fxVignette: 0.6, fxFlash: 0.2,
+    layers: [
+      newVisualLayer('embers', { count: 120, color: '#FFD600', colorEnd: '#FF1744', motion: 0.85, opacity: 0.82, scale: 1.3 }),
+      newVisualLayer('shockwave', { y: 0.5, color: '#FF6D00', colorEnd: '#FF1744', scale: 1.2 }),
+      newVisualLayer('orb', { y: 0.5, scale: 0.86, color: '#FFD600', colorEnd: '#FF1744', glow: 34 }),
+      newVisualLayer('ring', { y: 0.5, scale: 1.02, count: 96, symmetry: true, peakCaps: true, color: '#FFAB00', colorEnd: '#FF1744', glow: 22 }),
+      text('INFERNO', { y: 0.84, scale: 0.92, color: '#FFF3E0', letterSpacing: 12, glow: 18, audioScale: 0.16 }),
+    ],
+  };
+  if (id === 'hyperspace') return {
+    ...scene, title: 'Гиперпрыжок 3D', background: '#030510', backgroundEnd: '#0D1333', backgroundAnimated: true,
+    fxBassZoom: 0.14, fxRgbSplit: 0.28, fxVignette: 0.5,
+    layers: [
+      newVisualLayer('starfield', { count: 180, color: '#38BDF8', colorEnd: '#A78BFA', motion: 1.35, opacity: 0.9 }),
+      newVisualLayer('tunnel', { y: 0.5, scale: 1.4, color: '#38BDF8', colorEnd: '#818CF8', count: 18, motion: 1.1, opacity: 0.5 }),
+      newVisualLayer('radialWave', { y: 0.5, scale: 0.78, color: '#FFFFFF', colorEnd: '#38BDF8', glow: 24 }),
+      text('WARP SPEED', { y: 0.85, scale: 0.76, color: '#E0F2FE', letterSpacing: 12, glow: 14 }),
+    ],
+  };
+  if (id === 'liquid') return {
+    ...scene, title: 'Жидкий неон', background: '#050B14', backgroundEnd: '#19082E', backgroundAnimated: true,
+    fxHueCycle: 0.25, fxVignette: 0.45, fxBassZoom: 0.07,
+    layers: [
+      newVisualLayer('embers', { count: 80, color: '#00FFA3', colorEnd: '#DC1FFF', motion: 0.4, opacity: 0.5 }),
+      newVisualLayer('radialWave', { y: 0.48, scale: 1.08, color: '#DC1FFF', colorEnd: '#00FFA3', opacity: 0.55, fill: true, glow: 24 }),
+      newVisualLayer('radialWave', { y: 0.48, scale: 0.84, color: '#00FFA3', colorEnd: '#00E5FF', opacity: 0.95, glow: 26, motion: 0.35 }),
+      newVisualLayer('spectrumLine', { y: 0.84, scale: 1.5, count: 72, color: '#00FFA3', colorEnd: '#DC1FFF', fill: true, symmetry: true, opacity: 0.45 }),
+      text('LIQUID NEON', { y: 0.48, scale: 0.82, color: '#FFFFFF', letterSpacing: 8, glow: 16 }),
+    ],
+  };
   if (id === 'overlay') return {
     ...scene, title: 'Поверх видео (HUD)', background: '#090B12', backgroundEnd: '#161B2A',
     backgroundMode: 'timeline', backgroundVideoFit: 'cover', backgroundVideoDim: 0.25, backgroundVideoLoop: true,
@@ -388,6 +447,7 @@ export function parseVisualizerScene(value: unknown): VisualizerScene | undefine
     if (typeof raw.roundMask === 'boolean') parsedLayer.roundMask = raw.roundMask;
     if (typeof raw.letterSpacing === 'number' && Number.isFinite(raw.letterSpacing)) parsedLayer.letterSpacing = visualNumber(raw.letterSpacing, 0, 0, 24);
     if (typeof raw.textStroke === 'boolean') parsedLayer.textStroke = raw.textStroke;
+    if (typeof raw.textGlitch === 'boolean') parsedLayer.textGlitch = raw.textGlitch;
     layers.push(parsedLayer);
   }
   const scene: VisualizerScene = {
@@ -409,5 +469,7 @@ export function parseVisualizerScene(value: unknown): VisualizerScene | undefine
   if (typeof data.fxScanlines === 'number') scene.fxScanlines = visualNumber(data.fxScanlines, 0, 0, 1);
   if (typeof data.fxHueCycle === 'number') scene.fxHueCycle = visualNumber(data.fxHueCycle, 0, 0, 2);
   if (typeof data.fxFlash === 'number') scene.fxFlash = visualNumber(data.fxFlash, 0, 0, 1);
+  if (typeof data.fxGlitch === 'number') scene.fxGlitch = visualNumber(data.fxGlitch, 0, 0, 1);
+  if (typeof data.backgroundAnimated === 'boolean') scene.backgroundAnimated = data.backgroundAnimated;
   return scene;
 }

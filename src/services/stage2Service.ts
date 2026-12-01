@@ -95,11 +95,17 @@ export function initStage2(): void {
         const beat = k * stepSize + stepSwingOffsetBeats(stepIdx, stepSize, swing);
         const when = beatToTime(beat);
 
+        const stepSec = (stepSize * 60) / project.bpm;
         pattern.lanes.forEach((lane, laneIndex) => {
           if (lane.muted) return;
           const step = lane.steps[stepIdx];
           if (step?.active) {
-            triggerLaneStep(ctx, destination, lane, laneIndex, when, step.velocity);
+            const roll = step.roll && step.roll > 1 ? Math.min(4, Math.max(1, step.roll)) : 1;
+            for (let r = 0; r < roll; r++) {
+              const subWhen = when + (r / roll) * stepSec;
+              const subVel = step.velocity * (roll === 1 ? 1 : 0.72 + (0.28 * (r + 1)) / roll);
+              triggerLaneStep(ctx, destination, lane, laneIndex, subWhen, subVel);
+            }
           }
         });
       }

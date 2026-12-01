@@ -6,7 +6,7 @@ import path from 'node:path';
 import { IPC, type ExportAudioResult, type IpcResult, type VisualizerExportSetup } from '../../src/shared/types/ipc';
 import { VISUAL_ASPECTS, VISUAL_EXPORT_MAX_SECONDS, visualDimensions } from '../../src/shared/visualizer';
 import { resolveFfmpegPath } from './mediaHandlers';
-import { removeRenderFiles, startVisualizerEncoder } from './visualizerEncoding';
+import { detectHardwareVideoEncoder, removeRenderFiles, startVisualizerEncoder } from './visualizerEncoding';
 
 interface RenderJob {
   id: string;
@@ -15,7 +15,8 @@ interface RenderJob {
   temporary: string;
   workspace: string;
   encoder: ReturnType<typeof startVisualizerEncoder>;
-  frameFormat: 'jpeg' | 'png';
+  frameFormat: 'jpeg' | 'png' | 'rawvideo';
+  expectedRawBytes: number;
   frames: number;
   expected: number;
   busy: boolean;
@@ -36,7 +37,7 @@ function validSetup(options: VisualizerExportSetup): boolean {
     || (options.fps !== 24 && options.fps !== 30 && options.fps !== 60)
     || !Number.isInteger(options.frames) || options.frames < 1 || options.frames > options.fps * VISUAL_EXPORT_MAX_SECONDS
     || typeof options.name !== 'string') return false;
-  if (options.frameFormat !== undefined && options.frameFormat !== 'jpeg' && options.frameFormat !== 'png') return false;
+  if (options.frameFormat !== undefined && options.frameFormat !== 'jpeg' && options.frameFormat !== 'png' && options.frameFormat !== 'rawvideo') return false;
   if (options.backgroundVideo) {
     const bg = options.backgroundVideo;
     if (typeof bg.path !== 'string' || !bg.path.trim() || (bg.fit !== 'cover' && bg.fit !== 'contain')
@@ -52,8 +53,11 @@ function validSetup(options: VisualizerExportSetup): boolean {
     && Math.abs(dataSize / (2 * channels * rate) * options.fps - options.frames) <= 1.01;
 }
 
-function validFrameBytes(frame: Uint8Array, format: 'jpeg' | 'png'): boolean {
+function validFrameBytes(frame: Uint8Array, format: 'jpeg' | 'png' | 'rawvideo', expectedRawBytes: number): boolean {
   if (!(frame instanceof Uint8Array) || frame.length < 8) return false;
+  if (format === 'rawvideo') {
+    return frame.length === expectedRawBytes;
+  }
   if (format === 'png') {
     return frame.length <= 16 * 1024 * 1024
       && frame[0] === 0x89 && frame[1] === 0x50 && frame[2] === 0x4E && frame[3] === 0x47;
@@ -115,16 +119,21 @@ export function registerVisualizerHandlers() {
       }
       const id = randomUUID();
       temporary = path.join(path.dirname(target), `.beatcut-${id}.mp4`);
-      const frameFormat = options.frameFormat ?? (options.backgroundVideo ? 'png' : 'jpeg');
+      const dims = visualDimensions(options.aspect, options.quality);
+      const frameFormat = options.frameFormat ?? 'rawvideo';
+      const videoCodec = options.useGpu !== false ? await detectHardwareVideoEncoder(ffmpeg) : 'libx264';
       const encoder = startVisualizerEncoder(
         ffmpeg, audio, temporary, options.fps,
-        visualDimensions(options.aspect, options.quality),
+        dims,
         frameFormat,
         options.backgroundVideo,
+        videoCodec,
       );
       const onDestroy = () => { void cancel(job); };
       const job: RenderJob = {
-        id, ownerId, target, temporary, workspace, encoder, frameFormat, frames: 0, expected: options.frames,
+        id, ownerId, target, temporary, workspace, encoder, frameFormat,
+        expectedRawBytes: dims[0] * dims[1] * 4,
+        frames: 0, expected: options.frames,
         busy: false, cancelled: false, removeWatch: () => sender.removeListener('destroyed', onDestroy),
         idle: setTimeout(() => { void cancel(job); }, 90_000),
       };
@@ -143,7 +152,7 @@ export function registerVisualizerHandlers() {
   ipcMain.handle(IPC.visualizerFrame, async (event, id: string, frame: Uint8Array): Promise<IpcResult<number>> => {
     const job = jobs.get(event.sender.id);
     if (!job || job.id !== id || job.cancelled) return failure('Экспорт остановлен.', 'CANCELLED');
-    if (job.busy || job.frames >= job.expected || !validFrameBytes(frame, job.frameFormat)) {
+    if (job.busy || job.frames >= job.expected || !validFrameBytes(frame, job.frameFormat, job.expectedRawBytes)) {
       return failure('Получен повреждённый кадр.');
     }
     job.busy = true;

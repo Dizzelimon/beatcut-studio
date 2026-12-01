@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
-import { AudioLines, Download, Keyboard, Lock, Paintbrush, Play, Plus, Square, Upload } from 'lucide-react';
+import { AudioLines, Download, Keyboard, Lock, Paintbrush, Play, Plus, Redo2, Square, Undo2, Upload } from 'lucide-react';
 import { AudioEngine } from '@audio/AudioEngine';
 import {
   INSTRUMENT_PRESETS,
@@ -10,7 +10,6 @@ import {
 } from '@audio/InstrumentEngine';
 import { RECORDED_SOUNDS, SOUND_CATEGORIES } from '@audio/recordedCatalog';
 import { detectSampleRoot } from '@audio/SamplePitch';
-import { InstrumentKeyboard } from './InstrumentKeyboard';
 import { useInstrumentVoices } from './useInstrumentVoices';
 import { encodeWav16 } from '@audio/WavExporter';
 import { getScaleNotesInRange, getScalePitchClasses, midiToNoteName, scaleDegreeToMidi } from '@audio/dsp/MusicTheory';
@@ -61,6 +60,9 @@ const PRO_DSP_PARAMETERS: readonly [PatchNumber, string, number, number, number,
   ['chorus', 'Хорус', 0, .85, .02, 0],
   ['delay', 'Дилей (Эхо)', 0, .75, .02, 0],
   ['reverb', 'Реверберация', 0, .85, .02, 0],
+  ['portamentoMs', 'Глайд (Моно) · мс', 0, 400, 5, 0],
+  ['lfoRateHz', 'LFO Частота · Гц', 0, 16, .5, 0],
+  ['lfoDepth', 'LFO Глубина', 0, 1, .02, 0],
 ];
 
 const PRESET_CATEGORIES = Array.from(new Set(INSTRUMENT_PRESETS.map((p) => p.category)));
@@ -70,6 +72,7 @@ interface PianoCell { midi: number; step: number }
 export function InstrumentPanel({ active }: { active: boolean }) {
   const root = useRef<HTMLElement>(null);
   const gesture = useRef<{ pointer: number; last: PianoCell; visited: Set<string> } | null>(null);
+  const resizeRef = useRef<{ pointer: number; note: InstrumentNote; startX: number; origLen: number; maxLen: number } | null>(null);
   const project = useProjectStore((s) => s.project);
   const session = useProjectStore((s) => s.session);
   const selectedId = useUIStore((s) => s.selectedClipIds[0]);
@@ -83,6 +86,8 @@ export function InstrumentPanel({ active }: { active: boolean }) {
   const [velocity, setVelocity] = useState(.78);
   const [scaleLock, setScaleLock] = useState(false);
   const [brush, setBrush] = useState(false);
+  const [pastNotes, setPastNotes] = useState<InstrumentNote[][]>([]);
+  const [futureNotes, setFutureNotes] = useState<InstrumentNote[][]>([]);
   const [cc0Category, setCc0Category] = useState<string>('keys');
   const [loadingCc0, setLoadingCc0] = useState(false);
   const qwertyEnabled = useUIStore((s) => s.instrumentKeyboard);
@@ -135,6 +140,77 @@ export function InstrumentPanel({ active }: { active: boolean }) {
 
   const changePatch = (fields: Partial<InstrumentPatch>): void => {
     setSequence((current) => ({ ...current, patch: { ...current.patch, ...fields } }));
+  };
+
+  const commitNotes = (nextNotes: InstrumentNote[]): void => {
+    setPastNotes((prev) => [...prev.slice(-29), sequenceRef.current.notes]);
+    setFutureNotes([]);
+    sequenceRef.current = { ...sequenceRef.current, notes: nextNotes };
+    setSequence(sequenceRef.current);
+  };
+
+  const undoNotes = (): void => {
+    if (!pastNotes.length) return;
+    const prev = pastNotes[pastNotes.length - 1];
+    setPastNotes((list) => list.slice(0, -1));
+    setFutureNotes((list) => [...list.slice(-29), sequenceRef.current.notes]);
+    sequenceRef.current = { ...sequenceRef.current, notes: prev };
+    setSequence(sequenceRef.current);
+    setActiveNote(null);
+  };
+
+  const redoNotes = (): void => {
+    if (!futureNotes.length) return;
+    const next = futureNotes[futureNotes.length - 1];
+    setFutureNotes((list) => list.slice(0, -1));
+    setPastNotes((list) => [...list.slice(-29), sequenceRef.current.notes]);
+    sequenceRef.current = { ...sequenceRef.current, notes: next };
+    setSequence(sequenceRef.current);
+    setActiveNote(null);
+  };
+
+  const transposeNotes = (semitones: number): void => {
+    if (!sequenceRef.current.notes.length) return;
+    const shifted = sequenceRef.current.notes.map((n) => ({ ...n, midi: clamp(n.midi + semitones, 12, 108) }));
+    commitNotes(shifted);
+    toast.info(`Транспонировано: ${semitones > 0 ? '+' : ''}${semitones} п/т`);
+  };
+
+  const startNoteResize = (event: PointerEvent<HTMLSpanElement>, note: InstrumentNote): void => {
+    event.stopPropagation();
+    event.preventDefault();
+    const nextStart = sequenceRef.current.notes
+      .filter((n) => n.midi === note.midi && n.startStep > note.startStep)
+      .reduce((nearest, n) => Math.min(nearest, n.startStep), steps);
+    const maxLen = Math.max(1, nextStart - note.startStep);
+    const prevSnapshot = sequenceRef.current.notes;
+    const startX = event.clientX;
+    const origLen = note.lengthSteps;
+    const pointerId = event.pointerId;
+    resizeRef.current = { pointer: pointerId, note, startX, origLen, maxLen };
+
+    const onMove = (ev: globalThis.PointerEvent): void => {
+      if (ev.pointerId !== pointerId) return;
+      const deltaSteps = Math.round((ev.clientX - startX) / 24);
+      const nextLen = clamp(origLen + deltaSteps, 1, maxLen);
+      const updated = sequenceRef.current.notes.map((n) =>
+        n.midi === note.midi && n.startStep === note.startStep ? { ...n, lengthSteps: nextLen } : n,
+      );
+      sequenceRef.current = { ...sequenceRef.current, notes: updated };
+      setSequence(sequenceRef.current);
+    };
+    const onEnd = (ev: globalThis.PointerEvent): void => {
+      if (ev.pointerId !== pointerId) return;
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onEnd);
+      window.removeEventListener('pointercancel', onEnd);
+      resizeRef.current = null;
+      setPastNotes((list) => [...list.slice(-29), prevSnapshot]);
+      setFutureNotes([]);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
   };
 
   const auditionLive = (midi: number) => press('preview', midi);
@@ -197,8 +273,7 @@ export function InstrumentPanel({ active }: { active: boolean }) {
       notes.push(chosen);
     }
     if (existing.notes.length !== notes.length || removed) {
-      sequenceRef.current = { ...existing, notes };
-      setSequence(sequenceRef.current);
+      commitNotes(notes);
     }
     if (removed) {
       setActiveNote(null);
@@ -563,10 +638,14 @@ export function InstrumentPanel({ active }: { active: boolean }) {
               title="Зажми кнопку мыши и проведи по сетке" className={BUTTON + (brush ? ' bg-accent/25 text-accent' : '')}>
               <Paintbrush size={12} /> Кисть
             </button>
-            <button className={BUTTON} onClick={() => { setSequence({ ...sequence, notes: [] }); setActiveNote(null); }}>Очистить</button>
+            <button type="button" className={BUTTON} disabled={!pastNotes.length} onClick={undoNotes} title="Отменить правку нот"><Undo2 size={12} /></button>
+            <button type="button" className={BUTTON} disabled={!futureNotes.length} onClick={redoNotes} title="Повторить правку нот"><Redo2 size={12} /></button>
+            <button type="button" className={BUTTON} disabled={!sequence.notes.length} onClick={() => transposeNotes(-12)} title="На октаву ниже">-Окт</button>
+            <button type="button" className={BUTTON} disabled={!sequence.notes.length} onClick={() => transposeNotes(-1)} title="На полутон ниже">-1</button>
+            <button type="button" className={BUTTON} disabled={!sequence.notes.length} onClick={() => transposeNotes(1)} title="На полутон выше">+1</button>
+            <button type="button" className={BUTTON} disabled={!sequence.notes.length} onClick={() => transposeNotes(12)} title="На октаву выше">+Окт</button>
+            <button className={BUTTON} onClick={() => { commitNotes([]); setActiveNote(null); }}>Очистить</button>
           </div>
-          <InstrumentKeyboard baseMidi={baseMidi} allowed={scaleLock ? scalePitchClasses : null} pressed={pressed}
-            press={(midi) => press('piano', midi)} release={() => release('piano')} audition={auditionLive} />
           <div className="min-h-0 flex-1 touch-none overflow-auto rounded-lg border border-line"
             onPointerDown={startBrush} onPointerMove={moveBrush} onPointerUp={finishBrush}
             onPointerCancel={finishBrush} onLostPointerCapture={finishBrush}>
@@ -578,16 +657,36 @@ export function InstrumentPanel({ active }: { active: boolean }) {
                   <div key={midi} className="flex h-[21px] items-stretch">
                     <button
                       type="button"
-                      onClick={() => void auditionLive(midi)}
-                      className={`sticky left-0 z-10 w-12 shrink-0 border-b border-line px-2 text-left text-[10px] font-semibold ${
-                        inScale
-                          ? 'bg-panel2 text-ink'
+                      onPointerDown={(e) => {
+                        if (e.button !== 0) return;
+                        e.stopPropagation();
+                        press('piano', midi);
+                        const stopPiano = () => {
+                          release('piano');
+                          window.removeEventListener('pointerup', stopPiano);
+                          window.removeEventListener('pointercancel', stopPiano);
+                        };
+                        window.addEventListener('pointerup', stopPiano);
+                        window.addEventListener('pointercancel', stopPiano);
+                      }}
+                      onPointerEnter={(e) => {
+                        if (e.buttons === 1) press('piano', midi);
+                      }}
+                      onPointerUp={(e) => {
+                        e.stopPropagation();
+                        release('piano');
+                      }}
+                      onPointerCancel={() => release('piano')}
+                      className={`sticky left-0 z-10 flex w-14 shrink-0 items-center justify-between border-b border-r px-1.5 text-left text-[10px] font-bold transition-colors ${
+                        pressed.has(midi)
+                          ? 'border-accent bg-accent text-white'
                           : noteName.includes('#')
-                            ? 'bg-bg text-mute'
-                            : 'bg-panel text-mute'
-                      }`}
+                            ? 'border-line/70 bg-[#1e1b2a] text-[#cfcce0] hover:bg-[#3e3463]'
+                            : 'border-black/20 bg-[#e4e4f0] text-[#17151f] hover:bg-[#c5b9f5]'
+                      } ${!inScale && scaleLock ? 'opacity-45' : ''}`}
                     >
-                      {noteName}
+                      <span>{noteName}</span>
+                      {noteName.includes('#') && <span className="h-2.5 w-2 rounded-sm bg-black/50" aria-hidden="true" />}
                     </button>
                     {Array.from({ length: steps }, (_, step) => {
                       const note = sequence.notes.find((item) => item.midi === midi && step >= item.startStep && step < item.startStep + item.lengthSteps);
@@ -623,9 +722,17 @@ export function InstrumentPanel({ active }: { active: boolean }) {
                           onKeyDown={(e) => {
                             if (!note || e.key !== 'Delete') return;
                             e.stopPropagation();
-                            setSequence({ ...sequence, notes: sequence.notes.filter((item) => item !== note) });
+                            commitNotes(sequence.notes.filter((item) => item !== note));
                           }}
-                        />
+                        >
+                          {note && step === Math.floor(note.startStep + note.lengthSteps - 1) && (
+                            <span
+                              onPointerDown={(e) => startNoteResize(e, note)}
+                              title="Потяни край, чтобы изменить длину ноты"
+                              className="float-right block h-full w-1.5 cursor-ew-resize bg-white/40 hover:bg-white"
+                            />
+                          )}
+                        </button>
                       );
                     })}
                   </div>
@@ -705,8 +812,34 @@ export function InstrumentPanel({ active }: { active: boolean }) {
             ))}
           </div>
           <details className="rounded-lg border border-line bg-panel p-1.5">
-            <summary className="cursor-pointer text-[11px] font-bold text-ink">Pro DSP: Унисон, FM и Эффекты</summary>
+            <summary className="cursor-pointer text-[11px] font-bold text-ink">Pro DSP: Унисон, FM, LFO, Арп</summary>
             <div className="mt-1.5 grid grid-cols-2 gap-1">
+              <label className="grid gap-1 text-[10px] text-mute">Арпеджиатор
+                <select className={CONTROL} value={sequence.patch.arpMode ?? 'off'}
+                  onChange={(e) => changePatch({ arpMode: e.target.value as InstrumentPatch['arpMode'] })}>
+                  <option value="off">Выкл.</option>
+                  <option value="up">Вверх ↑</option>
+                  <option value="down">Вниз ↓</option>
+                  <option value="updown">Вверх-Вниз ↕</option>
+                </select>
+              </label>
+              <label className="grid gap-1 text-[10px] text-mute">Шаг арпеджио
+                <select className={CONTROL} value={sequence.patch.arpRate ?? 1}
+                  onChange={(e) => changePatch({ arpRate: Number(e.target.value) })}>
+                  <option value={0.5}>1/32 (быстро)</option>
+                  <option value={1}>1/16</option>
+                  <option value={2}>1/8</option>
+                  <option value={4}>1/4</option>
+                </select>
+              </label>
+              <label className="col-span-2 grid gap-1 text-[10px] text-mute">Цель LFO
+                <select className={CONTROL} value={sequence.patch.lfoTarget ?? 'filter'}
+                  onChange={(e) => changePatch({ lfoTarget: e.target.value as InstrumentPatch['lfoTarget'] })}>
+                  <option value="filter">Фильтр (Вау / Воббл)</option>
+                  <option value="pitch">Высота (Вибрато)</option>
+                  <option value="volume">Громкость (Тремоло)</option>
+                </select>
+              </label>
               {PRO_DSP_PARAMETERS.map(([id, label, min, max, step, fallback]) => (
                 <InstrumentNumber key={id} label={label} min={min} max={max} step={step} value={(sequence.patch[id] as number | undefined) ?? fallback}
                   onChange={(value) => changePatch({ [id]: value })} />

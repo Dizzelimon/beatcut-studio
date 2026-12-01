@@ -66,6 +66,7 @@ interface ProjectState {
 
   addTrack: (type: TrackType, customName?: string) => string;
   removeTrack: (trackId: string) => void;
+  moveTrack: (trackId: string, delta: number) => void;
   updateTrack: (trackId: string, patch: TrackPatch) => void;
   updateTrackEq: (trackId: string, patch: Partial<TrackEqSettings>) => void;
   updateTrackCompressor: (trackId: string, patch: Partial<TrackCompressorSettings>) => void;
@@ -331,6 +332,15 @@ export const useProjectStore = create<ProjectState>((set, get) => {
     },
     removeTrack: (trackId) =>
       mutate((p) => (p.tracks.length <= 1 ? p : { ...p, tracks: p.tracks.filter((t) => t.id !== trackId) })),
+    moveTrack: (trackId, delta) =>
+      mutate((p) => {
+        const idx = p.tracks.findIndex((t) => t.id === trackId);
+        const target = idx + delta;
+        if (idx < 0 || target < 0 || target >= p.tracks.length) return p;
+        const tracks = [...p.tracks];
+        [tracks[idx], tracks[target]] = [tracks[target], tracks[idx]];
+        return { ...p, tracks };
+      }),
     updateTrack: (trackId, patch) =>
       mutate((p) => ({
         ...p,

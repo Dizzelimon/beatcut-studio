@@ -32,6 +32,12 @@ export interface InstrumentPatch {
   chorus?: number;
   delay?: number;
   reverb?: number;
+  lfoRateHz?: number;
+  lfoDepth?: number;
+  lfoTarget?: 'pitch' | 'filter' | 'volume';
+  portamentoMs?: number;
+  arpMode?: 'off' | 'up' | 'down' | 'updown';
+  arpRate?: number;
 }
 
 export interface InstrumentNote {
@@ -59,7 +65,8 @@ export function isInstrumentSequence(value: unknown): value is InstrumentSequenc
     || ![patch.attackMs, patch.decayMs, patch.sustain, patch.releaseMs, patch.cutoffHz, patch.resonance,
       patch.drive, patch.glideSemitones, patch.volume, patch.sampleRootMidi, patch.sampleLevel].every(finiteNumber)
     || ![patch.unison, patch.unisonDetune, patch.filterEnv, patch.subLevel, patch.noiseLevel,
-      patch.fmAmount, patch.fmRatio, patch.chorus, patch.delay, patch.reverb].every(optionalNumber)
+      patch.fmAmount, patch.fmRatio, patch.chorus, patch.delay, patch.reverb,
+      patch.lfoRateHz, patch.lfoDepth, patch.portamentoMs, patch.arpRate].every(optionalNumber)
     || !['lowpass', 'highpass', 'bandpass'].includes(patch.filter)
     || (patch.sampleAssetId !== null && typeof patch.sampleAssetId !== 'string')
     || typeof patch.sampleLoop !== 'boolean') return false;
