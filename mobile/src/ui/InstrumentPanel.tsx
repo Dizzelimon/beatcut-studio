@@ -481,7 +481,7 @@ export function InstrumentPanel({
           }}>+ Живой MIDI</button>
           <button type="button" className="secondary" disabled={!sequence.notes.length} onClick={() => void run(async () => {
             const bytes = exportMidiFile(sequence.notes, project.bpm, sequence.name || 'BeatCut');
-            await saveFile(`${safeName(sequence.name || 'melody')}.mid`, bytes, 'audio/midi');
+            await saveFile(`${safeName(sequence.name || 'melody')}.mid`, 'application/octet-stream', bytes);
             return 'MIDI (.mid) сохранён!';
           })}>.MID ↓</button>
           <button type="button" className="secondary" disabled={!sequence.notes.length} onClick={() => void run(async () => {

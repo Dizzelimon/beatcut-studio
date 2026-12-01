@@ -43,7 +43,7 @@ export function MobileSoundForge({ session, run }: { session: MobileSession; run
     await run(async () => {
       const buf = await renderSoundForgeBuffer(params);
       const wav = encodeWav16(buf);
-      await saveFile(`${safeName(params.name || params.kind)}.wav`, wav, 'audio/wav');
+      await saveFile(`${safeName(params.name || params.kind)}.wav`, 'audio/wav', wav);
       return 'WAV сохранён!';
     });
   };

@@ -606,7 +606,7 @@ function Mixer({ track, session, disabled, assets, run }: {
                     sidechainAmount: e.target.value ? (track.routing?.sidechainAmount || 0.65) : 0,
                   })}>
                   <option value="">Выкл</option>
-                  {state.project.tracks.filter((other) => other.id !== track.id).map((other) => (
+                  {session.getSnapshot().project.tracks.filter((other) => other.id !== track.id).map((other) => (
                     <option key={other.id} value={other.id}>{other.name}</option>
                   ))}
                 </select>

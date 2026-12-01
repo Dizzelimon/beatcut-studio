@@ -1446,10 +1446,11 @@ export class MobileSession {
       const idx = freeIdx >= 0 ? freeIdx : 0;
       const targetPad = pads[idx];
       if (targetPad) {
-        this.edit((p) => ({
+        const p = this.snapshot.project;
+        this.change({
           ...p,
           jamPads: p.jamPads.map((pad) => (pad.id === targetPad.id ? { ...pad, label: name.slice(0, 18), assetId: asset.id } : pad)),
-        }), `pad-forge-${targetPad.id}`);
+        }, `pad-forge-${targetPad.id}`);
       }
     }
     return asset.id;
@@ -1463,8 +1464,9 @@ export class MobileSession {
     const preset = VOCAL_STUDIO_PRESETS.find((p) => p.id === presetId) ?? VOCAL_STUDIO_PRESETS[0];
     const processed = await renderVocalStudioBuffer(buf, { ...DEFAULT_VOCAL_SETTINGS, ...preset.settings });
     const asset = this.storeSound(`${found.clip.name} · ${preset.name}`, processed);
-    const beats = Math.max(0.5, (processed.duration * this.snapshot.project.bpm) / 60);
-    this.edit((p) => ({
+    const p = this.snapshot.project;
+    const beats = Math.max(0.5, (processed.duration * p.bpm) / 60);
+    this.change({
       ...p,
       tracks: p.tracks.map((t) => (t.id !== found.track.id ? t : {
         ...t,
@@ -1476,7 +1478,7 @@ export class MobileSession {
           durationBeats: Math.max(c.durationBeats, beats),
         })),
       })),
-    }));
+    });
     return `Применён пресет «${preset.name}»`;
   }
 
@@ -1494,48 +1496,51 @@ export class MobileSession {
     newClip.offsetSeconds = found.clip.offsetSeconds;
     newClip.playbackRate = found.clip.playbackRate;
     newTrack.clips.push(newClip);
-    this.edit((p) => ({ ...p, tracks: [...p.tracks, newTrack] }));
+    const p = this.snapshot.project;
+    this.change({ ...p, tracks: [...p.tracks, newTrack] });
     return `Дорожка «${labels[mode]}» создана!`;
   }
 
   updateTrackRouting(trackId: string, patch: Partial<TrackRoutingSettings>): void {
-    this.edit((p) => ({
+    const p = this.snapshot.project;
+    this.change({
       ...p,
       tracks: p.tracks.map((t) => {
         if (t.id !== trackId) return t;
         const cur: TrackRoutingSettings = t.routing ?? { busGroup: 'master', reverbSend: 0, delaySend: 0, filterCutoffHz: 20000 };
         return { ...t, routing: { ...cur, ...patch } };
       }),
-    }), `routing-${trackId}`);
+    }, `routing-${trackId}`);
   }
 
   patchClipProperties(clipId: string, patch: Partial<AudioClip>): void {
-    this.edit((p) => ({
+    const p = this.snapshot.project;
+    this.change({
       ...p,
       tracks: p.tracks.map((t) => ({
         ...t,
         clips: t.clips.map((c) => (c.id === clipId ? { ...c, ...patch } : c)),
       })),
-    }), `clip-props-${clipId}`);
+    }, `clip-props-${clipId}`);
   }
 
   insertLiveMidiClip(sequence: InstrumentSequence): string {
-    const bpb = this.snapshot.project.timeSignature[0] || 4;
+    const p = this.snapshot.project;
+    const bpb = p.timeSignature[0] || 4;
     const durationBeats = Math.max(4, sequence.bars * bpb);
     const clip = createClipDefaults('midi-virtual', sequence.name || 'MIDI Паттерн', this.snapshot.cursor, durationBeats);
     clip.midiData = structuredClone(sequence);
-    this.edit((p) => {
-      const existing = p.tracks.find((t) => t.type === 'melody');
-      if (existing) {
-        return {
-          ...p,
-          tracks: p.tracks.map((t) => (t.id === existing.id ? { ...t, clips: [...t.clips, clip] } : t)),
-        };
-      }
+    const existing = p.tracks.find((t) => t.type === 'melody');
+    if (existing) {
+      this.change({
+        ...p,
+        tracks: p.tracks.map((t) => (t.id === existing.id ? { ...t, clips: [...t.clips, clip] } : t)),
+      });
+    } else {
       const tr = createTrack('melody', 'MIDI Синтезатор');
       tr.clips.push(clip);
-      return { ...p, tracks: [...p.tracks, tr] };
-    });
+      this.change({ ...p, tracks: [...p.tracks, tr] });
+    }
     return clip.id;
   }
 
