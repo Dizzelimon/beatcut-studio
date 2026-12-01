@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { AudioEngine } from '@audio/AudioEngine';
 import type { SyllablePitchPlan } from '@audio/dsp/EnjoykinPitchEngine';
 import { ENJOYKIN_MELODY_PRESETS, getScaleNotesInRange, midiToNoteName } from '@audio/dsp/MusicTheory';
+import { VOCAL_STUDIO_PRESETS } from '@audio/dsp/VocalStudioEngine';
 import { MIN_CLIP_BEATS } from '@shared/defaults';
 import type { AudioClip, MusicalScale } from '@shared/types/project';
 import type { MobileSession, SessionSnapshot } from '../core/session';
@@ -57,7 +58,15 @@ export function Enjoykin({ session, state, clip, disabled, run }: {
     return `Фраза спета. Слогов ${plan.length}.`;
   };
   return <details className="enjoykin">
-    <summary>Режим Enjoykin</summary>
+    <summary>Вокал Студия · 7 пресетов + Автотюн</summary>
+    <div className="toolbar" style={{ marginBottom: '.5rem' }}>
+      {VOCAL_STUDIO_PRESETS.map((vp) => (
+        <button key={vp.id} type="button" className="secondary" disabled={disabled}
+          onClick={() => void run(() => session.applyVocalStudioPreset(clip.id, vp.id))}>
+          {vp.name}
+        </button>
+      ))}
+    </div>
     <fieldset disabled={disabled}>
       <p className="muted">Разложи фразу на слоги, выбери мелодию и сравни её с оригиналом.</p>
       <div className="fields">

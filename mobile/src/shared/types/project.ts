@@ -12,7 +12,19 @@ export type NoteName =
   | 'C' | 'C#' | 'D' | 'D#' | 'E' | 'F'
   | 'F#' | 'G' | 'G#' | 'A' | 'A#' | 'B';
 
-export type ScaleMode = 'major' | 'minor' | 'phrygian' | 'pentatonic_minor';
+export type ScaleMode =
+  | 'major'
+  | 'minor'
+  | 'harmonic_minor'
+  | 'melodic_minor'
+  | 'dorian'
+  | 'phrygian'
+  | 'lydian'
+  | 'mixolydian'
+  | 'locrian'
+  | 'pentatonic_minor'
+  | 'blues'
+  | 'chromatic';
 
 export interface MusicalScale {
   root: NoteName;
@@ -20,7 +32,7 @@ export interface MusicalScale {
   label: string;
 }
 
-export type TrackType = 'beat' | 'melody' | 'vocal_enjoykin' | 'meme_sfx' | 'jam';
+export type TrackType = 'video' | 'beat' | 'melody' | 'vocal_enjoykin' | 'meme_sfx' | 'jam';
 
 export type AssetSourceKind = 'audio' | 'video' | 'generated';
 
@@ -36,6 +48,30 @@ export interface ClipVideoSettings {
   fit?: 'contain' | 'cover';
   pulseToBeat?: boolean;
   zoom?: number;
+}
+
+export type TrackBusGroup = 'master' | 'drums' | 'bass' | 'vocal' | 'synth';
+
+export type AutomationParam = 'volume' | 'pan' | 'filterCutoff' | 'reverbSend';
+
+export interface AutomationPoint {
+  beat: number;
+  value: number;
+}
+
+export interface TrackAutomationLane {
+  param: AutomationParam;
+  enabled: boolean;
+  points: AutomationPoint[];
+}
+
+export interface TrackRoutingSettings {
+  busGroup: TrackBusGroup;
+  reverbSend: number; // 0..1
+  delaySend: number; // 0..1
+  sidechainSourceTrackId?: string | null;
+  sidechainAmount?: number; // 0..1
+  filterCutoffHz?: number; // 120..20000
 }
 
 export interface TrackEqSettings {
@@ -105,6 +141,17 @@ export interface AudioClip {
   preservePitch: boolean;
   enjoykinData?: EnjoykinData;
   video?: ClipVideoSettings;
+  midiData?: InstrumentSequence;
+  formantPreserve?: boolean;
+  pan?: number;
+  reverse?: boolean;
+  mono?: boolean;
+  phaseInvert?: boolean;
+  fadeInCurve?: 'linear' | 'exp' | 'log' | 's-curve';
+  fadeOutCurve?: 'linear' | 'exp' | 'log' | 's-curve';
+  stretchMode?: 'auto' | 'percussive' | 'melodic' | 'speech' | 'resample';
+  muted?: boolean;
+  color?: string;
 }
 
 export interface Track {
@@ -115,9 +162,13 @@ export interface Track {
   pan: number;
   muted: boolean;
   solo: boolean;
+  locked?: boolean;
+  color?: string;
   effects: TrackEffect[];
   eq?: TrackEqSettings;
   compressor?: TrackCompressorSettings;
+  routing?: TrackRoutingSettings;
+  automation?: TrackAutomationLane[];
   clips: AudioClip[];
 }
 
@@ -134,6 +185,7 @@ export interface JamPadSlot {
 export interface BeatStep {
   active: boolean;
   velocity: number;
+  roll?: 1 | 2 | 3 | 4;
 }
 
 export interface BeatLane {
@@ -154,6 +206,27 @@ export interface BeatPattern {
   lanes: BeatLane[];
 }
 
+export interface ProjectSectionMarker {
+  id: string;
+  label: string;
+  beat: number;
+  lengthBeats?: number;
+  color?: string;
+}
+
+export interface ProjectAutoComposerMeta {
+  version: string;
+  seed: string;
+  genre: string;
+  secondaryGenre?: string;
+  moods: string[];
+  bpm: number;
+  durationSec: number;
+  energyCurve: number[];
+  generatedAt: number;
+  lockedTrackIds?: string[];
+}
+
 export interface Project {
   id: string;
   name: string;
@@ -167,4 +240,6 @@ export interface Project {
   assets: MediaAsset[];
   jamPads: JamPadSlot[];
   beatPatterns: BeatPattern[];
+  sections?: ProjectSectionMarker[];
+  autoComposer?: ProjectAutoComposerMeta;
 }

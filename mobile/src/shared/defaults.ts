@@ -51,11 +51,16 @@ export const MOOD_PRESETS: MusicalScale[] = [
 
 export interface TrackTypeMeta {
   label: string;
-  icon: 'Drum' | 'Piano' | 'Mic' | 'Laugh' | 'Grid3x3';
+  icon: 'Film' | 'Drum' | 'Piano' | 'Mic' | 'Laugh' | 'Grid3x3';
   color: string;
 }
 
+export const TRACK_CUSTOM_COLORS = [
+  '#A855F7', '#FF7A3D', '#3D9BFF', '#FF4FA3', '#FFC93D', '#3DDC97', '#22D3EE', '#F43F5E',
+] as const;
+
 export const TRACK_TYPE_META: Record<TrackType, TrackTypeMeta> = {
+  video: { label: 'Видео', icon: 'Film', color: '#A855F7' },
   beat: { label: 'Бит', icon: 'Drum', color: '#FF7A3D' },
   melody: { label: 'Мелодия', icon: 'Piano', color: '#3D9BFF' },
   vocal_enjoykin: { label: 'Голос', icon: 'Mic', color: '#FF4FA3' },

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
-import { AudioLines, Circle, Download, Drum, FolderOpen, Grid3X3, Headphones, HelpCircle, Library, Music2, PanelLeft, Piano, Play, Plus, Redo2, Save, Settings, Square, Undo2, Upload } from 'lucide-react';
+import { AudioLines, Circle, Download, Drum, FolderOpen, Grid3X3, Headphones, HelpCircle, Library, Music2, PanelLeft, Piano, Play, Plus, Redo2, Save, Settings, Sparkles, Square, Undo2, Upload, Wand2 } from 'lucide-react';
 import { BEAT_GENRES, BEAT_PRESETS, type BeatGenre } from '@audio/BeatCatalog';
 import { AudioEngine } from '@audio/AudioEngine';
 import { NOTE_NAMES } from '@audio/dsp/MusicTheory';
@@ -16,6 +16,8 @@ import { JamSoundPicker, RecordedJamBank } from './RecordedJamPads';
 import { AndroidUpdateBanner, mobileVersion, useAndroidUpdate } from './AndroidUpdateBanner';
 import { RecordedArrangements } from './RecordedArrangements';
 import { SoundLibrary } from './SoundLibrary';
+import { MobileAutoComposer } from './MobileAutoComposer';
+import { MobileSoundForge } from './MobileSoundForge';
 import { readLocal, saveFile, saveLocal } from '../core/storage';
 
 const session = new MobileSession();
@@ -32,19 +34,23 @@ const PAD_STATUS = {
 };
 
 const PAGES = [
+  { id: 'composer', label: 'AI Трек', icon: Wand2 },
   { id: 'beat', label: 'Биты', icon: Drum },
-  { id: 'instrument', label: 'Синтезатор', icon: Piano },
+  { id: 'instrument', label: 'Синт', icon: Piano },
+  { id: 'forge', label: 'Звуки+', icon: Sparkles },
   { id: 'pads', label: 'Пэды', icon: Grid3X3 },
   { id: 'project', label: 'Проект', icon: FolderOpen },
-  { id: 'sounds', label: 'Звуки', icon: Library },
+  { id: 'sounds', label: 'База', icon: Library },
   { id: 'visualizer', label: 'Визуал', icon: AudioLines },
 ] as const;
 
 function PeakMeter() {
   const ref = useRef<HTMLSpanElement>(null);
   const limRef = useRef<HTMLSpanElement>(null);
+  const lufsRef = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     let frame = 0;
+    let tick = 0;
     let level = 0;
     const draw = () => {
       level = Math.max(level * 0.92, AudioEngine.instance.readMasterPeak());
@@ -53,6 +59,10 @@ function PeakMeter() {
         const hot = AudioEngine.instance.readLimiterReduction() < -3;
         limRef.current.className = `lim-badge ${hot ? 'hot' : ''}`;
       }
+      if (++tick % 4 === 0 && lufsRef.current) {
+        const r = AudioEngine.instance.readMasterLufs();
+        lufsRef.current.textContent = r.shortTerm > -65 ? `${r.shortTerm.toFixed(1)} LUFS` : '-- LUFS';
+      }
       frame = requestAnimationFrame(draw);
     };
     frame = requestAnimationFrame(draw);
@@ -60,11 +70,25 @@ function PeakMeter() {
   }, []);
   return <div style={{ display: 'flex', alignItems: 'center', gap: '.45rem' }}>
     <div className="meter" style={{ flex: 1 }} aria-hidden="true"><span ref={ref} /></div>
+    <span ref={lufsRef} style={{ fontSize: '.7rem', opacity: .75, fontVariantNumeric: 'tabular-nums' }}>-- LUFS</span>
     <span ref={limRef} className="lim-badge" title="Лимитер мастер-шины защищает от клиппинга">LIM</span>
   </div>;
 }
 
-const SCALES: Record<ScaleMode, string> = { major: 'Мажор', minor: 'Минор', phrygian: 'Фригийский', pentatonic_minor: 'Минорная пентатоника' };
+const SCALES: Record<ScaleMode, string> = {
+  major: 'Мажор',
+  minor: 'Минор',
+  harmonic_minor: 'Гарм. минор',
+  melodic_minor: 'Мелод. минор',
+  dorian: 'Дорийский',
+  phrygian: 'Фригийский',
+  lydian: 'Лидийский',
+  mixolydian: 'Миксолидийский',
+  locrian: 'Локрийский',
+  pentatonic_minor: 'Пентатоника',
+  blues: 'Блюз',
+  chromatic: 'Хроматическая',
+};
 
 function SoundPicker({ value, assets, label, onChange, disabled }: {
   value: string | null;
@@ -511,6 +535,8 @@ export function App() {
             {effectiveLayout === 'floating' && <button type="button" className="icon-button" aria-label="Закрыть плавающую панель"
               onClick={() => setFloatingOpen(false)}>×</button>}
           </header>}
+        {toolPage === 'composer' && <MobileAutoComposer session={session} onOpenProject={() => setPage('project')} run={run} />}
+        {toolPage === 'forge' && <MobileSoundForge session={session} run={run} />}
         {toolPage === 'beat' && (
           <>
             <SectionHeading title="Бит-машина">{pattern.name !== 'Основной бит' && <span className="current-pattern">{pattern.name}</span>}</SectionHeading>

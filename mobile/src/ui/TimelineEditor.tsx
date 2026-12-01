@@ -2,9 +2,11 @@ import { WaveformCanvas } from '@wave-ui';
 import { memo, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { AudioEngine } from '@audio/AudioEngine';
 import { EFFECT_PRESETS } from '@audio/dsp/EffectPresets';
+import { detectBpmFromBuffer } from '@audio/dsp/AudioAnalyzer';
+import type { StemMode } from '@audio/dsp/SmartStudioTools';
 import { EQ_PRESETS } from '@audio/dsp/ParametricEq';
 import { clamp, DEFAULT_TRACK_COMPRESSOR, DEFAULT_TRACK_EQ, TRACK_TYPE_META } from '@shared/defaults';
-import type { AudioClip, MediaAsset, Track, TrackType } from '@shared/types/project';
+import type { AudioClip, MediaAsset, Track, TrackBusGroup, TrackType } from '@shared/types/project';
 import { gridSize, MAX_TIMELINE_ZOOM, type EditorPreferences } from '../core/editorPreferences';
 import { endBeat, findClip, resizeClip, type ClipGesture } from '../core/projectEdits';
 import type { MobileSession, SessionSnapshot } from '../core/session';
@@ -441,6 +443,46 @@ function ClipSettings({ clip, bpm, session, run }: { clip: AudioClip; bpm: numbe
     <div className="toolbar">
       <button type="button" className="secondary" aria-pressed={clip.preservePitch ?? true}
         onClick={() => session.updateClip(clip.id, { preservePitch: !(clip.preservePitch ?? true) })}>Сохранять тон при скорости</button>
+      <button type="button" className="secondary" aria-pressed={Boolean(clip.formantPreserve)}
+        onClick={() => session.patchClipProperties(clip.id, { formantPreserve: !clip.formantPreserve, preservePitch: true })}>Форманты (без бурундука)</button>
+      <button type="button" className="secondary" onClick={() => void run(async () => {
+        const buf = AudioEngine.instance.getBuffer(clip.assetId);
+        if (!buf) throw new Error('Звук клипа не загружен.');
+        const det = detectBpmFromBuffer(buf);
+        if (!det || det < 50) throw new Error('Не удалось определить ритм клипа.');
+        const curBpm = session.getSnapshot().project.bpm;
+        const ratio = clamp(curBpm / det, 0.5, 2);
+        session.patchClipProperties(clip.id, { playbackRate: Number(ratio.toFixed(3)), preservePitch: true, formantPreserve: true });
+        return `Auto-Warp: ${det} → ${curBpm} BPM (${ratio.toFixed(2)}×)`;
+      })}>Auto-Warp BPM</button>
+    </div>
+    <div className="toolbar">
+      {[0.5, 0.75, 1, 1.25, 1.5, 2].map((spd) => (
+        <button key={spd} type="button" className={Math.abs(clip.playbackRate - spd) < 0.02 ? 'primary' : 'secondary'}
+          onClick={() => session.patchClipProperties(clip.id, { playbackRate: spd })}>{spd}×</button>
+      ))}
+    </div>
+    <Slider label="Панорама клипа" value={clip.pan ?? 0} min={-1} max={1} step={0.05}
+      onValue={(pan) => session.patchClipProperties(clip.id, { pan })} />
+    <div className="toolbar">
+      <button type="button" className="secondary" aria-pressed={Boolean(clip.reverse)}
+        onClick={() => session.patchClipProperties(clip.id, { reverse: !clip.reverse })}>Reverse</button>
+      <button type="button" className="secondary" aria-pressed={Boolean(clip.mono)}
+        onClick={() => session.patchClipProperties(clip.id, { mono: !clip.mono })}>Mono</button>
+      <button type="button" className="secondary" aria-pressed={Boolean(clip.phaseInvert)}
+        onClick={() => session.patchClipProperties(clip.id, { phaseInvert: !clip.phaseInvert })}>Ø Фаза</button>
+      <button type="button" className="secondary" aria-pressed={Boolean(clip.muted)}
+        onClick={() => session.patchClipProperties(clip.id, { muted: !clip.muted })}>Mute</button>
+    </div>
+    <div className="toolbar">
+      {([['instrumental', 'Минус'], ['vocal', 'Вокал'], ['drums', 'Ударные'], ['bass', 'Бас']] as [StemMode, string][]).map(([mode, lbl]) => (
+        <button key={mode} type="button" className="secondary"
+          onClick={() => void run(() => session.splitClipToStem(clip.id, mode))}>
+          Стем: {lbl}
+        </button>
+      ))}
+    </div>
+    <div className="toolbar">
       <button className="secondary" onClick={() => void run(async () => {
         const source = AudioEngine.instance.getBuffer(clip.assetId);
         if (!source) throw new Error('Звук недоступен.');
@@ -546,6 +588,36 @@ function Mixer({ track, session, disabled, assets, run }: {
           {comp.enabled && <div className="fields">
             <Slider label={`Сила сжатия (${Math.round(comp.amount * 100)}%)`} value={comp.amount} min={0} max={1} step={0.05}
               onValue={(amount) => session.updateTrackCompressor(track.id, { amount })} />
+            <div className="fields" style={{ marginTop: '.4rem' }}>
+              <label>Шина (Bus)
+                <select value={track.routing?.busGroup ?? 'master'}
+                  onChange={(e) => session.updateTrackRouting(track.id, { busGroup: e.target.value as TrackBusGroup })}>
+                  <option value="master">Master</option>
+                  <option value="drums">Drums Bus</option>
+                  <option value="bass">Bass Bus</option>
+                  <option value="vocal">Vocal Bus</option>
+                  <option value="synth">Synth Bus</option>
+                </select>
+              </label>
+              <label>Sidechain от
+                <select value={track.routing?.sidechainSourceTrackId ?? ''}
+                  onChange={(e) => session.updateTrackRouting(track.id, {
+                    sidechainSourceTrackId: e.target.value || null,
+                    sidechainAmount: e.target.value ? (track.routing?.sidechainAmount || 0.65) : 0,
+                  })}>
+                  <option value="">Выкл</option>
+                  {state.project.tracks.filter((other) => other.id !== track.id).map((other) => (
+                    <option key={other.id} value={other.id}>{other.name}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <Slider label="Sidechain" value={track.routing?.sidechainAmount ?? 0} min={0} max={0.95} step={0.05}
+              onValue={(sidechainAmount) => session.updateTrackRouting(track.id, { sidechainAmount })} />
+            <Slider label="Send Reverb" value={track.routing?.reverbSend ?? 0} min={0} max={1} step={0.05}
+              onValue={(reverbSend) => session.updateTrackRouting(track.id, { reverbSend })} />
+            <Slider label="Send Delay" value={track.routing?.delaySend ?? 0} min={0} max={1} step={0.05}
+              onValue={(delaySend) => session.updateTrackRouting(track.id, { delaySend })} />
           </div>}
         </>;
       })()}

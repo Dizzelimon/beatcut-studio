@@ -17,8 +17,10 @@ import { Scheduler } from '@audio/Scheduler';
 import { encodeWav16, renderProjectToBuffer } from '@audio/WavExporter';
 import { computePeaks } from '@audio/WaveformGenerator';
 import { EFFECT_PRESETS, registerAllEffectPresets } from '@audio/dsp/EffectPresets';
+import { isolateStemBuffer, type StemMode } from '@audio/dsp/SmartStudioTools';
+import { DEFAULT_VOCAL_SETTINGS, renderVocalStudioBuffer, VOCAL_STUDIO_PRESETS } from '@audio/dsp/VocalStudioEngine';
 import { MOOD_PRESETS, clamp, createClipDefaults, createEmptyProject, createId, createTrack, DEFAULT_TRACK_COMPRESSOR, DEFAULT_TRACK_EQ, MAX_BPM, MIN_BPM } from '@shared/defaults';
-import type { AudioClip, BeatPattern, JamPadSlot, MediaAsset, MusicalScale, Project, Track, TrackCompressorSettings, TrackEqSettings, TrackType } from '@shared/types/project';
+import type { AudioClip, BeatPattern, JamPadSlot, MediaAsset, MusicalScale, Project, Track, TrackCompressorSettings, TrackEqSettings, TrackRoutingSettings, TrackType } from '@shared/types/project';
 import { measureSilence } from '@audio/SilenceTrimmer';
 import { isInstrumentSequence, type InstrumentPatch, type InstrumentSequence } from '@shared/types/instrument';
 import type { ExportLoudnessMode, LoopRegion } from '@shared/types/audio';
@@ -1415,6 +1417,126 @@ export class MobileSession {
       })),
     });
     return unavailable;
+  }
+
+
+  loadGeneratedProject(project: Project): void {
+    this.stop();
+    this.past = [];
+    this.future = [];
+    this.coalesce = null;
+    for (const asset of project.assets) {
+      const buf = this.audio.getBuffer(asset.id);
+      if (buf && !this.files.has(asset.id)) {
+        try { this.files.set(asset.id, encodeWav16(buf, false)); } catch { /* ignore */ }
+      }
+    }
+    this.publish({ pads: {}, recordedCount: 0, cursor: 0, loop: NO_LOOP, beatLive: false, unavailable: 0 });
+    this.setProject(project);
+  }
+
+  addSoundForgeAsset(name: string, buffer: AudioBuffer, target: 'timeline' | 'pads' | 'library'): string {
+    const asset = this.storeSound(name, buffer);
+    if (target === 'timeline') {
+      const beats = Math.max(0.5, (buffer.duration * this.snapshot.project.bpm) / 60);
+      this.addClip(asset, beats, false, 'beat', undefined, this.snapshot.cursor);
+    } else if (target === 'pads') {
+      const pads = this.snapshot.project.jamPads;
+      const freeIdx = pads.findIndex((p) => !p.assetId);
+      const idx = freeIdx >= 0 ? freeIdx : 0;
+      const targetPad = pads[idx];
+      if (targetPad) {
+        this.edit((p) => ({
+          ...p,
+          jamPads: p.jamPads.map((pad) => (pad.id === targetPad.id ? { ...pad, label: name.slice(0, 18), assetId: asset.id } : pad)),
+        }), `pad-forge-${targetPad.id}`);
+      }
+    }
+    return asset.id;
+  }
+
+  async applyVocalStudioPreset(clipId: string, presetId: string): Promise<string> {
+    const found = findClip(this.snapshot.project, clipId);
+    if (!found) throw new Error('Клип не найден.');
+    const buf = this.audio.getBuffer(found.clip.assetId);
+    if (!buf) throw new Error('Звук клипа недоступен.');
+    const preset = VOCAL_STUDIO_PRESETS.find((p) => p.id === presetId) ?? VOCAL_STUDIO_PRESETS[0];
+    const processed = await renderVocalStudioBuffer(buf, { ...DEFAULT_VOCAL_SETTINGS, ...preset.settings });
+    const asset = this.storeSound(`${found.clip.name} · ${preset.name}`, processed);
+    const beats = Math.max(0.5, (processed.duration * this.snapshot.project.bpm) / 60);
+    this.edit((p) => ({
+      ...p,
+      tracks: p.tracks.map((t) => (t.id !== found.track.id ? t : {
+        ...t,
+        clips: t.clips.map((c) => (c.id !== clipId ? c : {
+          ...c,
+          assetId: asset.id,
+          name: asset.name,
+          offsetSeconds: 0,
+          durationBeats: Math.max(c.durationBeats, beats),
+        })),
+      })),
+    }));
+    return `Применён пресет «${preset.name}»`;
+  }
+
+  async splitClipToStem(clipId: string, mode: StemMode): Promise<string> {
+    const found = findClip(this.snapshot.project, clipId);
+    if (!found) throw new Error('Клип не найден.');
+    const buf = this.audio.getBuffer(found.clip.assetId);
+    if (!buf) throw new Error('Звук клипа недоступен.');
+    const labels: Record<StemMode, string> = { instrumental: 'Минус', vocal: 'Вокал', drums: 'Ударные', bass: 'Бас' };
+    const stemBuf = await isolateStemBuffer(buf, mode);
+    const asset = this.storeSound(`${found.clip.name} · ${labels[mode]}`, stemBuf);
+    const trType: TrackType = mode === 'vocal' ? 'vocal_enjoykin' : (mode === 'bass' || mode === 'drums') ? 'beat' : 'melody';
+    const newTrack = createTrack(trType, `${labels[mode]} · ${found.clip.name.slice(0, 14)}`);
+    const newClip = createClipDefaults(asset.id, asset.name, found.clip.startBeat, found.clip.durationBeats);
+    newClip.offsetSeconds = found.clip.offsetSeconds;
+    newClip.playbackRate = found.clip.playbackRate;
+    newTrack.clips.push(newClip);
+    this.edit((p) => ({ ...p, tracks: [...p.tracks, newTrack] }));
+    return `Дорожка «${labels[mode]}» создана!`;
+  }
+
+  updateTrackRouting(trackId: string, patch: Partial<TrackRoutingSettings>): void {
+    this.edit((p) => ({
+      ...p,
+      tracks: p.tracks.map((t) => {
+        if (t.id !== trackId) return t;
+        const cur: TrackRoutingSettings = t.routing ?? { busGroup: 'master', reverbSend: 0, delaySend: 0, filterCutoffHz: 20000 };
+        return { ...t, routing: { ...cur, ...patch } };
+      }),
+    }), `routing-${trackId}`);
+  }
+
+  patchClipProperties(clipId: string, patch: Partial<AudioClip>): void {
+    this.edit((p) => ({
+      ...p,
+      tracks: p.tracks.map((t) => ({
+        ...t,
+        clips: t.clips.map((c) => (c.id === clipId ? { ...c, ...patch } : c)),
+      })),
+    }), `clip-props-${clipId}`);
+  }
+
+  insertLiveMidiClip(sequence: InstrumentSequence): string {
+    const bpb = this.snapshot.project.timeSignature[0] || 4;
+    const durationBeats = Math.max(4, sequence.bars * bpb);
+    const clip = createClipDefaults('midi-virtual', sequence.name || 'MIDI Паттерн', this.snapshot.cursor, durationBeats);
+    clip.midiData = structuredClone(sequence);
+    this.edit((p) => {
+      const existing = p.tracks.find((t) => t.type === 'melody');
+      if (existing) {
+        return {
+          ...p,
+          tracks: p.tracks.map((t) => (t.id === existing.id ? { ...t, clips: [...t.clips, clip] } : t)),
+        };
+      }
+      const tr = createTrack('melody', 'MIDI Синтезатор');
+      tr.clips.push(clip);
+      return { ...p, tracks: [...p.tracks, tr] };
+    });
+    return clip.id;
   }
 
   bundle(): ProjectBundle {

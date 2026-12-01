@@ -3,7 +3,7 @@ import type { ExportLoudnessMode } from '@shared/types/audio';
 export type SnapGrid = 'sixteenth' | 'eighth' | 'beat' | 'bar';
 export type Format = 'wav' | 'mp3';
 export type DockMode = 'single' | 'left' | 'right' | 'floating';
-export type WorkspaceTool = 'instrument' | 'visualizer' | 'pads' | 'sounds' | 'beat';
+export type WorkspaceTool = 'composer' | 'forge' | 'instrument' | 'visualizer' | 'pads' | 'sounds' | 'beat';
 export type MobileTheme = 'studio' | 'midnight' | 'light';
 
 export interface EditorPreferences {
@@ -71,7 +71,7 @@ export function readPreferences(): EditorPreferences {
       pianoOctaves: saved.pianoOctaves === 2 ? 2 : 1,
       keyboardPiano: saved.keyboardPiano !== false,
       workspaceMode: saved.workspaceMode === 'left' || saved.workspaceMode === 'right' || saved.workspaceMode === 'floating' ? saved.workspaceMode : 'single',
-      workspaceTool: saved.workspaceTool && ['instrument', 'visualizer', 'pads', 'sounds', 'beat'].includes(saved.workspaceTool)
+      workspaceTool: saved.workspaceTool && ['composer', 'forge', 'instrument', 'visualizer', 'pads', 'sounds', 'beat'].includes(saved.workspaceTool)
         ? saved.workspaceTool : EDITOR_DEFAULTS.workspaceTool,
       workspaceWidth: typeof saved.workspaceWidth === 'number' && saved.workspaceWidth >= .32 && saved.workspaceWidth <= .58
         ? saved.workspaceWidth : EDITOR_DEFAULTS.workspaceWidth,

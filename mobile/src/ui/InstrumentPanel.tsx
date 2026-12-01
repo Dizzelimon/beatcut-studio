@@ -1,8 +1,10 @@
-import { InstrumentKeyboard } from '@piano-ui';
 import type { EditorPreferences } from '../core/editorPreferences';
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { Download, Lock, Paintbrush, Play, Plus, Square, Upload } from 'lucide-react';
-import { INSTRUMENT_PRESETS, initialSequence, MAX_INSTRUMENT_BARS, STEPS_PER_BAR } from '@audio/InstrumentEngine';
+import { INSTRUMENT_PRESETS, initialSequence, STEPS_PER_BAR } from '@audio/InstrumentEngine';
+import { exportMidiFile } from '@audio/MidiFileIO';
+import { accompanyMelodyAsync, assembleProjectFromSong } from '@audio/autocomposer/engine';
+import { defaultCompositionConfig } from '@audio/autocomposer/types';
 import { getScaleNotesInRange, getScalePitchClasses, midiToNoteName, scaleDegreeToMidi } from '@audio/dsp/MusicTheory';
 import type { InstrumentNote, InstrumentPatch, OscillatorSettings } from '@shared/types/instrument';
 import type { SessionSnapshot, MobileSession, AudioFormat } from '../core/session';
@@ -14,7 +16,7 @@ import { NumberField, Slider, type Operation } from './TimelineEditor';
 const WAVES = { sine: 'Синус', triangle: 'Треугольник', sawtooth: 'Пила', square: 'Квадрат', off: 'Выключен' } as const;
 const FILTERS = { lowpass: 'Низкие частоты', highpass: 'Высокие частоты', bandpass: 'Полоса' } as const;
 const NOTE_LENGTHS = [1, 2, 3, 4, 6, 8, 12, 16] as const;
-const MAX_NOTES = 512;
+const MAX_NOTES = 8192;
 const COMPUTER_KEYS = ['KeyZ', 'KeyS', 'KeyX', 'KeyD', 'KeyC', 'KeyV', 'KeyG', 'KeyB', 'KeyH', 'KeyN', 'KeyJ', 'KeyM',
   'KeyQ', 'Digit2', 'KeyW', 'Digit3', 'KeyE', 'KeyR', 'Digit5', 'KeyT', 'Digit6', 'KeyY', 'Digit7', 'KeyU'];
 interface PianoPoint { midi: number; step: number }
@@ -369,11 +371,7 @@ export function InstrumentPanel({
         <button type="button" className="secondary" disabled={disabled} onClick={onImport}><Upload size={15} /> Добавить свой звук</button>
       </div>
       {pitchHint && <p className="muted" role="status">{pitchHint}</p>}
-      <div className="mobile-instrument-keys">
-        <InstrumentKeyboard baseMidi={baseMidi} octaves={preferences.pianoOctaves} pressed={pressed}
-          allowed={scaleLock ? scaleNotes : null} press={(midi) => press('touch', midi)}
-          release={() => release('touch')} audition={audition} />
-      </div>
+
       <div className="fields">
         <label>Октава<select value={octave} onChange={(e) => setOctave(Number(e.target.value))}>
           {Array.from({ length: 8 }, (_, index) => <option key={index} value={index}>{index}</option>)}
@@ -384,11 +382,12 @@ export function InstrumentPanel({
           setBar(Math.min(bar, bars - 1));
           setSequence({ ...sequence, bars, notes: sequence.notes.filter((note) => note.startStep < end)
             .map((note) => ({ ...note, lengthSteps: Math.min(note.lengthSteps, end - note.startStep) })) });
-        }}>{Array.from({ length: MAX_INSTRUMENT_BARS }, (_, index) => <option key={index}>{index + 1}</option>)}</select></label>
+        }}>{[...new Set([1, 2, 4, 8, 16, 32, 64, sequence.bars])].sort((a, b) => a - b).map((b) => <option key={b} value={b}>{b}</option>)}</select></label>
       </div>
       {sequence.bars > 1 && <div className="toolbar" aria-label="Такт редактора">
-        {Array.from({ length: sequence.bars }, (_, index) => <button key={index} className="secondary"
-          aria-pressed={bar === index} onClick={() => setBar(index)}>Такт {index + 1}</button>)}
+        <button type="button" className="secondary" disabled={bar <= 0} onClick={() => setBar((b) => Math.max(0, b - 1))}>« Пред.</button>
+        <span style={{ fontSize: '.82rem', fontWeight: 700, padding: '0 .4rem' }}>Такт {bar + 1} / {sequence.bars}</span>
+        <button type="button" className="secondary" disabled={bar >= sequence.bars - 1} onClick={() => setBar((b) => Math.min(sequence.bars - 1, b + 1))}>След. »</button>
       </div>}
       <div className={`piano-scroll ${brush ? 'piano-paint' : ''}`} aria-label="Сетка нот"
         onPointerDown={beginPaint} onPointerMove={movePaint} onPointerUp={endPaint} onPointerCancel={endPaint} onLostPointerCapture={endPaint}>
@@ -397,8 +396,43 @@ export function InstrumentPanel({
             <span key={index}>{index + 1}</span>)}</div>
           {rowsMidi.map((midi) =>
             <div className="piano-row" key={midi}>
-              <button className={`piano-key ${scaleNotes.has(midi % 12) ? 'in-scale' : ''}`} disabled={disabled}
-                onClick={() => audition(midi)}>{midiToNoteName(midi)}</button>
+              <button
+                type="button"
+                className={`piano-key ${scaleNotes.has(midi % 12) ? 'in-scale' : ''}`}
+                disabled={disabled}
+                style={{
+                  background: pressed.has(midi)
+                    ? '#8a70ff'
+                    : midiToNoteName(midi).includes('#')
+                      ? '#1c1a28'
+                      : '#ececf4',
+                  color: pressed.has(midi)
+                    ? '#ffffff'
+                    : midiToNoteName(midi).includes('#')
+                      ? '#d5d2e4'
+                      : '#14131c',
+                  fontWeight: 700,
+                }}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  press('touch', midi);
+                  const stop = () => {
+                    release('touch');
+                    window.removeEventListener('pointerup', stop);
+                    window.removeEventListener('pointercancel', stop);
+                  };
+                  window.addEventListener('pointerup', stop);
+                  window.addEventListener('pointercancel', stop);
+                }}
+                onPointerEnter={(e) => {
+                  if (e.buttons === 1) press('touch', midi);
+                }}
+                onPointerUp={(e) => {
+                  e.stopPropagation();
+                  release('touch');
+                }}
+                onPointerCancel={() => release('touch')}
+              >{midiToNoteName(midi)}</button>
               {Array.from({ length: STEPS_PER_BAR }, (_, step) => {
                 const absolute = barStart + step;
                 const item = notesByMidi.get(midi)?.find(({ startStep, lengthSteps }) =>
@@ -427,6 +461,37 @@ export function InstrumentPanel({
         </div>
         <div className="toolbar">
           {chosen && <button className="secondary" onClick={removeNote}>Удалить ноту</button>}
+          <button type="button" className="secondary" disabled={!sequence.notes.length} onClick={() => {
+            setSequence({ ...sequence, notes: sequence.notes.map((n) => ({ ...n, startStep: Math.round(n.startStep), lengthSteps: Math.max(1, Math.round(n.lengthSteps)) })) });
+          }}>Quantize</button>
+          <button type="button" className="secondary" disabled={!sequence.notes.length} onClick={() => {
+            setSequence({ ...sequence, notes: sequence.notes.map((n, i) => ({ ...n, velocity: Math.max(0.25, Math.min(1, n.velocity + (((i * 37) % 11) - 5) * 0.03)) })) });
+          }}>Humanize</button>
+          <button type="button" className="secondary" disabled={!sequence.notes.length} onClick={() => {
+            const sorted = [...sequence.notes].sort((a, b) => a.startStep - b.startStep);
+            const total = sequence.bars * STEPS_PER_BAR;
+            setSequence({ ...sequence, notes: sorted.map((n, i) => {
+              const nxt = sorted.slice(i + 1).find((o) => o.startStep > n.startStep);
+              return { ...n, lengthSteps: Math.min(total - n.startStep, nxt ? Math.max(1, nxt.startStep - n.startStep) : 4) };
+            }) });
+          }}>Legato</button>
+          <button type="button" className="primary" disabled={!sequence.notes.length} onClick={() => {
+            const id = session.insertLiveMidiClip(sequence);
+            onProject(id);
+          }}>+ Живой MIDI</button>
+          <button type="button" className="secondary" disabled={!sequence.notes.length} onClick={() => void run(async () => {
+            const bytes = exportMidiFile(sequence.notes, project.bpm, sequence.name || 'BeatCut');
+            await saveFile(`${safeName(sequence.name || 'melody')}.mid`, bytes, 'audio/midi');
+            return 'MIDI (.mid) сохранён!';
+          })}>.MID ↓</button>
+          <button type="button" className="secondary" disabled={!sequence.notes.length} onClick={() => void run(async () => {
+            const cfg = defaultCompositionConfig({ title: `${sequence.name || 'Мелодия'} (AI)`, bpm: project.bpm, genre: 'melodic_dubstep', mode: 'balanced' });
+            const { song, detectedScales } = await accompanyMelodyAsync(sequence.notes, cfg);
+            const proj = await assembleProjectFromSong(song);
+            session.loadGeneratedProject(proj);
+            const top = detectedScales[0];
+            return `Сопровождение готово! (${top.root} ${top.mode})`;
+          })}>AI Сопровождение</button>
           <button className="secondary" disabled={!sequence.notes.length} onClick={() => {
             setSequence({ ...sequence, notes: [] }); setActive(null);
           }}>Очистить сетку</button>

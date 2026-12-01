@@ -4,56 +4,226 @@ import { midiToFreq } from './dsp/MusicTheory';
 
 const RATE = 44100;
 export const STEPS_PER_BAR = 16;
-export const MAX_INSTRUMENT_BARS = 4;
+export const MAX_INSTRUMENT_BARS = 256;
 
 const INIT: InstrumentPatch = {
   oscillators: [
     { wave: 'triangle', level: 0.8, octave: 0, detune: 0 },
     { wave: 'sine', level: 0.26, octave: -1, detune: 0 },
   ],
-  attackMs: 12, decayMs: 180, sustain: 0.64, releaseMs: 125,
+  attackMs: 12, decayMs: 180, sustain: 0.64, releaseMs: 165,
   filter: 'lowpass', cutoffHz: 3100, resonance: 0.55,
   drive: 0.12, glideSemitones: 0, volume: 0.75,
   sampleAssetId: null, sampleRootMidi: 60, sampleLevel: 0.82, sampleLoop: false,
+  unison: 1, unisonDetune: 12, filterEnv: 0.18, subLevel: 0, noiseLevel: 0,
+  fmAmount: 0, fmRatio: 2, chorus: 0.15, delay: 0, reverb: 0.18,
 };
 
 function patch(settings: Partial<InstrumentPatch>): InstrumentPatch {
   return { ...INIT, ...settings };
 }
 
-export const INSTRUMENT_PRESETS = [
-  { name: 'Мягкие клавиши', patch: INIT },
-  { name: '808 · глубокий', patch: patch({
+export interface InstrumentPreset {
+  name: string;
+  category: string;
+  patch: InstrumentPatch;
+}
+
+export const INSTRUMENT_PRESETS: readonly InstrumentPreset[] = [
+  { name: 'Мягкие клавиши', category: 'Клавиши', patch: INIT },
+  { name: '808 · глубокий', category: 'Басы и 808', patch: patch({
     oscillators: [{ wave: 'sine', level: 1, octave: 0, detune: 0 }, { wave: 'triangle', level: .2, octave: 1, detune: 0 }],
     attackMs: 3, decayMs: 370, sustain: .26, releaseMs: 145, cutoffHz: 470, drive: 0.29, glideSemitones: 15,
+    chorus: 0, reverb: 0, filterEnv: 0.3,
   }) },
-  { name: '808 · перегруз', patch: patch({
+  { name: '808 · перегруз', category: 'Басы и 808', patch: patch({
     oscillators: [{ wave: 'sine', level: .93, octave: 0, detune: 0 }, { wave: 'triangle', level: .48, octave: 1, detune: 0 }],
-    attackMs: 4, decayMs: 260, sustain: .45, cutoffHz: 1500, drive: .84, glideSemitones: 9,
+    attackMs: 4, decayMs: 260, sustain: .45, releaseMs: 150, cutoffHz: 1500, drive: .84, glideSemitones: 9,
+    chorus: 0, reverb: 0, filterEnv: 0.35,
   }) },
-  { name: 'Чистый саб', patch: patch({
+  { name: 'Чистый саб', category: 'Басы и 808', patch: patch({
     oscillators: [{ wave: 'sine', level: .95, octave: 0, detune: 0 }, { wave: 'off', level: 0, octave: 0, detune: 0 }],
-    cutoffHz: 280, drive: 0, decayMs: 190, sustain: .79, releaseMs: 110,
+    cutoffHz: 280, drive: 0, decayMs: 190, sustain: .79, releaseMs: 110, chorus: 0, reverb: 0, filterEnv: 0,
   }) },
-  { name: 'Reese-бас', patch: patch({
-    oscillators: [{ wave: 'sawtooth', level: .54, octave: 0, detune: -15 }, { wave: 'sawtooth', level: .54, octave: 0, detune: 15 }],
-    attackMs: 20, cutoffHz: 680, resonance: 1.2, sustain: .83, drive: .45,
+  { name: 'Reese-бас', category: 'Басы и 808', patch: patch({
+    oscillators: [{ wave: 'sawtooth', level: .54, octave: 0, detune: -16 }, { wave: 'sawtooth', level: .54, octave: 0, detune: 16 }],
+    attackMs: 20, cutoffHz: 680, resonance: 1.4, sustain: .83, drive: .48, unison: 3, unisonDetune: 22,
+    subLevel: 0.5, chorus: 0.28, reverb: 0.08,
   }) },
-  { name: 'Кислотный бас', patch: patch({
-    oscillators: [{ wave: 'sawtooth', level: .72, octave: 0, detune: 0 }, { wave: 'square', level: .24, octave: -1, detune: 0 }],
-    attackMs: 2, decayMs: 135, sustain: .23, releaseMs: 78, cutoffHz: 930, resonance: 8, drive: .48,
+  { name: 'Кислотный бас (303)', category: 'Басы и 808', patch: patch({
+    oscillators: [{ wave: 'sawtooth', level: .76, octave: 0, detune: 0 }, { wave: 'square', level: .24, octave: -1, detune: 0 }],
+    attackMs: 2, decayMs: 155, sustain: .2, releaseMs: 85, cutoffHz: 520, resonance: 9.5, drive: .52,
+    filterEnv: 0.85, chorus: 0, reverb: 0.1, delay: 0.18,
   }) },
-  { name: 'Воздушный пэд', patch: patch({
+  { name: 'Воздушный пэд', category: 'Пэды и Атмосфера', patch: patch({
     oscillators: [{ wave: 'triangle', level: .56, octave: 0, detune: -8 }, { wave: 'sawtooth', level: .37, octave: 1, detune: 12 }],
-    attackMs: 190, decayMs: 300, sustain: .8, releaseMs: 550, cutoffHz: 2100, drive: .1,
+    attackMs: 210, decayMs: 320, sustain: .8, releaseMs: 650, cutoffHz: 2100, drive: .1,
+    unison: 3, unisonDetune: 18, chorus: 0.48, reverb: 0.56,
   }) },
-  { name: 'Щипковый синт', patch: patch({
+  { name: 'Щипковый синт', category: 'Щипковые', patch: patch({
     oscillators: [{ wave: 'triangle', level: .88, octave: 0, detune: 0 }, { wave: 'square', level: .19, octave: 1, detune: 6 }],
-    attackMs: 4, decayMs: 170, sustain: .14, releaseMs: 90, cutoffHz: 3100, drive: .22,
+    attackMs: 3, decayMs: 170, sustain: .12, releaseMs: 130, cutoffHz: 2400, drive: .22,
+    filterEnv: 0.68, delay: 0.28, reverb: 0.3,
   }) },
-  { name: 'Яркий лид', patch: patch({
+  { name: 'Яркий лид', category: 'Лиды и Синты', patch: patch({
     oscillators: [{ wave: 'sawtooth', level: .58, octave: 0, detune: -7 }, { wave: 'square', level: .28, octave: 0, detune: 9 }],
-    attackMs: 10, decayMs: 160, sustain: .6, releaseMs: 140, cutoffHz: 2600, resonance: 1, drive: .21,
+    attackMs: 10, decayMs: 160, sustain: .6, releaseMs: 160, cutoffHz: 2900, resonance: 1.2, drive: .24,
+    unison: 3, unisonDetune: 14, delay: 0.24, reverb: 0.26,
+  }) },
+  { name: 'Родес · E-Piano (FM)', category: 'Клавиши', patch: patch({
+    oscillators: [{ wave: 'sine', level: 0.88, octave: 0, detune: 0 }, { wave: 'triangle', level: 0.24, octave: 1, detune: 4 }],
+    attackMs: 6, decayMs: 420, sustain: 0.36, releaseMs: 320, cutoffHz: 3600, resonance: 0.5,
+    drive: 0.14, fmAmount: 0.34, fmRatio: 2, chorus: 0.38, reverb: 0.34, filterEnv: 0.25,
+  }) },
+  { name: 'Лоу-фай пианино', category: 'Клавиши', patch: patch({
+    oscillators: [{ wave: 'triangle', level: 0.78, octave: 0, detune: -6 }, { wave: 'sine', level: 0.45, octave: 0, detune: 7 }],
+    attackMs: 14, decayMs: 380, sustain: 0.28, releaseMs: 280, cutoffHz: 1550, resonance: 0.9,
+    drive: 0.26, noiseLevel: 0.08, chorus: 0.45, reverb: 0.42, filterEnv: 0.22,
+  }) },
+  { name: 'Орган Хаммонд', category: 'Клавиши', patch: patch({
+    oscillators: [{ wave: 'sine', level: 0.72, octave: 0, detune: 0 }, { wave: 'triangle', level: 0.52, octave: 1, detune: 3 }],
+    attackMs: 8, decayMs: 60, sustain: 0.95, releaseMs: 95, cutoffHz: 4200, resonance: 0.8,
+    drive: 0.32, subLevel: 0.45, chorus: 0.52, reverb: 0.28,
+  }) },
+  { name: 'Хрустальный колокол', category: 'Клавиши', patch: patch({
+    oscillators: [{ wave: 'sine', level: 0.84, octave: 0, detune: 0 }, { wave: 'sine', level: 0.28, octave: 1, detune: 5 }],
+    attackMs: 2, decayMs: 650, sustain: 0.08, releaseMs: 750, cutoffHz: 9500, resonance: 0.4,
+    drive: 0.05, fmAmount: 0.62, fmRatio: 3.5, delay: 0.34, reverb: 0.52,
+  }) },
+  { name: 'Калимба · тёплая', category: 'Клавиши', patch: patch({
+    oscillators: [{ wave: 'sine', level: 0.9, octave: 0, detune: 0 }, { wave: 'triangle', level: 0.25, octave: 2, detune: 2 }],
+    attackMs: 2, decayMs: 240, sustain: 0.04, releaseMs: 260, cutoffHz: 4800, resonance: 0.7,
+    drive: 0.08, fmAmount: 0.22, fmRatio: 4, reverb: 0.38, delay: 0.22,
+  }) },
+  { name: '808 · фонк-удар', category: 'Басы и 808', patch: patch({
+    oscillators: [{ wave: 'sine', level: 0.95, octave: 0, detune: 0 }, { wave: 'sawtooth', level: 0.36, octave: 0, detune: 0 }],
+    attackMs: 2, decayMs: 220, sustain: 0.35, releaseMs: 130, cutoffHz: 1100, resonance: 1.5,
+    drive: 0.95, glideSemitones: 18, subLevel: 0.55, chorus: 0, reverb: 0, filterEnv: 0.45,
+  }) },
+  { name: 'FM Slap / Донк-бас', category: 'Басы и 808', patch: patch({
+    oscillators: [{ wave: 'sine', level: 0.92, octave: 0, detune: 0 }, { wave: 'triangle', level: 0.3, octave: 1, detune: 0 }],
+    attackMs: 2, decayMs: 160, sustain: 0.18, releaseMs: 95, cutoffHz: 1900, resonance: 1.2,
+    drive: 0.42, fmAmount: 0.72, fmRatio: 2, subLevel: 0.45, chorus: 0, reverb: 0.06, filterEnv: 0.55,
+  }) },
+  { name: 'Synthwave Бас', category: 'Басы и 808', patch: patch({
+    oscillators: [{ wave: 'sawtooth', level: 0.68, octave: 0, detune: -8 }, { wave: 'square', level: 0.44, octave: -1, detune: 8 }],
+    attackMs: 3, decayMs: 190, sustain: 0.35, releaseMs: 110, cutoffHz: 950, resonance: 2.2,
+    drive: 0.34, filterEnv: 0.62, chorus: 0.24, reverb: 0.12,
+  }) },
+  { name: 'Суперпила (Supersaw)', category: 'Лиды и Синты', patch: patch({
+    oscillators: [{ wave: 'sawtooth', level: 0.62, octave: 0, detune: -10 }, { wave: 'sawtooth', level: 0.56, octave: 1, detune: 10 }],
+    attackMs: 8, decayMs: 220, sustain: 0.78, releaseMs: 260, cutoffHz: 6200, resonance: 0.8,
+    drive: 0.22, unison: 5, unisonDetune: 26, chorus: 0.42, reverb: 0.38, delay: 0.2,
+  }) },
+  { name: 'Ретро-синт 80-х', category: 'Лиды и Синты', patch: patch({
+    oscillators: [{ wave: 'sawtooth', level: 0.64, octave: 0, detune: -6 }, { wave: 'square', level: 0.35, octave: 0, detune: 6 }],
+    attackMs: 18, decayMs: 280, sustain: 0.62, releaseMs: 290, cutoffHz: 2400, resonance: 1.6,
+    drive: 0.18, unison: 3, unisonDetune: 12, filterEnv: 0.45, chorus: 0.55, reverb: 0.4, delay: 0.28,
+  }) },
+  { name: 'Фонк-синт (Мемфис)', category: 'Лиды и Синты', patch: patch({
+    oscillators: [{ wave: 'square', level: 0.7, octave: 0, detune: -4 }, { wave: 'triangle', level: 0.45, octave: 1, detune: 5 }],
+    attackMs: 3, decayMs: 170, sustain: 0.38, releaseMs: 140, cutoffHz: 2200, resonance: 2.8,
+    drive: 0.58, fmAmount: 0.28, fmRatio: 1.5, delay: 0.25, reverb: 0.32,
+  }) },
+  { name: 'Чиптюн 8-бит', category: 'Лиды и Синты', patch: patch({
+    oscillators: [{ wave: 'square', level: 0.72, octave: 0, detune: 0 }, { wave: 'square', level: 0.24, octave: 1, detune: 0 }],
+    attackMs: 1, decayMs: 90, sustain: 0.65, releaseMs: 45, cutoffHz: 11000, resonance: 0.4,
+    drive: 0.15, chorus: 0, reverb: 0.08, delay: 0.16,
+  }) },
+  { name: 'Флейта / Воздушный лид', category: 'Лиды и Синты', patch: patch({
+    oscillators: [{ wave: 'sine', level: 0.82, octave: 0, detune: 0 }, { wave: 'triangle', level: 0.28, octave: 1, detune: 3 }],
+    attackMs: 65, decayMs: 140, sustain: 0.76, releaseMs: 240, cutoffHz: 3200, resonance: 1.1,
+    drive: 0.06, noiseLevel: 0.14, chorus: 0.25, reverb: 0.46, delay: 0.22,
+  }) },
+  { name: 'Космический пэд', category: 'Пэды и Атмосфера', patch: patch({
+    oscillators: [{ wave: 'sawtooth', level: 0.48, octave: 0, detune: -12 }, { wave: 'sine', level: 0.52, octave: 1, detune: 12 }],
+    attackMs: 340, decayMs: 480, sustain: 0.82, releaseMs: 950, cutoffHz: 1650, resonance: 1.8,
+    drive: 0.08, unison: 5, unisonDetune: 24, noiseLevel: 0.06, filterEnv: 0.35, chorus: 0.62, delay: 0.36, reverb: 0.72,
+  }) },
+  { name: 'Тёплые струнные', category: 'Пэды и Атмосфера', patch: patch({
+    oscillators: [{ wave: 'sawtooth', level: 0.58, octave: 0, detune: -9 }, { wave: 'sawtooth', level: 0.48, octave: 0, detune: 9 }],
+    attackMs: 180, decayMs: 260, sustain: 0.85, releaseMs: 520, cutoffHz: 2600, resonance: 0.7,
+    drive: 0.1, unison: 4, unisonDetune: 16, chorus: 0.55, reverb: 0.5,
+  }) },
+  { name: 'Тёмный дрон', category: 'Пэды и Атмосфера', patch: patch({
+    oscillators: [{ wave: 'sawtooth', level: 0.55, octave: -1, detune: -14 }, { wave: 'square', level: 0.32, octave: 0, detune: 14 }],
+    attackMs: 420, decayMs: 500, sustain: 0.88, releaseMs: 1100, cutoffHz: 620, resonance: 2.6,
+    drive: 0.38, subLevel: 0.6, unison: 3, unisonDetune: 22, reverb: 0.68,
+  }) },
+  { name: 'Тропический плак', category: 'Щипковые', patch: patch({
+    oscillators: [{ wave: 'sawtooth', level: 0.7, octave: 0, detune: -5 }, { wave: 'triangle', level: 0.45, octave: 1, detune: 5 }],
+    attackMs: 2, decayMs: 185, sustain: 0.08, releaseMs: 170, cutoffHz: 1800, resonance: 1.4,
+    drive: 0.14, unison: 3, unisonDetune: 12, filterEnv: 0.75, chorus: 0.3, delay: 0.34, reverb: 0.36,
+  }) },
+  { name: 'Электрогитара · плак', category: 'Щипковые', patch: patch({
+    oscillators: [{ wave: 'sawtooth', level: 0.64, octave: 0, detune: 0 }, { wave: 'square', level: 0.36, octave: 0, detune: 3 }],
+    attackMs: 2, decayMs: 290, sustain: 0.16, releaseMs: 180, cutoffHz: 2100, resonance: 1.8,
+    drive: 0.45, filterEnv: 0.58, chorus: 0.35, delay: 0.25, reverb: 0.28,
+  }) },
+  { name: 'Арфа / Пиццикато', category: 'Щипковые', patch: patch({
+    oscillators: [{ wave: 'triangle', level: 0.85, octave: 0, detune: 0 }, { wave: 'sine', level: 0.35, octave: 1, detune: 2 }],
+    attackMs: 3, decayMs: 340, sustain: 0.04, releaseMs: 360, cutoffHz: 3900, resonance: 0.6,
+    drive: 0.06, filterEnv: 0.42, reverb: 0.48, delay: 0.2,
+  }) },
+  { name: 'Трэп-колокольчик', category: 'Клавиши', patch: patch({
+    oscillators: [{ wave: 'sine', level: 0.9, octave: 0, detune: 0 }, { wave: 'triangle', level: 0.32, octave: 2, detune: 3 }],
+    attackMs: 1, decayMs: 480, sustain: 0.06, releaseMs: 520, cutoffHz: 8500, resonance: 0.5,
+    drive: 0.08, fmAmount: 0.48, fmRatio: 3, delay: 0.35, reverb: 0.48,
+  }) },
+  { name: 'Брасс / Духовые 808', category: 'Лиды и Синты', patch: patch({
+    oscillators: [{ wave: 'sawtooth', level: 0.72, octave: 0, detune: -9 }, { wave: 'sawtooth', level: 0.62, octave: 0, detune: 9 }],
+    attackMs: 38, decayMs: 240, sustain: 0.78, releaseMs: 220, cutoffHz: 1400, resonance: 1.5,
+    drive: 0.38, unison: 4, unisonDetune: 18, filterEnv: 0.65, chorus: 0.3, reverb: 0.36,
+  }) },
+  { name: 'Дабстеп Воббл (LFO)', category: 'Басы и 808', patch: patch({
+    oscillators: [{ wave: 'sawtooth', level: 0.76, octave: -1, detune: -10 }, { wave: 'square', level: 0.52, octave: -1, detune: 10 }],
+    attackMs: 5, decayMs: 220, sustain: 0.88, releaseMs: 140, cutoffHz: 780, resonance: 5.5,
+    drive: 0.78, subLevel: 0.65, unison: 3, unisonDetune: 16, lfoRateHz: 4, lfoDepth: 0.85, lfoTarget: 'filter',
+  }) },
+  { name: 'Фьюче-бейс аккорд', category: 'Лиды и Синты', patch: patch({
+    oscillators: [{ wave: 'sawtooth', level: 0.66, octave: 0, detune: -12 }, { wave: 'sawtooth', level: 0.54, octave: 1, detune: 12 }],
+    attackMs: 14, decayMs: 260, sustain: 0.72, releaseMs: 240, cutoffHz: 3400, resonance: 1.2,
+    drive: 0.16, unison: 5, unisonDetune: 28, filterEnv: 0.55, lfoRateHz: 6, lfoDepth: 0.35, lfoTarget: 'volume', chorus: 0.45, reverb: 0.42,
+  }) },
+  { name: 'Челеста / Стекло', category: 'Клавиши', patch: patch({
+    oscillators: [{ wave: 'sine', level: 0.88, octave: 1, detune: 0 }, { wave: 'triangle', level: 0.22, octave: 2, detune: 2 }],
+    attackMs: 2, decayMs: 520, sustain: 0.05, releaseMs: 620, cutoffHz: 11000, resonance: 0.4,
+    drive: 0.04, fmAmount: 0.25, fmRatio: 4, reverb: 0.58, delay: 0.28,
+  }) },
+  { name: 'Вибрафон (Тремоло)', category: 'Клавиши', patch: patch({
+    oscillators: [{ wave: 'sine', level: 0.9, octave: 0, detune: 0 }, { wave: 'sine', level: 0.26, octave: 2, detune: 0 }],
+    attackMs: 4, decayMs: 580, sustain: 0.14, releaseMs: 680, cutoffHz: 5400, resonance: 0.4,
+    drive: 0.06, lfoRateHz: 5.5, lfoDepth: 0.42, lfoTarget: 'volume', reverb: 0.5,
+  }) },
+  { name: 'Синт-струнные 80-х', category: 'Пэды и Атмосфера', patch: patch({
+    oscillators: [{ wave: 'sawtooth', level: 0.58, octave: 0, detune: -8 }, { wave: 'triangle', level: 0.44, octave: 1, detune: 8 }],
+    attackMs: 160, decayMs: 280, sustain: 0.85, releaseMs: 580, cutoffHz: 2800, resonance: 0.9,
+    drive: 0.12, unison: 4, unisonDetune: 18, lfoRateHz: 4.5, lfoDepth: 0.16, lfoTarget: 'pitch', chorus: 0.65, reverb: 0.54,
+  }) },
+  { name: 'Тёмный трэп-пэд', category: 'Пэды и Атмосфера', patch: patch({
+    oscillators: [{ wave: 'triangle', level: 0.62, octave: -1, detune: -10 }, { wave: 'sawtooth', level: 0.34, octave: 0, detune: 10 }],
+    attackMs: 260, decayMs: 420, sustain: 0.84, releaseMs: 850, cutoffHz: 980, resonance: 1.6,
+    drive: 0.22, unison: 3, unisonDetune: 20, noiseLevel: 0.08, reverb: 0.68, delay: 0.24,
+  }) },
+  { name: 'Гиперпоп лид (Глайд)', category: 'Лиды и Синты', patch: patch({
+    oscillators: [{ wave: 'sawtooth', level: 0.68, octave: 0, detune: -11 }, { wave: 'square', level: 0.44, octave: 1, detune: 11 }],
+    attackMs: 4, decayMs: 150, sustain: 0.7, releaseMs: 160, cutoffHz: 7200, resonance: 1.8,
+    drive: 0.54, unison: 5, unisonDetune: 24, portamentoMs: 75, delay: 0.26, reverb: 0.3,
+  }) },
+  { name: 'Клубный баунс-бас', category: 'Басы и 808', patch: patch({
+    oscillators: [{ wave: 'sawtooth', level: 0.72, octave: 0, detune: 0 }, { wave: 'sine', level: 0.68, octave: -1, detune: 0 }],
+    attackMs: 2, decayMs: 145, sustain: 0.12, releaseMs: 90, cutoffHz: 720, resonance: 2.4,
+    drive: 0.46, filterEnv: 0.78, portamentoMs: 45, chorus: 0.12,
+  }) },
+  { name: 'Кино-браам (Cinema)', category: 'Пэды и Атмосфера', patch: patch({
+    oscillators: [{ wave: 'sawtooth', level: 0.75, octave: -1, detune: -14 }, { wave: 'sawtooth', level: 0.68, octave: -2, detune: 14 }],
+    attackMs: 120, decayMs: 650, sustain: 0.76, releaseMs: 900, cutoffHz: 850, resonance: 2.2,
+    drive: 0.72, subLevel: 0.8, unison: 5, unisonDetune: 26, filterEnv: 0.52, reverb: 0.75,
+  }) },
+  { name: 'Райзер / Подъём FX', category: 'Щипковые', patch: patch({
+    oscillators: [{ wave: 'sawtooth', level: 0.58, octave: 0, detune: -12 }, { wave: 'triangle', level: 0.42, octave: 1, detune: 12 }],
+    attackMs: 480, decayMs: 320, sustain: 0.85, releaseMs: 450, cutoffHz: 1800, resonance: 4.5,
+    drive: 0.35, noiseLevel: 0.35, glideSemitones: -12, unison: 4, unisonDetune: 22, filterEnv: 0.85, reverb: 0.62,
   }) },
 ] as const;
 
@@ -61,14 +231,200 @@ export function initialSequence(): InstrumentSequence {
   return { name: INSTRUMENT_PRESETS[0].name, patch: structuredClone(INIT), notes: [], bars: 1 };
 }
 
+const driveCurveCache = new Map<number, Float32Array<ArrayBuffer>>();
 function makeDriveCurve(drive: number): Float32Array<ArrayBuffer> {
-  const slope = 1 + clamp(drive, 0, 1) * 8;
+  const key = Math.round(clamp(drive, 0, 1) * 100);
+  const cached = driveCurveCache.get(key);
+  if (cached) return cached;
+  const slope = 1 + (key / 100) * 8;
   const curve = new Float32Array(1025);
   for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh(slope * (i / 512 - 1)) / Math.tanh(slope);
+  driveCurveCache.set(key, curve);
   return curve;
 }
 
+const noiseBufferCache = new WeakMap<BaseAudioContext, AudioBuffer>();
+function getNoiseBuffer(ctx: BaseAudioContext): AudioBuffer {
+  const cached = noiseBufferCache.get(ctx);
+  if (cached) return cached;
+  const len = Math.floor(ctx.sampleRate * 2);
+  const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  let seed = 1234567;
+  for (let i = 0; i < len; i++) {
+    seed = (seed * 16807) % 2147483647;
+    data[i] = (seed / 1073741823.5) - 1;
+  }
+  noiseBufferCache.set(ctx, buffer);
+  return buffer;
+}
+
+const reverbImpulseCache = new WeakMap<BaseAudioContext, AudioBuffer>();
+function getReverbImpulse(ctx: BaseAudioContext): AudioBuffer {
+  const cached = reverbImpulseCache.get(ctx);
+  if (cached) return cached;
+  const duration = 1.65;
+  const len = Math.floor(ctx.sampleRate * duration);
+  const buffer = ctx.createBuffer(2, len, ctx.sampleRate);
+  let seed = 987654321;
+  for (let ch = 0; ch < 2; ch++) {
+    const data = buffer.getChannelData(ch);
+    for (let i = 0; i < len; i++) {
+      seed = (seed * 16807) % 2147483647;
+      const white = (seed / 1073741823.5) - 1;
+      const env = Math.pow(1 - i / len, 2.7);
+      data[i] = white * env * 0.65;
+    }
+  }
+  reverbImpulseCache.set(ctx, buffer);
+  return buffer;
+}
+
+function buildMasterFxChain(ctx: BaseAudioContext, destination: AudioNode, instPatch: InstrumentPatch): { input: GainNode; cleanup: () => void } {
+  const input = ctx.createGain();
+  input.gain.value = clamp(instPatch.volume, 0, 1) * 0.68;
+  const nodes: AudioNode[] = [input];
+  let tail: AudioNode = input;
+
+  if (instPatch.drive > 0) {
+    const saturator = ctx.createWaveShaper();
+    saturator.curve = makeDriveCurve(instPatch.drive);
+    saturator.oversample = '2x';
+    tail.connect(saturator);
+    tail = saturator;
+    nodes.push(saturator);
+  }
+
+  const outSum = ctx.createGain();
+  outSum.gain.value = 1;
+  tail.connect(outSum);
+  nodes.push(outSum);
+
+  // Warm stereo chorus
+  const chorusAmt = clamp(instPatch.chorus ?? 0, 0, 0.85);
+  if (chorusAmt > 0.01) {
+    const delayNode = ctx.createDelay(0.05);
+    delayNode.delayTime.value = 0.018;
+    const lfo = ctx.createOscillator();
+    const lfoGain = ctx.createGain();
+    lfo.frequency.value = 1.45;
+    lfoGain.gain.value = 0.0045;
+    const wet = ctx.createGain();
+    wet.gain.value = chorusAmt * 0.5;
+    lfo.connect(lfoGain).connect(delayNode.delayTime);
+    tail.connect(delayNode).connect(wet).connect(outSum);
+    lfo.start();
+    nodes.push(delayNode, lfo, lfoGain, wet);
+  }
+
+  // Stereo echo delay
+  const delayAmt = clamp(instPatch.delay ?? 0, 0, 0.75);
+  if (delayAmt > 0.01) {
+    const delayNode = ctx.createDelay(1.0);
+    delayNode.delayTime.value = 0.28;
+    const feedback = ctx.createGain();
+    feedback.gain.value = 0.34;
+    const toneFilter = ctx.createBiquadFilter();
+    toneFilter.type = 'lowpass';
+    toneFilter.frequency.value = 3400;
+    const wet = ctx.createGain();
+    wet.gain.value = delayAmt * 0.45;
+    tail.connect(delayNode);
+    delayNode.connect(toneFilter).connect(feedback).connect(delayNode);
+    toneFilter.connect(wet).connect(outSum);
+    nodes.push(delayNode, feedback, toneFilter, wet);
+  }
+
+  // Algorithmic studio reverb
+  const reverbAmt = clamp(instPatch.reverb ?? 0, 0, 0.85);
+  if (reverbAmt > 0.01) {
+    const convolver = ctx.createConvolver();
+    convolver.buffer = getReverbImpulse(ctx);
+    const wet = ctx.createGain();
+    wet.gain.value = reverbAmt * 0.55;
+    tail.connect(convolver).connect(wet).connect(outSum);
+    nodes.push(convolver, wet);
+  }
+
+  outSum.connect(destination);
+  return {
+    input,
+    cleanup: () => {
+      for (const node of nodes) {
+        try {
+          if ('stop' in node && typeof (node as OscillatorNode).stop === 'function') {
+            (node as OscillatorNode).stop();
+          }
+          node.disconnect();
+        } catch {
+          // ignore already stopped/disconnected nodes
+        }
+      }
+    },
+  };
+}
+
 /** Мгновенное проигрывание одной ноты в реальном времени без создания OfflineAudioContext (для клавиш и QWERTY). */
+
+/**
+ * Создаёт ОДНУ общую шину эффектов (Drive/Volume) на всю дорожку синтезатора,
+ * вместо создания тяжёлых ConvolverNode/DelayNode на каждую отдельную ноту.
+ */
+export function createInstrumentFxBus(
+  ctx: BaseAudioContext,
+  destination: AudioNode,
+  instPatch: InstrumentPatch,
+): { input: GainNode; cleanup: () => void } {
+  const input = ctx.createGain();
+  input.gain.value = clamp(instPatch.volume, 0, 1) * 0.65;
+  const nodes: AudioNode[] = [input];
+  let tail: AudioNode = input;
+
+  if (instPatch.drive > 0.02) {
+    const saturator = ctx.createWaveShaper();
+    saturator.curve = makeDriveCurve(instPatch.drive);
+    saturator.oversample = 'none';
+    tail.connect(saturator);
+    tail = saturator;
+    nodes.push(saturator);
+  }
+
+  tail.connect(destination);
+  return {
+    input,
+    cleanup: () => {
+      for (const n of nodes) {
+        try { n.disconnect(); } catch { /* ignore */ }
+      }
+    },
+  };
+}
+
+/**
+ * Сверхлёгкое планирование одной MIDI-ноты в точном времени AudioContext/OfflineAudioContext.
+ * НЕ создаёт ConvolverNode/DelayNode на ноту (эффекты пространства идут через общие Send-шины микшера)
+ * и ограничивает унисон до 2 голосов, чтобы 6-дорожечный трек работал без лагов и мгновенно экспортировался.
+ */
+export function scheduleMidiNoteAt(
+  ctx: BaseAudioContext,
+  destination: GainNode,
+  note: InstrumentNote,
+  instPatch: InstrumentPatch,
+  whenSec: number,
+  durationSec: number,
+  sample?: AudioBuffer,
+): () => void {
+  const lightPatch: InstrumentPatch = (instPatch.unison ?? 1) > 2
+    ? { ...instPatch, unison: 2 }
+    : instPatch;
+  const release = clamp(lightPatch.releaseMs / 1000, 0.012, 0.75);
+  const start = Math.max(ctx.currentTime, whenSec);
+  const endVoice = scheduleVoice(ctx, destination, note, lightPatch, start, Math.max(0.03, durationSec), release, sample);
+  return () => {
+    try { endVoice(ctx.currentTime, 0.02); } catch { /* ignore */ }
+  };
+}
+
 export function playLiveNote(
   ctx: AudioContext,
   destination: AudioNode,
@@ -78,27 +434,21 @@ export function playLiveNote(
   gateSeconds = 0.24,
   sample?: AudioBuffer,
 ): () => void {
-  const mix = ctx.createGain();
-  mix.gain.value = clamp(instPatch.volume, 0, 1) * 0.67;
-  const saturator = instPatch.drive > 0 ? ctx.createWaveShaper() : null;
-  if (saturator) {
-    saturator.curve = makeDriveCurve(instPatch.drive);
-    saturator.oversample = '2x';
-    mix.connect(saturator).connect(destination);
-  } else mix.connect(destination);
-
-  const release = clamp(instPatch.releaseMs / 1000, .008, 1.5);
+  const fx = buildMasterFxChain(ctx, destination, instPatch);
+  const release = clamp(instPatch.releaseMs / 1000, .012, 2.0);
+  const fxTail = ((instPatch.reverb ?? 0) > 0.01 ? 1.5 : 0) + ((instPatch.delay ?? 0) > 0.01 ? 0.8 : 0);
   const start = ctx.currentTime + .005;
-  const endVoice = scheduleVoice(ctx, mix, { midi, startStep: 0, lengthSteps: 2, velocity }, instPatch, start, gateSeconds, release, sample);
-  const disconnect = () => { mix.disconnect(); saturator?.disconnect(); };
-  const cleanup = window.setTimeout(disconnect, Math.ceil((gateSeconds + release + .1) * 1000));
+  const endVoice = scheduleVoice(ctx, fx.input, { midi, startStep: 0, lengthSteps: 2, velocity }, instPatch, start, gateSeconds, release, sample);
+  let cleanupTimer = window.setTimeout(fx.cleanup, Math.ceil((gateSeconds + release + fxTail + .15) * 1000));
   let released = false;
   return () => {
     if (released) return;
     released = true;
-    const remaining = endVoice(ctx.currentTime, Math.min(release, .04));
-    window.clearTimeout(cleanup);
-    window.setTimeout(disconnect, Math.ceil((remaining + .08) * 1000));
+    // Use actual patch release time (clamped reasonably for snappy live play) instead of cutting off at 40ms
+    const liveRelease = clamp(release, 0.02, 1.4);
+    const remaining = endVoice(ctx.currentTime, liveRelease);
+    window.clearTimeout(cleanupTimer);
+    cleanupTimer = window.setTimeout(fx.cleanup, Math.ceil((remaining + fxTail + .15) * 1000));
   };
 }
 
@@ -109,62 +459,213 @@ export function renderInstrument(
   const stepSeconds = (beatsPerBar / STEPS_PER_BAR) * 60 / clamp(bpm, 60, 200);
   const totalSteps = clamp(bars, 1, MAX_INSTRUMENT_BARS) * STEPS_PER_BAR;
   const release = clamp(instPatch.releaseMs / 1000, 0.008, 2);
-  const ctx = new OfflineAudioContext(2, Math.ceil((totalSteps * stepSeconds + release) * RATE), RATE);
-  const mix = ctx.createGain();
-  mix.gain.value = clamp(instPatch.volume, 0, 1) * 0.67;
-  if (instPatch.drive > 0) {
-    const saturator = ctx.createWaveShaper();
-    saturator.curve = makeDriveCurve(instPatch.drive);
-    saturator.oversample = '2x';
-    mix.connect(saturator).connect(ctx.destination);
-  } else mix.connect(ctx.destination);
+  const fxTail = ((instPatch.reverb ?? 0) > 0.01 ? 1.2 : 0) + ((instPatch.delay ?? 0) > 0.01 ? 0.6 : 0);
+  const ctx = new OfflineAudioContext(2, Math.ceil((totalSteps * stepSeconds + release + fxTail) * RATE), RATE);
+  const fx = buildMasterFxChain(ctx, ctx.destination, instPatch);
 
-  for (const note of sequence.notes.slice(0, 512)) {
-    if (!Number.isFinite(note.startStep) || note.startStep < 0 || note.startStep >= totalSteps) continue;
+  const rawNotes = sequence.notes.slice(0, 8192).filter(
+    (note) => Number.isFinite(note.startStep) && note.startStep >= 0 && note.startStep < totalSteps,
+  );
+  const playbackNotes = expandArpeggio(rawNotes, instPatch.arpMode ?? 'off', clamp(instPatch.arpRate ?? 1, 0.5, 4), totalSteps);
+  const sorted = [...playbackNotes].sort((a, b) => a.startStep - b.startStep || a.midi - b.midi);
+  const portaSec = clamp((instPatch.portamentoMs ?? 0) / 1000, 0, 0.4);
+  let prevMidi: number | undefined;
+  let prevEndStep = -1;
+
+  for (const note of sorted) {
     const length = clamp(note.lengthSteps, 0.25, totalSteps - note.startStep);
-    scheduleVoice(ctx, mix, note, instPatch, note.startStep * stepSeconds, length * stepSeconds, release, sample);
+    const glideFrom = portaSec > 0.005 && prevMidi !== undefined && note.startStep <= prevEndStep + 2 ? prevMidi : undefined;
+    scheduleVoice(ctx, fx.input, note, instPatch, note.startStep * stepSeconds, length * stepSeconds, release, sample, glideFrom, portaSec);
+    prevMidi = note.midi;
+    prevEndStep = note.startStep + length;
   }
   return ctx.startRendering();
+}
+
+function expandArpeggio(notes: InstrumentNote[], mode: NonNullable<InstrumentPatch['arpMode']>, rateSteps: number, totalSteps: number): InstrumentNote[] {
+  if (mode === 'off' || notes.length === 0) return notes;
+  const out: InstrumentNote[] = [];
+  const step = Math.max(0.5, rateSteps);
+  for (let s = 0; s < totalSteps; s += step) {
+    const active = notes.filter((n) => s >= n.startStep && s < n.startStep + n.lengthSteps).sort((a, b) => a.midi - b.midi);
+    if (active.length === 0) continue;
+    const tick = Math.round(s / step);
+    let pick: InstrumentNote;
+    if (mode === 'up') {
+      pick = active[tick % active.length];
+    } else if (mode === 'down') {
+      pick = active[active.length - 1 - (tick % active.length)];
+    } else {
+      const cycle = active.length > 1 ? active.length * 2 - 2 : 1;
+      const pos = tick % cycle;
+      pick = active[pos < active.length ? pos : cycle - pos];
+    }
+    out.push({ midi: pick.midi, startStep: s, lengthSteps: Math.min(step * 0.9, totalSteps - s), velocity: pick.velocity });
+  }
+  return out;
 }
 
 function scheduleVoice(
   ctx: BaseAudioContext, mix: GainNode, note: InstrumentNote, instPatch: InstrumentPatch,
   start: number, gate: number, release: number, sample?: AudioBuffer,
+  glideFromMidi?: number, portamentoSec = 0,
 ): (now: number, fade: number) => number {
   const sources: AudioScheduledSourceNode[] = [];
   const env = ctx.createGain();
   const filter = ctx.createBiquadFilter();
   filter.type = instPatch.filter;
-  filter.frequency.value = clamp(instPatch.cutoffHz, 30, 18000);
+  const baseCutoff = clamp(instPatch.cutoffHz, 30, 18000);
+  filter.frequency.setValueAtTime(baseCutoff, start);
   filter.Q.value = clamp(instPatch.resonance, 0, 18);
   filter.connect(env).connect(mix);
 
-  const attack = Math.min(gate * 0.7, clamp(instPatch.attackMs / 1000, .001, .6));
-  const decay = Math.min(gate - attack, clamp(instPatch.decayMs / 1000, .004, 1));
+  const attack = Math.max(0.001, Math.min(gate * 0.7, clamp(instPatch.attackMs / 1000, .001, .6)));
+  const decay = Math.max(0.004, Math.min(Math.max(0.004, gate - attack), clamp(instPatch.decayMs / 1000, .004, 1)));
+  const safeRelease = Math.max(0.008, release);
   const gain = clamp(note.velocity, 0, 1) * .62;
-  const stop = start + gate + release;
+  const sustainLevel = gain * clamp(instPatch.sustain, 0, 1);
+  const stop = start + gate + safeRelease;
+
+  // Amplitude envelope
   env.gain.setValueAtTime(0, start);
   env.gain.linearRampToValueAtTime(gain, start + attack);
-  env.gain.linearRampToValueAtTime(gain * clamp(instPatch.sustain, 0, 1), start + attack + decay);
-  env.gain.setValueAtTime(gain * clamp(instPatch.sustain, 0, 1), start + gate);
+  env.gain.linearRampToValueAtTime(sustainLevel, start + attack + decay);
+  env.gain.setValueAtTime(sustainLevel, start + gate);
   env.gain.linearRampToValueAtTime(0, stop);
 
-  for (const settings of instPatch.oscillators) {
-    if (settings.wave === 'off' || settings.level <= 0) continue;
-    const osc = ctx.createOscillator();
-    osc.type = settings.wave;
-    osc.detune.value = settings.detune;
-    const hz = midiToFreq(clamp(note.midi + settings.octave * 12, 12, 120));
-    osc.frequency.setValueAtTime(hz * 2 ** (instPatch.glideSemitones / 12), start);
-    osc.frequency.exponentialRampToValueAtTime(hz, start + Math.min(gate, .065));
-    const level = ctx.createGain();
-    level.gain.value = settings.level;
-    osc.connect(level).connect(filter);
-    osc.start(start);
-    osc.stop(stop);
-    sources.push(osc);
+  // Filter envelope (gives punch to plucks, acid bass, 808s, retro synths)
+  const filterEnv = clamp(instPatch.filterEnv ?? 0, -1, 1);
+  if (Math.abs(filterEnv) > 0.01) {
+    const peakCutoff = clamp(
+      filterEnv > 0
+        ? baseCutoff + (18000 - baseCutoff) * filterEnv * 0.72
+        : baseCutoff * (1 + filterEnv * 0.8),
+      35,
+      18000,
+    );
+    const susCutoff = clamp(baseCutoff + (peakCutoff - baseCutoff) * clamp(instPatch.sustain, 0, 1) * 0.4, 35, 18000);
+    filter.frequency.setValueAtTime(baseCutoff, start);
+    filter.frequency.exponentialRampToValueAtTime(peakCutoff, start + attack);
+    filter.frequency.exponentialRampToValueAtTime(susCutoff, start + attack + decay);
+    filter.frequency.setValueAtTime(susCutoff, start + gate);
+    filter.frequency.exponentialRampToValueAtTime(baseCutoff, stop);
   }
 
+  const unisonCount = Math.round(clamp(instPatch.unison ?? 1, 1, 5));
+  const unisonDetune = clamp(instPatch.unisonDetune ?? 12, 0, 50);
+  const fmAmount = clamp(instPatch.fmAmount ?? 0, 0, 1);
+  const fmRatio = clamp(instPatch.fmRatio ?? 2, 0.5, 8);
+  const unisonGainNorm = 1 / Math.sqrt(unisonCount);
+
+  for (let oscIndex = 0; oscIndex < instPatch.oscillators.length; oscIndex++) {
+    const settings = instPatch.oscillators[oscIndex];
+    if (settings.wave === 'off' || settings.level <= 0) continue;
+    const hz = midiToFreq(clamp(note.midi + settings.octave * 12, 12, 120));
+    const portaHz = glideFromMidi !== undefined ? midiToFreq(clamp(glideFromMidi + settings.octave * 12, 12, 120)) : null;
+    const startHz = portaHz ?? (hz * 2 ** (instPatch.glideSemitones / 12));
+
+    for (let u = 0; u < unisonCount; u++) {
+      const spread = unisonCount === 1 ? 0 : (u / (unisonCount - 1) - 0.5) * 2;
+      const osc = ctx.createOscillator();
+      osc.type = settings.wave;
+      osc.detune.value = settings.detune + spread * unisonDetune;
+      osc.frequency.setValueAtTime(startHz, start);
+      if (portaHz !== null && portamentoSec > 0.005) {
+        osc.frequency.exponentialRampToValueAtTime(hz, start + Math.min(gate, portamentoSec));
+      } else if (instPatch.glideSemitones !== 0) {
+        osc.frequency.exponentialRampToValueAtTime(hz, start + Math.min(gate, .065));
+      }
+
+      // FM modulation on primary oscillator
+      if (oscIndex === 0 && fmAmount > 0.01) {
+        const mod = ctx.createOscillator();
+        const modGain = ctx.createGain();
+        mod.type = 'sine';
+        mod.frequency.setValueAtTime(hz * fmRatio, start);
+        const modPeak = hz * fmAmount * 3.8;
+        modGain.gain.setValueAtTime(modPeak, start);
+        modGain.gain.exponentialRampToValueAtTime(Math.max(0.1, modPeak * 0.18), start + attack + decay);
+        mod.connect(modGain).connect(osc.frequency);
+        mod.start(start);
+        mod.stop(stop);
+        sources.push(mod);
+      }
+
+      const level = ctx.createGain();
+      level.gain.value = settings.level * unisonGainNorm;
+
+      if (unisonCount > 1 && typeof ctx.createStereoPanner === 'function') {
+        const panner = ctx.createStereoPanner();
+        panner.pan.value = spread * 0.65;
+        osc.connect(level).connect(panner).connect(filter);
+      } else {
+        osc.connect(level).connect(filter);
+      }
+      osc.start(start);
+      osc.stop(stop);
+      sources.push(osc);
+    }
+  }
+
+  // Dedicated Sub-Oscillator (-1 octave pure sine)
+  const subLevel = clamp(instPatch.subLevel ?? 0, 0, 1);
+  if (subLevel > 0.01) {
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    const subHz = midiToFreq(clamp(note.midi - 12, 12, 96));
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(subHz * 2 ** (instPatch.glideSemitones / 12), start);
+    if (instPatch.glideSemitones !== 0) {
+      sub.frequency.exponentialRampToValueAtTime(subHz, start + Math.min(gate, .065));
+    }
+    subGain.gain.value = subLevel * 0.72;
+    sub.connect(subGain).connect(filter);
+    sub.start(start);
+    sub.stop(stop);
+    sources.push(sub);
+  }
+
+  // Breath / Texture Noise Layer
+  const noiseLevel = clamp(instPatch.noiseLevel ?? 0, 0, 0.6);
+  if (noiseLevel > 0.005) {
+    const noise = ctx.createBufferSource();
+    noise.buffer = getNoiseBuffer(ctx);
+    noise.loop = true;
+    const nGain = ctx.createGain();
+    nGain.gain.value = noiseLevel * 0.35;
+    noise.connect(nGain).connect(filter);
+    noise.start(start);
+    noise.stop(stop);
+    sources.push(noise);
+  }
+
+  // LFO Modulation (Pitch Vibrato / Filter Wah-Wobble / Volume Tremolo)
+  const lfoRate = clamp(instPatch.lfoRateHz ?? 0, 0, 16);
+  const lfoDepth = clamp(instPatch.lfoDepth ?? 0, 0, 1);
+  if (lfoRate > 0.05 && lfoDepth > 0.01) {
+    const lfo = ctx.createOscillator();
+    const lfoGain = ctx.createGain();
+    lfo.type = 'sine';
+    lfo.frequency.setValueAtTime(lfoRate, start);
+    const target = instPatch.lfoTarget ?? 'filter';
+    if (target === 'filter') {
+      lfoGain.gain.value = Math.min(baseCutoff * 0.85, 3200) * lfoDepth;
+      lfo.connect(lfoGain).connect(filter.frequency);
+    } else if (target === 'volume') {
+      lfoGain.gain.value = gain * 0.45 * lfoDepth;
+      lfo.connect(lfoGain).connect(env.gain);
+    } else {
+      lfoGain.gain.value = 65 * lfoDepth;
+      for (const src of sources) {
+        if ('detune' in src && src.detune) lfo.connect(lfoGain).connect((src as OscillatorNode).detune);
+      }
+    }
+    lfo.start(start);
+    lfo.stop(stop);
+    sources.push(lfo);
+  }
+
+  // Sample Layer
   if (sample && instPatch.sampleLevel > 0) {
     const source = ctx.createBufferSource();
     const level = ctx.createGain();
@@ -181,16 +682,22 @@ function scheduleVoice(
   return (now, fade) => {
     if (now >= stop) return 0;
     const startFade = Math.max(now, start);
-    const finish = Math.min(stop, startFade + fade);
-    const elapsed = startFade - start;
-    const sustain = gain * clamp(instPatch.sustain, 0, 1);
-    const level = elapsed < attack ? gain * elapsed / attack
-      : elapsed < attack + decay ? gain + (sustain - gain) * (elapsed - attack) / decay
-      : elapsed < gate ? sustain : sustain * (stop - startFade) / release;
+    const finish = Math.min(stop, startFade + Math.max(0.01, fade));
+    const elapsed = Math.max(0, startFade - start);
+    const level = elapsed < attack ? gain * (elapsed / attack)
+      : elapsed < attack + decay ? gain + (sustainLevel - gain) * ((elapsed - attack) / decay)
+      : elapsed < gate ? sustainLevel
+      : sustainLevel * Math.max(0, (stop - startFade) / safeRelease);
     env.gain.cancelScheduledValues(startFade);
-    env.gain.setValueAtTime(level, startFade);
+    env.gain.setValueAtTime(Number.isFinite(level) ? level : 0, startFade);
     env.gain.linearRampToValueAtTime(0, finish);
-    for (const source of sources) source.stop(finish);
-    return finish - now;
+    for (const source of sources) {
+      try {
+        source.stop(finish);
+      } catch {
+        // Ignore InvalidStateError if already stopped
+      }
+    }
+    return Math.max(0, finish - now);
   };
 }
