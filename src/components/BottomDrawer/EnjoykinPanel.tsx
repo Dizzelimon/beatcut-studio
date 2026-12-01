@@ -437,7 +437,7 @@ export function EnjoykinPanel() {
                   Прослушать слоги
                 </button>
                 <button type="button" disabled={enjoykinBusy}
-                  onClick={() => void applyEnjoykinPlanToClip(clip.id, plan, strength, 'Автотюн', rhythmicQuantize ? project.bpm : undefined, stepBeats)}
+                  onClick={() => void applyEnjoykinPlanToClip(clip.id, plan, strength, 'Автотюн', rhythmicQuantize, stepBeats)}
                   className="rounded-lg bg-accent px-2.5 py-1 text-xs font-bold text-white">
                   Применить слоги
                 </button>
