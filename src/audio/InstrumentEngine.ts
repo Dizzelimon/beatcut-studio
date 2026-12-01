@@ -407,7 +407,7 @@ export function createInstrumentFxBus(
  */
 export function scheduleMidiNoteAt(
   ctx: BaseAudioContext,
-  destination: AudioNode,
+  destination: GainNode,
   note: InstrumentNote,
   instPatch: InstrumentPatch,
   whenSec: number,
