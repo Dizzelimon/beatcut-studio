@@ -461,7 +461,7 @@ export class VisualizerRenderer {
     if (needsGpuPass && 'canvas' in ctx && ctx.canvas) {
       const gpuOut = this.webglFx.apply(ctx.canvas as HTMLCanvasElement | OffscreenCanvas, width, height, {
         time: this.time,
-        bass: this.smoothBass,
+        bass: this.bassSmooth,
         bloom: bloomAmt,
         rgbSplit: clamp(scene.fxRgbSplit ?? 0, 0, 1),
         glitch: clamp(Math.max(scene.fxGlitch ?? 0, kfGlitch), 0, 1),
