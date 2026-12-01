@@ -239,7 +239,7 @@ export function AutoComposerModal({ open, initialQuick = false, onClose }: Props
     try {
       const proj = await assembleProjectFromSong(activeSong);
       useProjectStore.getState().loadProject(proj, null, true);
-      await transportPlay(0);
+      await transportPlay();
       setPreviewPlaying(true);
     } catch {
       toast.error('Не удалось запустить предпрослушивание.');

@@ -287,13 +287,13 @@ export function ClipInspector() {
               if (!buf) { toast.error('Звук клипа ещё не загружен.'); return; }
               const detectedBpm = detectBpmFromBuffer(buf);
               if (!detectedBpm || detectedBpm < 50) { toast.info('Не удалось определить ритм клипа.'); return; }
-              const ratio = Math.max(0.5, Math.min(2, bpm / detectedBpm));
+              const ratio = Math.max(0.5, Math.min(2, project.bpm / detectedBpm));
               updateClip(clip.id, {
                 playbackRate: Number(ratio.toFixed(3)),
                 preservePitch: true,
                 formantPreserve: true,
               });
-              toast.success(`Auto-Warp: ${detectedBpm} → ${bpm} BPM (${ratio.toFixed(2)}×)`);
+              toast.success(`Auto-Warp: ${detectedBpm} → ${project.bpm} BPM (${ratio.toFixed(2)}×)`);
             }}
           >
             Auto-Warp BPM
