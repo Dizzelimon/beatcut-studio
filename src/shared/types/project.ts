@@ -12,7 +12,19 @@ export type NoteName =
   | 'C' | 'C#' | 'D' | 'D#' | 'E' | 'F'
   | 'F#' | 'G' | 'G#' | 'A' | 'A#' | 'B';
 
-export type ScaleMode = 'major' | 'minor' | 'phrygian' | 'pentatonic_minor';
+export type ScaleMode =
+  | 'major'
+  | 'minor'
+  | 'harmonic_minor'
+  | 'melodic_minor'
+  | 'dorian'
+  | 'phrygian'
+  | 'lydian'
+  | 'mixolydian'
+  | 'locrian'
+  | 'pentatonic_minor'
+  | 'blues'
+  | 'chromatic';
 
 export interface MusicalScale {
   root: NoteName;
@@ -131,6 +143,15 @@ export interface AudioClip {
   video?: ClipVideoSettings;
   midiData?: InstrumentSequence;
   formantPreserve?: boolean;
+  pan?: number;
+  reverse?: boolean;
+  mono?: boolean;
+  phaseInvert?: boolean;
+  fadeInCurve?: 'linear' | 'exp' | 'log' | 's-curve';
+  fadeOutCurve?: 'linear' | 'exp' | 'log' | 's-curve';
+  stretchMode?: 'auto' | 'percussive' | 'melodic' | 'speech' | 'resample';
+  muted?: boolean;
+  color?: string;
 }
 
 export interface Track {
@@ -185,6 +206,27 @@ export interface BeatPattern {
   lanes: BeatLane[];
 }
 
+export interface ProjectSectionMarker {
+  id: string;
+  label: string;
+  beat: number;
+  lengthBeats?: number;
+  color?: string;
+}
+
+export interface ProjectAutoComposerMeta {
+  version: string;
+  seed: string;
+  genre: string;
+  secondaryGenre?: string;
+  moods: string[];
+  bpm: number;
+  durationSec: number;
+  energyCurve: number[];
+  generatedAt: number;
+  lockedTrackIds?: string[];
+}
+
 export interface Project {
   id: string;
   name: string;
@@ -198,4 +240,6 @@ export interface Project {
   assets: MediaAsset[];
   jamPads: JamPadSlot[];
   beatPatterns: BeatPattern[];
+  sections?: ProjectSectionMarker[];
+  autoComposer?: ProjectAutoComposerMeta;
 }

@@ -18,6 +18,7 @@ import {
   Save,
   Square,
   Undo2,
+  Wand2,
 } from 'lucide-react';
 import { MAX_BPM, MIN_BPM, MOOD_PRESETS } from '@shared/defaults';
 import { useProjectStore } from '@store/useProjectStore';
@@ -43,6 +44,7 @@ import { QuickStart } from './QuickStart';
 import { SettingsMenu } from './SettingsMenu';
 
 const VisualizerStudio = lazy(() => import('../Visualizer/VisualizerStudio'));
+import { AutoComposerModal } from '../AutoComposer/AutoComposerModal';
 
 function formatBarBeat(positionBeat: number, beatsPerBar: number): string {
   const safe = Math.max(0, positionBeat);
@@ -63,6 +65,7 @@ function TransportPosition({ beatsPerBar }: { beatsPerBar: number }) {
 
 export function TopBar() {
   const [visualizer, setVisualizer] = useState(false);
+  const [composerOpen, setComposerOpen] = useState(false);
   const { update, check, dismiss } = useWindowsUpdate();
   const project = useProjectStore((s) => s.project);
   const dirty = useProjectStore((s) => s.dirty);
@@ -301,6 +304,15 @@ export function TopBar() {
               Экспорт видео MP4 (со звуком)
             </button>
             <button
+          type="button"
+          title="BeatCut AutoComposer — автоматически сочинить трек, вариацию или сопровождение"
+          onClick={() => setComposerOpen(true)}
+          className="flex h-8 items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/15 px-2.5 text-xs font-bold text-accent hover:bg-accent/25"
+        >
+          <Wand2 size={14} />
+          <span className="hidden xl:inline">AutoComposer</span>
+        </button>
+        <button
               type="button"
               disabled={exporting}
               onClick={() => {

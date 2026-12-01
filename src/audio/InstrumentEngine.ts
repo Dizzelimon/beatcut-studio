@@ -4,7 +4,7 @@ import { midiToFreq } from './dsp/MusicTheory';
 
 const RATE = 44100;
 export const STEPS_PER_BAR = 16;
-export const MAX_INSTRUMENT_BARS = 4;
+export const MAX_INSTRUMENT_BARS = 256;
 
 const INIT: InstrumentPatch = {
   oscillators: [
@@ -425,7 +425,7 @@ export function renderInstrument(
   const ctx = new OfflineAudioContext(2, Math.ceil((totalSteps * stepSeconds + release + fxTail) * RATE), RATE);
   const fx = buildMasterFxChain(ctx, ctx.destination, instPatch);
 
-  const rawNotes = sequence.notes.slice(0, 512).filter(
+  const rawNotes = sequence.notes.slice(0, 8192).filter(
     (note) => Number.isFinite(note.startStep) && note.startStep >= 0 && note.startStep < totalSteps,
   );
   const playbackNotes = expandArpeggio(rawNotes, instPatch.arpMode ?? 'off', clamp(instPatch.arpRate ?? 1, 0.5, 4), totalSteps);

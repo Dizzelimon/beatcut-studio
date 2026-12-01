@@ -224,19 +224,31 @@ export function ClipInspector() {
           min={0}
           max={2}
           step={0.02}
-          format={(v) => `${Math.round(v * 100)}%`}
+          format={(v) => v <= 0.001 ? "-∞ дБ" : `${Math.round(v * 100)}% (${(20 * Math.log10(v)).toFixed(1)} дБ)`}
           onChange={(gain) => updateClip(clip.id, { gain })}
         />
         <LabeledSlider
           label="Скорость"
-          tip="Замедлить или ускорить звук"
+          tip="Замедлить или ускорить звук (независимо от тона при включённом сохранении тона)"
           value={clip.playbackRate}
-          min={0.5}
-          max={2}
+          min={0.25}
+          max={4}
           step={0.05}
           format={(v) => `${v.toFixed(2)}×`}
           onChange={(playbackRate) => updateClip(clip.id, { playbackRate })}
         />
+        <div className="flex flex-wrap gap-1">
+          {[0.25, 0.5, 0.75, 1, 1.25, 1.5, 2].map((spd) => (
+            <button
+              key={spd}
+              type="button"
+              onClick={() => updateClip(clip.id, { playbackRate: spd })}
+              className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${Math.abs(clip.playbackRate - spd) < 0.02 ? 'bg-accent text-white' : 'bg-panel2 text-mute hover:text-ink'}`}
+            >
+              {spd}×
+            </button>
+          ))}
+        </div>
         <LabeledSlider
           label="Высота тона (Питч)"
           tip="Сдвинуть ноту клипа вверх или вниз в полутонах"
@@ -275,13 +287,13 @@ export function ClipInspector() {
               if (!buf) { toast.error('Звук клипа ещё не загружен.'); return; }
               const detectedBpm = detectBpmFromBuffer(buf);
               if (!detectedBpm || detectedBpm < 50) { toast.info('Не удалось определить ритм клипа.'); return; }
-              const ratio = Math.max(0.5, Math.min(2, project.bpm / detectedBpm));
+              const ratio = Math.max(0.5, Math.min(2, bpm / detectedBpm));
               updateClip(clip.id, {
                 playbackRate: Number(ratio.toFixed(3)),
                 preservePitch: true,
                 formantPreserve: true,
               });
-              toast.success(`Auto-Warp: ${detectedBpm} → ${project.bpm} BPM (${ratio.toFixed(2)}×)`);
+              toast.success(`Auto-Warp: ${detectedBpm} → ${bpm} BPM (${ratio.toFixed(2)}×)`);
             }}
           >
             Auto-Warp BPM
@@ -310,6 +322,58 @@ export function ClipInspector() {
           format={(v) => `${v.toFixed(2)} б.`}
           onChange={(fadeOutBeats) => updateClip(clip.id, { fadeOutBeats })}
         />
+        <LabeledSlider
+          label="Панорама клипа"
+          tip="Сдвиг клипа влево / вправо (неразрушающий)"
+          value={clip.pan ?? 0}
+          min={-1}
+          max={1}
+          step={0.05}
+          format={(v) => (Math.abs(v) < 0.03 ? 'Центр' : v < 0 ? `L ${Math.round(-v * 100)}%` : `R ${Math.round(v * 100)}%`)}
+          onChange={(pan) => updateClip(clip.id, { pan })}
+        />
+        <div className="flex flex-wrap gap-1 pt-0.5">
+          <button
+            type="button"
+            onClick={() => updateClip(clip.id, { reverse: !clip.reverse })}
+            className={`rounded-lg px-2 py-1 text-[10px] font-bold ${clip.reverse ? 'bg-accent text-white' : 'bg-panel2 text-mute hover:text-ink'}`}
+          >
+            Reverse
+          </button>
+          <button
+            type="button"
+            onClick={() => updateClip(clip.id, { mono: !clip.mono })}
+            className={`rounded-lg px-2 py-1 text-[10px] font-bold ${clip.mono ? 'bg-accent text-white' : 'bg-panel2 text-mute hover:text-ink'}`}
+          >
+            Mono
+          </button>
+          <button
+            type="button"
+            onClick={() => updateClip(clip.id, { phaseInvert: !clip.phaseInvert })}
+            className={`rounded-lg px-2 py-1 text-[10px] font-bold ${clip.phaseInvert ? 'bg-accent text-white' : 'bg-panel2 text-mute hover:text-ink'}`}
+          >
+            Ø Фаза
+          </button>
+          <button
+            type="button"
+            onClick={() => updateClip(clip.id, { muted: !clip.muted })}
+            className={`rounded-lg px-2 py-1 text-[10px] font-bold ${clip.muted ? 'bg-red-500/30 text-red-300' : 'bg-panel2 text-mute hover:text-ink'}`}
+          >
+            Mute
+          </button>
+          <button
+            type="button"
+            title="Сбросить все неразрушающие настройки клипа"
+            onClick={() => updateClip(clip.id, {
+              gain: 1, pan: 0, playbackRate: 1, pitchSemitones: 0, preservePitch: true,
+              formantPreserve: false, fadeInBeats: 0, fadeOutBeats: 0,
+              reverse: false, mono: false, phaseInvert: false, muted: false,
+            })}
+            className="rounded-lg bg-panel2 px-2 py-1 text-[10px] font-bold text-mute hover:text-ink"
+          >
+            Сброс
+          </button>
+        </div>
       </div>
 
       <div className="flex flex-col justify-center gap-1.5 rounded-xl bg-bg p-3">

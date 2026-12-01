@@ -1,7 +1,7 @@
 {
   "name": "beatcut-studio",
   "productName": "BeatCut Studio",
-  "version": "2.0.0",
+  "version": "4.0.0",
   "description": "Бесплатный редактор для битов, ремиксов и вокальных аранжировок",
   "author": "BeatCut",
   "private": true,

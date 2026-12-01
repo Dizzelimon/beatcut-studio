@@ -1236,10 +1236,113 @@ export function Timeline() {
       {/* Контекстное меню клипа в стиле CapCut / FL Studio */}
       {contextMenu && (
         <div
-          style={{ left: Math.min(contextMenu.x, window.innerWidth - 220), top: Math.min(contextMenu.y, window.innerHeight - 310) }}
+          style={{ left: Math.min(contextMenu.x, window.innerWidth - 260), top: Math.min(contextMenu.y, window.innerHeight - 440) }}
           onPointerDown={(e) => e.stopPropagation()}
-          className="fixed z-[95] grid w-52 gap-0.5 rounded-xl border border-line bg-panel2 p-1.5 text-xs shadow-clip"
+          className="fixed z-[95] grid w-60 gap-0.5 rounded-xl border border-line bg-panel2 p-1.5 text-xs shadow-clip"
         >
+          {/* Быстрая настройка звука прямо по ПКМ (поддерживает массовое выделение) */}
+          <div className="mb-1 flex flex-col gap-1.5 rounded-lg border border-line/80 bg-bg/90 p-2">
+            <div className="flex items-center justify-between text-[10px] font-bold text-mute">
+              <span>Скорость</span>
+              <span className="text-ink">{contextMenu.clip.playbackRate.toFixed(2)}×</span>
+            </div>
+            <div className="grid grid-cols-5 gap-1">
+              {[0.5, 0.75, 1, 1.25, 1.5].map((rate) => (
+                <button
+                  key={rate}
+                  type="button"
+                  onClick={() => {
+                    const ids = selectedClipIds.includes(contextMenu.clip.id) ? selectedClipIds : [contextMenu.clip.id];
+                    const store = useProjectStore.getState();
+                    store.batchEdits(() => ids.forEach((id) => store.updateClip(id, { playbackRate: rate })));
+                    setContextMenu((m) => (m ? { ...m, clip: { ...m.clip, playbackRate: rate } } : null));
+                  }}
+                  className={`rounded py-0.5 text-[10px] font-bold ${Math.abs(contextMenu.clip.playbackRate - rate) < 0.02 ? 'bg-accent text-white' : 'bg-panel text-mute hover:text-ink'}`}
+                >
+                  {rate}×
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center justify-between text-[10px] font-bold text-mute">
+              <span>Громкость</span>
+              <span className="text-ink">{Math.round(contextMenu.clip.gain * 100)}%</span>
+            </div>
+            <div className="grid grid-cols-3 gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  const nextGain = Math.max(0.05, Number((contextMenu.clip.gain * 0.708).toFixed(2)));
+                  const ids = selectedClipIds.includes(contextMenu.clip.id) ? selectedClipIds : [contextMenu.clip.id];
+                  const store = useProjectStore.getState();
+                  store.batchEdits(() => ids.forEach((id) => store.updateClip(id, { gain: nextGain })));
+                  setContextMenu((m) => (m ? { ...m, clip: { ...m.clip, gain: nextGain } } : null));
+                }}
+                className="rounded bg-panel py-0.5 text-[10px] font-bold text-ink hover:bg-line"
+              >
+                Тише -3дБ
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const nextGain = Math.min(2, Number((contextMenu.clip.gain * 1.412).toFixed(2)));
+                  const ids = selectedClipIds.includes(contextMenu.clip.id) ? selectedClipIds : [contextMenu.clip.id];
+                  const store = useProjectStore.getState();
+                  store.batchEdits(() => ids.forEach((id) => store.updateClip(id, { gain: nextGain })));
+                  setContextMenu((m) => (m ? { ...m, clip: { ...m.clip, gain: nextGain } } : null));
+                }}
+                className="rounded bg-panel py-0.5 text-[10px] font-bold text-ink hover:bg-line"
+              >
+                Громче +3дБ
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const nextMuted = !contextMenu.clip.muted;
+                  const ids = selectedClipIds.includes(contextMenu.clip.id) ? selectedClipIds : [contextMenu.clip.id];
+                  const store = useProjectStore.getState();
+                  store.batchEdits(() => ids.forEach((id) => store.updateClip(id, { muted: nextMuted })));
+                  setContextMenu((m) => (m ? { ...m, clip: { ...m.clip, muted: nextMuted } } : null));
+                }}
+                className={`rounded py-0.5 text-[10px] font-bold ${contextMenu.clip.muted ? 'bg-red-500/30 text-red-300' : 'bg-panel text-mute hover:text-ink'}`}
+              >
+                {contextMenu.clip.muted ? 'Вкл звук' : 'Mute'}
+              </button>
+            </div>
+            <div className="flex items-center justify-between text-[10px] font-bold text-mute">
+              <span>Тон (Питч)</span>
+              <span className="text-ink">{contextMenu.clip.pitchSemitones > 0 ? `+${contextMenu.clip.pitchSemitones}` : contextMenu.clip.pitchSemitones} п/т</span>
+            </div>
+            <div className="grid grid-cols-5 gap-1">
+              {([-12, -2, 0, 2, 12] as const).map((delta) => (
+                <button
+                  key={delta}
+                  type="button"
+                  onClick={() => {
+                    const nextPitch = delta === 0 ? 0 : Math.max(-24, Math.min(24, contextMenu.clip.pitchSemitones + delta));
+                    const ids = selectedClipIds.includes(contextMenu.clip.id) ? selectedClipIds : [contextMenu.clip.id];
+                    const store = useProjectStore.getState();
+                    store.batchEdits(() => ids.forEach((id) => store.updateClip(id, { pitchSemitones: nextPitch, preservePitch: true })));
+                    setContextMenu((m) => (m ? { ...m, clip: { ...m.clip, pitchSemitones: nextPitch, preservePitch: true } } : null));
+                  }}
+                  className="rounded bg-panel py-0.5 text-[10px] font-bold text-ink hover:bg-line"
+                >
+                  {delta === 0 ? '0' : delta > 0 ? `+${delta}` : delta}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setSelection([contextMenu.clip.id]);
+                useUIStore.getState().setDrawerTab('clip');
+                useUIStore.getState().setDrawerOpen(true);
+                setContextMenu(null);
+              }}
+              className="mt-0.5 rounded-lg bg-accent/20 py-1 text-center text-[10px] font-bold text-accent hover:bg-accent/30"
+            >
+              Все настройки звука (Fade, Панорама, Форманты) →
+            </button>
+          </div>
           <button
             type="button"
             className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-line"

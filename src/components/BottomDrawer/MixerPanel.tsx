@@ -158,6 +158,68 @@ function MasterChannelStrip() {
       />
       <div className="rounded bg-bg/70 px-1.5 py-0.5 text-center text-[9px] text-mute">
         Лимитер · ITU LUFS
+        <div className="grid grid-cols-2 gap-2 border-t border-line pt-1.5 sm:grid-cols-5">
+          <div className="flex flex-col gap-0.5">
+            <span className="text-[10px] font-semibold text-mute">Шина (Bus)</span>
+            <select
+              value={activeTrack.routing?.busGroup ?? 'master'}
+              onChange={(e) => updateTrackRouting(activeTrack.id, { busGroup: e.target.value as TrackBusGroup })}
+              className="rounded-lg border border-line bg-panel2 px-1.5 py-1 text-[11px] font-semibold text-ink"
+            >
+              <option value="master">Master</option>
+              <option value="drums">Drums Bus</option>
+              <option value="bass">Bass Bus</option>
+              <option value="vocal">Vocal Bus</option>
+              <option value="synth">Synth Bus</option>
+            </select>
+          </div>
+          <div className="flex flex-col gap-0.5">
+            <span className="text-[10px] font-semibold text-mute">Sidechain от</span>
+            <select
+              value={activeTrack.routing?.sidechainSourceTrackId ?? ''}
+              onChange={(e) => updateTrackRouting(activeTrack.id, {
+                sidechainSourceTrackId: e.target.value || null,
+                sidechainAmount: e.target.value ? (activeTrack.routing?.sidechainAmount || 0.65) : 0,
+              })}
+              className="rounded-lg border border-line bg-panel2 px-1.5 py-1 text-[11px] font-semibold text-ink"
+            >
+              <option value="">Выкл</option>
+              {project.tracks.filter((t) => t.id !== activeTrack.id).map((t) => (
+                <option key={t.id} value={t.id}>{t.name}</option>
+              ))}
+            </select>
+          </div>
+          <LabeledSlider
+            label="Sidechain"
+            tip="Глубина просадки под удар кика/источника"
+            value={activeTrack.routing?.sidechainAmount ?? 0}
+            min={0}
+            max={0.95}
+            step={0.05}
+            format={(v) => `${Math.round(v * 100)}%`}
+            onChange={(sidechainAmount) => updateTrackRouting(activeTrack.id, { sidechainAmount })}
+          />
+          <LabeledSlider
+            label="Send Reverb"
+            tip="Посыл на общий студийный реверб"
+            value={activeTrack.routing?.reverbSend ?? 0}
+            min={0}
+            max={1}
+            step={0.05}
+            format={(v) => `${Math.round(v * 100)}%`}
+            onChange={(reverbSend) => updateTrackRouting(activeTrack.id, { reverbSend })}
+          />
+          <LabeledSlider
+            label="Send Delay"
+            tip="Посыл на общее эхо (Delay Bus)"
+            value={activeTrack.routing?.delaySend ?? 0}
+            min={0}
+            max={1}
+            step={0.05}
+            format={(v) => `${Math.round(v * 100)}%`}
+            onChange={(delaySend) => updateTrackRouting(activeTrack.id, { delaySend })}
+          />
+        </div>
       </div>
     </div>
   );
@@ -365,69 +427,6 @@ export function MixerPanel() {
               onChange={(amount) => updateTrackCompressor(activeTrack.id, { enabled: true, amount })}
             />
           </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2 border-t border-line pt-1.5 sm:grid-cols-5">
-          <div className="flex flex-col gap-0.5">
-            <span className="text-[10px] font-semibold text-mute">Шина (Bus)</span>
-            <select
-              value={activeTrack.routing?.busGroup ?? 'master'}
-              onChange={(e) => updateTrackRouting(activeTrack.id, { busGroup: e.target.value as TrackBusGroup })}
-              className="rounded-lg border border-line bg-panel2 px-1.5 py-1 text-[11px] font-semibold text-ink"
-            >
-              <option value="master">Master</option>
-              <option value="drums">Drums Bus</option>
-              <option value="bass">Bass Bus</option>
-              <option value="vocal">Vocal Bus</option>
-              <option value="synth">Synth Bus</option>
-            </select>
-          </div>
-          <div className="flex flex-col gap-0.5">
-            <span className="text-[10px] font-semibold text-mute">Sidechain от</span>
-            <select
-              value={activeTrack.routing?.sidechainSourceTrackId ?? ''}
-              onChange={(e) => updateTrackRouting(activeTrack.id, {
-                sidechainSourceTrackId: e.target.value || null,
-                sidechainAmount: e.target.value ? (activeTrack.routing?.sidechainAmount || 0.65) : 0,
-              })}
-              className="rounded-lg border border-line bg-panel2 px-1.5 py-1 text-[11px] font-semibold text-ink"
-            >
-              <option value="">Выкл</option>
-              {project.tracks.filter((t) => t.id !== activeTrack.id).map((t) => (
-                <option key={t.id} value={t.id}>{t.name}</option>
-              ))}
-            </select>
-          </div>
-          <LabeledSlider
-            label="Sidechain"
-            tip="Глубина просадки под удар кика/источника"
-            value={activeTrack.routing?.sidechainAmount ?? 0}
-            min={0}
-            max={0.95}
-            step={0.05}
-            format={(v) => `${Math.round(v * 100)}%`}
-            onChange={(sidechainAmount) => updateTrackRouting(activeTrack.id, { sidechainAmount })}
-          />
-          <LabeledSlider
-            label="Send Reverb"
-            tip="Посыл на общий студийный реверб"
-            value={activeTrack.routing?.reverbSend ?? 0}
-            min={0}
-            max={1}
-            step={0.05}
-            format={(v) => `${Math.round(v * 100)}%`}
-            onChange={(reverbSend) => updateTrackRouting(activeTrack.id, { reverbSend })}
-          />
-          <LabeledSlider
-            label="Send Delay"
-            tip="Посыл на общее эхо (Delay Bus)"
-            value={activeTrack.routing?.delaySend ?? 0}
-            min={0}
-            max={1}
-            step={0.05}
-            format={(v) => `${Math.round(v * 100)}%`}
-            onChange={(delaySend) => updateTrackRouting(activeTrack.id, { delaySend })}
-          />
         </div>
       </div>
     </div>

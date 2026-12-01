@@ -20,6 +20,22 @@ export interface ClipVoice {
   stopAt: number;
 }
 
+const reversedCache = new WeakMap<AudioBuffer, AudioBuffer>();
+
+function getReversedBuffer(ctx: BaseAudioContext, buf: AudioBuffer): AudioBuffer {
+  const cached = reversedCache.get(buf);
+  if (cached && cached.sampleRate === buf.sampleRate) return cached;
+  const rev = ctx.createBuffer(buf.numberOfChannels, buf.length, buf.sampleRate);
+  for (let c = 0; c < buf.numberOfChannels; c++) {
+    const src = buf.getChannelData(c);
+    const dst = rev.getChannelData(c);
+    const last = src.length - 1;
+    for (let i = 0; i < src.length; i++) dst[i] = src[last - i];
+  }
+  reversedCache.set(buf, rev);
+  return rev;
+}
+
 const MIN_FADE_IN = 0.003;
 const MIN_FADE_OUT = 0.006;
 
@@ -35,7 +51,7 @@ export function effectiveClipPlaybackRate(clip: AudioClip, preStretched = false)
 
 export function startClipVoice(p: ClipVoiceParams): ClipVoice | null {
   const { ctx, destination, buffer, clip, bpm } = p;
-  if (clip.video?.muted) return null;
+  if (clip.muted || clip.video?.muted) return null;
 
   const spb = 60 / bpm;
   const userRate = clamp(clip.playbackRate || 1, 0.25, 4);
@@ -71,7 +87,7 @@ export function startClipVoice(p: ClipVoiceParams): ClipVoice | null {
   }
 
   const source = ctx.createBufferSource();
-  source.buffer = buffer;
+  source.buffer = clip.reverse ? getReversedBuffer(ctx, buffer) : buffer;
   source.playbackRate.value = rate;
   if (clip.loop) {
     source.loop = true;
@@ -86,7 +102,7 @@ export function startClipVoice(p: ClipVoiceParams): ClipVoice | null {
     fadeIn *= k;
     fadeOut *= k;
   }
-  const g = clamp(clip.gain, 0, 2);
+  const g = clamp(clip.gain, 0, 2) * (clip.phaseInvert ? -1 : 1);
   const voiceEnd = elapsed + remain;
   const earlyStop = voiceEnd < clipDur;
   const cutoffStart = voiceEnd - Math.min(MIN_FADE_OUT, remain);
@@ -113,8 +129,19 @@ export function startClipVoice(p: ClipVoiceParams): ClipVoice | null {
     prev = t;
   }
 
+  if (clip.mono) {
+    gain.channelCount = 1;
+    gain.channelCountMode = 'explicit';
+  }
   source.connect(gain);
-  gain.connect(destination);
+  if (clip.pan && Math.abs(clip.pan) > 0.01 && typeof ctx.createStereoPanner === 'function') {
+    const panner = ctx.createStereoPanner();
+    panner.pan.value = clamp(clip.pan, -1, 1);
+    gain.connect(panner);
+    panner.connect(destination);
+  } else {
+    gain.connect(destination);
+  }
   const stopAt = when + remain;
   source.start(when, position);
   source.stop(stopAt + 0.005);

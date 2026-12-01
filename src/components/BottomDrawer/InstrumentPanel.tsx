@@ -3,6 +3,8 @@ import { AudioLines, Download, Keyboard, Lock, Paintbrush, Play, Plus, Redo2, Sq
 import { AudioEngine } from '@audio/AudioEngine';
 import { exportMidiFile, parseMidiFile } from '@audio/MidiFileIO';
 import { webMidiController, type MidiDeviceInfo } from '@audio/WebMidiController';
+import { accompanyMelodyAsync, assembleProjectFromSong } from '@audio/autocomposer/engine';
+import { defaultCompositionConfig } from '@audio/autocomposer/types';
 import {
   INSTRUMENT_PRESETS,
   MAX_INSTRUMENT_BARS,
@@ -92,9 +94,6 @@ export function InstrumentPanel({ active }: { active: boolean }) {
   const [futureNotes, setFutureNotes] = useState<InstrumentNote[][]>([]);
   const [cc0Category, setCc0Category] = useState<string>('keys');
   const [loadingCc0, setLoadingCc0] = useState(false);
-  const midiInputRef = useRef<HTMLInputElement>(null);
-  const [midiConnected, setMidiConnected] = useState(false);
-  const [midiDevices, setMidiDevices] = useState<MidiDeviceInfo[]>(() => webMidiController.getDevices());
   const qwertyEnabled = useUIStore((s) => s.instrumentKeyboard);
   const setQwertyEnabled = useUIStore((s) => s.setInstrumentKeyboard);
   const previewNotes = useUIStore((s) => s.instrumentPreviewNotes);
@@ -629,6 +628,118 @@ export function InstrumentPanel({ active }: { active: boolean }) {
     }
   };
 
+  const visibleBars = Math.min(4, sequence.bars);
+  const safeViewBar = clamp(viewStartBar, 0, Math.max(0, sequence.bars - visibleBars));
+  const viewStepOffset = safeViewBar * 16;
+  const visibleStepCount = visibleBars * 16;
+
+  const ghostNoteSet = useMemo(() => {
+    const set = new Set<string>();
+    if (!ghostNotesOn) return set;
+    for (const tr of project.tracks) {
+      for (const cl of tr.clips) {
+        if (!cl.midiData || cl.id === editingId) continue;
+        for (const n of cl.midiData.notes) {
+          for (let s = n.startStep; s < n.startStep + n.lengthSteps; s++) {
+            set.add(`${n.midi}:${s}`);
+          }
+        }
+      }
+    }
+    return set;
+  }, [ghostNotesOn, project.tracks, editingId]);
+
+  const quantizeNotes = (): void => {
+    if (!sequence.notes.length) return;
+    commitNotes(sequence.notes.map((n) => ({
+      ...n,
+      startStep: Math.max(0, Math.min(steps - 1, Math.round(n.startStep))),
+      lengthSteps: Math.max(1, Math.round(n.lengthSteps)),
+    })));
+    toast.success('Ноты выровнены по сетке (Quantize)');
+  };
+
+  const humanizeNotes = (): void => {
+    if (!sequence.notes.length) return;
+    commitNotes(sequence.notes.map((n, idx) => ({
+      ...n,
+      velocity: clamp(n.velocity + (((idx * 37) % 11) - 5) * 0.03, 0.25, 1),
+    })));
+    toast.success('Добавлена живость силы нажатия (Humanize)');
+  };
+
+  const legatoNotes = (): void => {
+    if (!sequence.notes.length) return;
+    const sorted = [...sequence.notes].sort((a, b) => a.startStep - b.startStep);
+    const next = sorted.map((n, i) => {
+      const following = sorted.slice(i + 1).find((o) => o.startStep > n.startStep);
+      const targetLen = following ? Math.max(1, following.startStep - n.startStep) : Math.min(4, steps - n.startStep);
+      return { ...n, lengthSteps: Math.min(targetLen, steps - n.startStep) };
+    });
+    commitNotes(next);
+    toast.success('Ноты продлены до следующей (Legato)');
+  };
+
+  const strumChords = (): void => {
+    if (!sequence.notes.length) return;
+    const byStep = new Map<number, InstrumentNote[]>();
+    for (const n of sequence.notes) {
+      const arr = byStep.get(n.startStep) ?? [];
+      arr.push(n);
+      byStep.set(n.startStep, arr);
+    }
+    const out: InstrumentNote[] = [];
+    for (const group of byStep.values()) {
+      group.sort((a, b) => a.midi - b.midi);
+      group.forEach((n, idx) => {
+        const shift = Math.min(idx, Math.max(0, steps - 1 - n.startStep));
+        out.push({ ...n, startStep: n.startStep + shift, lengthSteps: Math.max(1, n.lengthSteps - shift) });
+      });
+    }
+    commitNotes(out);
+    toast.success('Применён перебор аккордов (Strum)');
+  };
+
+  const aiContinueMelody = (): void => {
+    if (!sequence.notes.length) return;
+    const maxEnd = sequence.notes.reduce((m, n) => Math.max(m, n.startStep + n.lengthSteps), 0);
+    const nextBars = Math.min(MAX_INSTRUMENT_BARS, Math.max(sequence.bars, Math.ceil((maxEnd + 16) / 16)));
+    const sourcePhrase = sequence.notes.slice(-8);
+    const phraseStart = sourcePhrase[0]?.startStep ?? 0;
+    const added: InstrumentNote[] = sourcePhrase.map((n, idx) => {
+      const rel = n.startStep - phraseStart;
+      const startStep = Math.min(nextBars * 16 - 1, maxEnd + rel);
+      const shift = idx === sourcePhrase.length - 1 ? 0 : (idx % 2 === 0 ? 2 : -1);
+      const midi = clamp(n.midi + shift, 36, 84);
+      return { midi, startStep, lengthSteps: Math.min(n.lengthSteps, nextBars * 16 - startStep), velocity: n.velocity };
+    });
+    setSequence({ ...sequence, bars: nextBars, notes: [...sequence.notes, ...added] });
+    setViewStartBar(Math.max(0, Math.floor(maxEnd / 16)));
+    toast.success('Мелодия продолжена с сохранением мотива!');
+  };
+
+  const aiAccompanyMelody = async (): Promise<void> => {
+    if (!sequence.notes.length || accompanyBusy) return;
+    setAccompanyBusy(true);
+    try {
+      const cfg = defaultCompositionConfig({
+        title: `${sequence.name || 'Мелодия'} (Сопровождение)`,
+        bpm: project.bpm,
+        genre: 'melodic_dubstep',
+        mode: 'balanced',
+      });
+      const { song, detectedScales } = await accompanyMelodyAsync(sequence.notes, cfg);
+      const assembled = await assembleProjectFromSong(song);
+      useProjectStore.getState().loadProject(assembled, null, true);
+      const top = detectedScales[0];
+      toast.success(`Сопровождение создано! Определена тональность: ${top.root} ${top.mode} (${Math.round(top.confidence * 100)}%)`);
+    } catch {
+      toast.error('Не удалось создать сопровождение.');
+    } finally {
+      setAccompanyBusy(false);
+    }
+  };
+
   const editNote = (changes: Partial<InstrumentNote>): void => {
     if (!selectedNote) return;
     const nextStart = sequence.notes.filter((note) => note.midi === selectedNote.midi && note.startStep > selectedNote.startStep)
@@ -739,7 +850,40 @@ export function InstrumentPanel({ active }: { active: boolean }) {
               const bars = Number(e.target.value);
               setSequence({ ...sequence, bars, notes: sequence.notes.filter((note) => note.startStep < bars * 16)
                 .map((note) => ({ ...note, lengthSteps: Math.min(note.lengthSteps, bars * 16 - note.startStep) })) });
-            }}>{Array.from({ length: MAX_INSTRUMENT_BARS }, (_, index) => <option key={index}>{index + 1}</option>)}</select></label>
+              setViewStartBar(0);
+              setLoopEndBar((cur) => Math.min(bars, Math.max(loopStartBar, cur)));
+            }}>{[...new Set([1, 2, 4, 8, 16, 32, 64, 128, 256, sequence.bars])].sort((a, b) => a - b).map((b) => (
+              <option key={b} value={b}>{b}</option>
+            ))}</select></label>
+            {sequence.bars > 4 && (
+              <div className="flex items-center gap-1 rounded-lg bg-panel px-1.5 py-0.5">
+                <button type="button" className="px-1 font-bold hover:text-ink" disabled={safeViewBar === 0}
+                  onClick={() => setViewStartBar((v) => Math.max(0, v - 4))}>«</button>
+                <span className="font-mono text-[10px] text-ink">Такты {safeViewBar + 1}–{safeViewBar + visibleBars}</span>
+                <button type="button" className="px-1 font-bold hover:text-ink" disabled={safeViewBar + visibleBars >= sequence.bars}
+                  onClick={() => setViewStartBar((v) => Math.min(sequence.bars - visibleBars, v + 4))}>»</button>
+              </div>
+            )}
+            <div className="flex items-center gap-1 rounded-lg bg-panel px-1.5 py-0.5" title="Цикл (Loop) по диапазону тактов на таймлайне">
+              <span className="text-[10px] font-bold text-accent">Loop</span>
+              <input type="number" min={1} max={sequence.bars} value={loopStartBar}
+                onChange={(e) => setLoopStartBar(clamp(Number(e.target.value) || 1, 1, sequence.bars))}
+                className="w-10 rounded bg-bg px-1 text-center text-[10px] text-ink" />
+              <span>–</span>
+              <input type="number" min={loopStartBar} max={sequence.bars} value={loopEndBar}
+                onChange={(e) => setLoopEndBar(clamp(Number(e.target.value) || loopStartBar, loopStartBar, sequence.bars))}
+                className="w-10 rounded bg-bg px-1 text-center text-[10px] text-ink" />
+              <button type="button" className="rounded bg-accent/20 px-1.5 py-0.5 text-[10px] font-bold text-accent hover:bg-accent/30"
+                onClick={() => {
+                  const bpb = project.timeSignature[0] || 4;
+                  useTransportStore.getState().setLoop({
+                    enabled: true,
+                    startBeat: (loopStartBar - 1) * bpb,
+                    endBeat: loopEndBar * bpb,
+                  });
+                  toast.success(`Loop включён: такты ${loopStartBar}–${loopEndBar}`);
+                }}>Вкл</button>
+            </div>
             <label>Октава <select className={CONTROL} value={octave} onChange={(e) => setOctave(Number(e.target.value))}>
               {[0, 1, 2, 3, 4, 5, 6, 7].map((oct) => <option key={oct}>{oct}</option>)}
             </select></label>
@@ -788,6 +932,15 @@ export function InstrumentPanel({ active }: { active: boolean }) {
             <button type="button" className={BUTTON} disabled={!sequence.notes.length} onClick={() => transposeNotes(-1)} title="На полутон ниже">-1</button>
             <button type="button" className={BUTTON} disabled={!sequence.notes.length} onClick={() => transposeNotes(1)} title="На полутон выше">+1</button>
             <button type="button" className={BUTTON} disabled={!sequence.notes.length} onClick={() => transposeNotes(12)} title="На октаву выше">+Окт</button>
+            <button type="button" className={BUTTON} disabled={!sequence.notes.length} onClick={quantizeNotes} title="Выровнять ноты по сетке">Quantize</button>
+            <button type="button" className={BUTTON} disabled={!sequence.notes.length} onClick={humanizeNotes} title="Добавить живость Velocity">Humanize</button>
+            <button type="button" className={BUTTON} disabled={!sequence.notes.length} onClick={legatoNotes} title="Продлить ноты до следующей">Legato</button>
+            <button type="button" className={BUTTON} disabled={!sequence.notes.length} onClick={strumChords} title="Перебор аккордов">Strum</button>
+            <button type="button" className={BUTTON + (ghostNotesOn ? ' text-accent' : '')} onClick={() => setGhostNotesOn((v) => !v)} title="Полупрозрачные ноты других дорожек">Ghost</button>
+            <button type="button" className={BUTTON} disabled={!sequence.notes.length} onClick={aiContinueMelody} title="Продолжить текущую мелодию с сохранением мотива">AI +Фраза</button>
+            <button type="button" className={BUTTON + ' bg-accent/20 text-accent'} disabled={!sequence.notes.length || accompanyBusy} onClick={() => void aiAccompanyMelody()} title="Автоматически создать аккорды, бас и ударные под твою мелодию">
+              {accompanyBusy ? 'Создаю…' : 'AI Сопровождение'}
+            </button>
             <button className={BUTTON} onClick={() => { commitNotes([]); setActiveNote(null); }}>Очистить</button>
           </div>
           <div className="min-h-0 flex-1 touch-none overflow-auto rounded-lg border border-line"
@@ -832,8 +985,10 @@ export function InstrumentPanel({ active }: { active: boolean }) {
                       <span>{noteName}</span>
                       {noteName.includes('#') && <span className="h-2.5 w-2 rounded-sm bg-black/50" aria-hidden="true" />}
                     </button>
-                    {Array.from({ length: steps }, (_, step) => {
+                    {Array.from({ length: visibleStepCount }, (_, idx) => {
+                      const step = viewStepOffset + idx;
                       const note = sequence.notes.find((item) => item.midi === midi && step >= item.startStep && step < item.startStep + item.lengthSteps);
+                      const isGhost = !note && ghostNoteSet.has(`${midi}:${step}`);
                       const isSelected = !!note && note === selectedNote;
                       const isPlayhead = step === playheadStep;
                       return (
@@ -852,8 +1007,10 @@ export function InstrumentPanel({ active }: { active: boolean }) {
                               ? 'bg-track-melody'
                               : note
                                 ? 'bg-accent/80'
-                                : isPlayhead
-                                  ? 'bg-white/20'
+                                : isGhost
+                                  ? 'bg-emerald-400/25'
+                                  : isPlayhead
+                                    ? 'bg-white/20'
                                   : inScale
                                     ? step % 8 < 4 ? 'bg-panel/90 hover:bg-panel2' : 'bg-bg hover:bg-panel2'
                                     : 'bg-bg/40 opacity-70 hover:bg-panel2'

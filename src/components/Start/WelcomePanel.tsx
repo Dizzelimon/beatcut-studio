@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { ArrowRight, Drum, Grid3x3, Mic, Piano, Sparkles, Upload } from 'lucide-react';
+import { ArrowRight, Drum, FolderOpen, Grid3x3, Mic, Piano, Plus, Sparkles, Upload, Wand2, Zap } from 'lucide-react';
+import { AutoComposerModal } from '../AutoComposer/AutoComposerModal';
+import { createNewProject, openProjectFromDisk } from '../../services/projectService';
 import { useUIStore } from '@store/useUIStore';
 import { discardRecovery, restoreRecovery } from '../../services/projectService';
 import { importFromDialog } from '../../services/mediaService';
@@ -47,6 +49,11 @@ const MODES = [
 export function WelcomePanel() {
   const recoveryName = useUIStore((state) => state.recoveryName);
   const [busyTemplate, setBusyTemplate] = useState<string | null>(null);
+  const [composerOpen, setComposerOpen] = useState(false);
+  const [composerQuick, setComposerQuick] = useState(false);
+  const [hideAutoBanner, setHideAutoBanner] = useState(() => {
+    try { return localStorage.getItem('beatcut.hideAutoStart') === '1'; } catch { return false; }
+  });
 
   return (
     <section className="flex h-full flex-col overflow-auto bg-bg px-6 py-8 md:px-10">
@@ -60,6 +67,64 @@ export function WelcomePanel() {
         )}
 
         <h1 className="text-3xl font-bold tracking-tight">Что соберём?</h1>
+
+        {!hideAutoBanner && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-accent/50 bg-gradient-to-r from-accent/15 via-panel to-emerald-500/10 p-4">
+            <div className="flex items-start gap-3">
+              <span className="rounded-xl bg-accent/20 p-2.5 text-accent"><Wand2 size={22} /></span>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-base font-extrabold text-ink">Создать трек автоматически</span>
+                  <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-bold text-white">AutoComposer 4.0</span>
+                </div>
+                <p className="mt-0.5 text-xs text-mute">
+                  Алгоритмический композитор: 41 жанр, 22 настроения, оригинальные мелодии, бас, ударные, переходы и полностью редактируемый проект.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => { setComposerQuick(false); setComposerOpen(true); }}
+                className="flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-extrabold text-white hover:brightness-110"
+              >
+                <Wand2 size={14} /> Открыть мастер
+              </button>
+              <button
+                type="button"
+                onClick={() => { setComposerQuick(true); setComposerOpen(true); }}
+                className="flex items-center gap-1.5 rounded-xl bg-emerald-500/20 px-3 py-2 text-xs font-bold text-emerald-300 hover:bg-emerald-500/30"
+              >
+                <Zap size={14} /> Быстрая генерация
+              </button>
+              <button
+                type="button"
+                onClick={() => { createNewProject(); useUIStore.getState().setWelcomeOpen(false); }}
+                className="flex items-center gap-1 rounded-xl bg-panel2 px-3 py-2 text-xs font-semibold text-ink hover:bg-line"
+              >
+                <Plus size={13} /> Пустой проект
+              </button>
+              <button
+                type="button"
+                onClick={() => void openProjectFromDisk().then((ok) => { if (ok) useUIStore.getState().setWelcomeOpen(false); })}
+                className="flex items-center gap-1 rounded-xl bg-panel2 px-3 py-2 text-xs font-semibold text-ink hover:bg-line"
+              >
+                <FolderOpen size={13} /> Открыть
+              </button>
+              <button
+                type="button"
+                title="Скрывать это предложение при запуске"
+                onClick={() => {
+                  setHideAutoBanner(true);
+                  try { localStorage.setItem('beatcut.hideAutoStart', '1'); } catch { /* ignore */ }
+                }}
+                className="text-[10px] text-mute hover:text-ink"
+              >
+                Скрыть
+              </button>
+            </div>
+          </div>
+        )}
         <div className="mt-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
           {MODES.map(({ title, description, icon: Icon, color, background, start }) => (
             <button
@@ -124,6 +189,7 @@ export function WelcomePanel() {
           </button>
         </div>
       </div>
+      <AutoComposerModal open={composerOpen} initialQuick={composerQuick} onClose={() => setComposerOpen(false)} />
     </section>
   );
 }
