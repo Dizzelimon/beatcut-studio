@@ -189,7 +189,7 @@ export class VisualizerRenderer {
       } else {
         return null;
       }
-      this.fxCtx = this.fxCanvas.getContext('2d');
+   this.fxCtx = this.fxCanvas.getContext('2d') as Painter | null;
     }
     return this.fxCtx;
   }
