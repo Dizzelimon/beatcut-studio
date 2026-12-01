@@ -1,7 +1,7 @@
 import { AudioEngine } from '@audio/AudioEngine';
 import { NOTE_NAMES } from '@audio/dsp/MusicTheory';
-import { synthesizeSoundForge, type SoundForgeParams } from '@audio/dsp/SoundForgeEngine';
-import { buildPeaks } from '@audio/WaveformGenerator';
+import { renderSoundForgeBuffer, SOUND_FORGE_DEFAULTS, type SoundForgeKind, type SoundForgeParams } from '@audio/dsp/SoundForgeEngine';
+import { computePeaks } from '@audio/WaveformGenerator';
 import {
   clamp,
   createClipDefaults,
@@ -478,32 +478,23 @@ export async function accompanyBeatAsync(
 }
 
 // Procedural drum & FX synthesis via BeatCut's own SoundForgeEngine (100% local, zero external files)
-const DRUM_FORGE_PARAMS: Record<DrumRole, Partial<SoundForgeParams>> = {
-  kick: { type: 'kick', pitchHz: 56, decayMs: 320, punch: 0.82, drive: 0.45, toneHz: 3200, noiseMix: 0.08 },
-  snare: { type: 'snare', pitchHz: 190, decayMs: 210, punch: 0.68, drive: 0.35, toneHz: 7200, noiseMix: 0.65 },
-  clap: { type: 'clap', pitchHz: 240, decayMs: 220, punch: 0.6, drive: 0.3, toneHz: 6800, noiseMix: 0.72 },
-  hat_closed: { type: 'hihat', pitchHz: 340, decayMs: 65, punch: 0.4, drive: 0.15, toneHz: 11500, noiseMix: 0.92 },
-  hat_open: { type: 'hihat', pitchHz: 340, decayMs: 320, punch: 0.35, drive: 0.15, toneHz: 10500, noiseMix: 0.9 },
-  perc: { type: 'perc', pitchHz: 420, decayMs: 140, punch: 0.72, drive: 0.25, toneHz: 5400, noiseMix: 0.28 },
-  crash: { type: 'fx_riser', pitchHz: 620, decayMs: 1100, punch: 0.3, drive: 0.2, toneHz: 9600, noiseMix: 0.95 },
-  ride: { type: 'hihat', pitchHz: 520, decayMs: 260, punch: 0.3, drive: 0.1, toneHz: 9800, noiseMix: 0.82 },
+const DRUM_FORGE_PARAMS: Record<DrumRole, Partial<SoundForgeParams> & { kind: SoundForgeKind }> = {
+  kick: { kind: 'kick', baseHz: 56, decayMs: 320, punch: 0.82, drive: 0.45, cutoffHz: 3200, noise: 0.08 },
+  snare: { kind: 'snare', baseHz: 190, decayMs: 210, punch: 0.68, drive: 0.35, cutoffHz: 7200, noise: 0.65 },
+  clap: { kind: 'clap', baseHz: 240, decayMs: 220, punch: 0.6, drive: 0.3, cutoffHz: 6800, noise: 0.72 },
+  hat_closed: { kind: 'hihat', baseHz: 480, decayMs: 65, punch: 0.4, drive: 0.15, cutoffHz: 11500, noise: 0.92 },
+  hat_open: { kind: 'hihat', baseHz: 480, decayMs: 320, punch: 0.35, drive: 0.15, cutoffHz: 10500, noise: 0.9 },
+  perc: { kind: 'pluck', baseHz: 420, decayMs: 140, punch: 0.72, drive: 0.25, cutoffHz: 5400, noise: 0.28 },
+  crash: { kind: 'hihat', baseHz: 620, decayMs: 1100, punch: 0.3, drive: 0.2, cutoffHz: 9600, noise: 0.95 },
+  ride: { kind: 'hihat', baseHz: 520, decayMs: 260, punch: 0.3, drive: 0.1, cutoffHz: 9800, noise: 0.82 },
 };
 
-function makeDefaultForge(partial: Partial<SoundForgeParams>): SoundForgeParams {
+function makeDefaultForge(partial: Partial<SoundForgeParams> & { kind?: SoundForgeKind }): SoundForgeParams {
+  const kind: SoundForgeKind = partial.kind ?? 'kick';
   return {
-    type: partial.type ?? 'kick',
-    pitchHz: partial.pitchHz ?? 60,
-    decayMs: partial.decayMs ?? 250,
-    punch: partial.punch ?? 0.6,
-    drive: partial.drive ?? 0.3,
-    toneHz: partial.toneHz ?? 6000,
-    resonance: partial.resonance ?? 1.5,
-    noiseMix: partial.noiseMix ?? 0.2,
-    fmAmount: partial.fmAmount ?? 0.1,
-    bitcrush: partial.bitcrush ?? 0,
-    stereoWidth: partial.stereoWidth ?? 0.2,
-    reverb: partial.reverb ?? 0.08,
-    volume: partial.volume ?? 0.9,
+    ...SOUND_FORGE_DEFAULTS[kind],
+    ...partial,
+    kind,
   };
 }
 
@@ -530,8 +521,7 @@ function registerAssetBuffer(name: string, buffer: AudioBuffer): MediaAsset {
     durationSeconds: buffer.duration,
     sampleRate: buffer.sampleRate,
     channels: buffer.numberOfChannels,
-    peaks: buildPeaks(buffer, 80),
-    peaksPerSecond: 80,
+    ...computePeaks(buffer, 80),
   };
 }
 
@@ -564,7 +554,7 @@ export async function assembleProjectFromSong(song: ComposedSong): Promise<Proje
       ...DRUM_FORGE_PARAMS[role],
       drive: clamp((DRUM_FORGE_PARAMS[role].drive ?? 0.3) + genre.drive * 0.25, 0.05, 0.9),
     });
-    const buf = await synthesizeSoundForge(p, sr);
+    const buf = await renderSoundForgeBuffer(p);
     drumBuffers.set(role, buf);
     const asset = registerAssetBuffer(`AC ${role.toUpperCase()}`, buf);
     project.assets.push(asset);
@@ -668,8 +658,8 @@ export async function assembleProjectFromSong(song: ComposedSong): Promise<Proje
     fxTrack.volume = 0.68;
     fxTrack.routing = { busGroup: 'synth', reverbSend: 0.45, delaySend: 0.25, filterCutoffHz: 20000 };
 
-    const riserBuf = await synthesizeSoundForge(makeDefaultForge({ type: 'fx_riser', pitchHz: 220, decayMs: 2200, noiseMix: 0.85, toneHz: 8500 }), sr);
-    const impactBuf = await synthesizeSoundForge(makeDefaultForge({ type: 'kick', pitchHz: 42, decayMs: 900, punch: 0.9, drive: 0.65, reverb: 0.45 }), sr);
+    const riserBuf = await renderSoundForgeBuffer(makeDefaultForge({ kind: 'laser', baseHz: 220, pitchDropSemi: -24, pitchDropMs: 280, decayMs: 2200, noise: 0.85, cutoffHz: 8500 }));
+    const impactBuf = await renderSoundForgeBuffer(makeDefaultForge({ kind: 'impact', baseHz: 42, decayMs: 900, punch: 0.9, drive: 0.65, noise: 0.55 }));
     const riserAsset = registerAssetBuffer('FX Riser', riserBuf);
     const impactAsset = registerAssetBuffer('FX Impact', impactBuf);
     project.assets.push(riserAsset, impactAsset);
