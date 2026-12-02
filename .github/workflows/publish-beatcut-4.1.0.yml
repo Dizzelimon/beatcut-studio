@@ -36,7 +36,7 @@ jobs:
           git show HEAD:.github/workflows/beatcut-4.1.0.patch > "$RUNNER_TEMP/beatcut.patch"
           echo "$PATCH_SHA  $RUNNER_TEMP/beatcut.patch" | sha256sum -c -
           git config core.autocrlf false
-          git checkout --detach "$BASE"
+          git checkout --detach --force "$BASE"
           git checkout-index -af
           git apply --index "$RUNNER_TEMP/beatcut.patch"
           test "$(git write-tree)" = "$EXPECTED_TREE"
