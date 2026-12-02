@@ -12,6 +12,7 @@
       "react": ["./node_modules/@types/react/index.d.ts"],
       "react/jsx-runtime": ["./node_modules/@types/react/jsx-runtime.d.ts"],
       "fflate": ["./node_modules/fflate"],
+      "@pro/*": ["../src/shared/sound/*"],
       "@shared/visualizer": ["../src/shared/visualizer.ts"],
       "@visualizer/*": ["../src/visualizer/*"],
       "@viz-ui/*": ["../src/components/Visualizer/*"],

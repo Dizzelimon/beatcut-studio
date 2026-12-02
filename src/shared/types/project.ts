@@ -225,6 +225,8 @@ export interface ProjectAutoComposerMeta {
   energyCurve: number[];
   generatedAt: number;
   lockedTrackIds?: string[];
+  introId?: string;
+  decisions?: Array<{ id: string; label: string; source: string; reason: string }>;
 }
 
 export interface Project {

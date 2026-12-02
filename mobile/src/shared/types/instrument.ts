@@ -52,6 +52,7 @@ export interface InstrumentSequence {
   patch: InstrumentPatch;
   notes: InstrumentNote[];
   bars: number;
+  stepBeats?: number;
 }
 
 export function isInstrumentSequence(value: unknown): value is InstrumentSequence {
@@ -70,6 +71,7 @@ export function isInstrumentSequence(value: unknown): value is InstrumentSequenc
     || !['lowpass', 'highpass', 'bandpass'].includes(patch.filter)
     || (patch.sampleAssetId !== null && typeof patch.sampleAssetId !== 'string')
     || typeof patch.sampleLoop !== 'boolean') return false;
+  if (sequence.stepBeats !== undefined && (!finiteNumber(sequence.stepBeats) || sequence.stepBeats <= 0 || sequence.stepBeats > 4)) return false;
   return patch.oscillators.every((osc) => osc && ['sine', 'triangle', 'sawtooth', 'square', 'off'].includes(osc.wave)
     && [osc.level, osc.octave, osc.detune].every(finiteNumber))
     && Array.isArray(sequence.notes) && sequence.notes.length <= 8192

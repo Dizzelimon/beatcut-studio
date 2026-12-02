@@ -108,7 +108,7 @@ function saveWithoutTransitionGuard(saveAs = false): Promise<boolean> {
   return saveInProgress;
 }
 
-async function confirmLeaving(): Promise<boolean> {
+export async function confirmLeaving(): Promise<boolean> {
   if (saveInProgress) await saveInProgress;
   while (useProjectStore.getState().dirty) {
     const choice = await window.bcut.confirmUnsaved();

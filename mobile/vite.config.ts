@@ -9,6 +9,7 @@ export default defineConfig({
   resolve: {
     dedupe: ['react', 'react-dom', 'fflate'],
     alias: {
+      '@pro': fileURLToPath(new URL('../src/shared/sound', import.meta.url)),
       '@shared/visualizer': fileURLToPath(new URL('../src/shared/visualizer.ts', import.meta.url)),
       '@visualizer': fileURLToPath(new URL('../src/visualizer', import.meta.url)),
       '@viz-ui': fileURLToPath(new URL('../src/components/Visualizer', import.meta.url)),

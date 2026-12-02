@@ -1,10 +1,11 @@
+import { PRO_BANK_LIBRARY } from '@shared/sound/soundBanks';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Dices, Download, Drum, Grid3x3, Piano, Play, Plus, Sparkles } from 'lucide-react';
 import { AudioEngine } from '@audio/AudioEngine';
 import {
   mutateSoundForgeParams,
   renderSoundForgeBuffer,
-  SOUND_FORGE_CATEGORIES,
+  isTransitionKind,
   SOUND_FORGE_DEFAULTS,
   SOUND_FORGE_LABELS,
   SOUND_FORGE_LIBRARY,
@@ -19,18 +20,21 @@ import { addAssetToTimeline, registerGeneratedBuffer } from '../../services/medi
 import { saveAudioExport } from '../../services/projectService';
 import { stopAllJamPads } from '../../services/stage2Service';
 
-const KINDS: SoundForgeKind[] = ['kick', 'bass808', 'snare', 'hihat', 'clap', 'cowbell', 'impact', 'laser', 'pluck'];
+const KINDS = Object.keys(SOUND_FORGE_LABELS) as SoundForgeKind[];
+const LIBRARY = [...SOUND_FORGE_LIBRARY, ...PRO_BANK_LIBRARY];
+const SOUND_FORGE_CATEGORIES = [...new Set(LIBRARY.map((item) => item.category))];
 
 export function SoundForgePanel() {
   const [params, setParams] = useState<SoundForgeParams>(SOUND_FORGE_DEFAULTS.kick);
   const [libCategory, setLibCategory] = useState<string>(SOUND_FORGE_CATEGORIES[0]);
+  const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const latestBufferRef = useRef<AudioBuffer | null>(null);
 
   const libItems = useMemo(
-    () => SOUND_FORGE_LIBRARY.filter((item) => item.category === libCategory),
-    [libCategory],
+    () => LIBRARY.filter((item) => item.category === libCategory && item.params.name.toLowerCase().includes(query.toLowerCase())),
+    [libCategory, query],
   );
 
   const drawPreviewWave = (buffer: AudioBuffer): void => {
@@ -230,6 +234,7 @@ export function SoundForgePanel() {
           onChange={(e) => setLibCategory(e.target.value)}
           className="rounded-lg border border-line bg-panel2 px-2 py-1 text-[11px] font-semibold text-ink"
         >
+          <input aria-label="Поиск пресета" placeholder="Поиск пресета" value={query} onChange={(event) => setQuery(event.target.value)} />
           {SOUND_FORGE_CATEGORIES.map((cat) => (
             <option key={cat} value={cat}>{cat}</option>
           ))}
@@ -330,7 +335,7 @@ export function SoundForgePanel() {
           <SliderField label="Тон · Гц" value={params.baseHz} min={28} max={1500} step={1} onChange={(baseHz) => update({ baseHz })} />
           <SliderField label="Спад питча · п/т" value={params.pitchDropSemi} min={-36} max={36} step={1} onChange={(pitchDropSemi) => update({ pitchDropSemi })} />
           <SliderField label="Время спада · мс" value={params.pitchDropMs} min={5} max={280} step={1} onChange={(pitchDropMs) => update({ pitchDropMs })} />
-          <SliderField label="Хвост · мс" value={params.decayMs} min={40} max={2400} step={10} onChange={(decayMs) => update({ decayMs })} />
+          <SliderField label="Хвост · мс" value={params.decayMs} min={40} max={isTransitionKind(params.kind) ? 8000 : 2400} step={10} onChange={(decayMs) => update({ decayMs })} />
           <SliderField label="Панч / Щелчок" value={params.punch} min={0} max={1} step={0.02} pct onChange={(punch) => update({ punch })} />
           <SliderField label="Шум / Песок" value={params.noise} min={0} max={1} step={0.02} pct onChange={(noise) => update({ noise })} />
           <SliderField label="Металл (FM)" value={params.fmAmount} min={0} max={1} step={0.02} pct onChange={(fmAmount) => update({ fmAmount })} />

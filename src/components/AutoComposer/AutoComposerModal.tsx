@@ -1,3 +1,7 @@
+import { AudioEngine } from '@audio/AudioEngine';
+import { renderProjectToBuffer } from '@audio/WavExporter';
+import { ComposerSoundControls } from '@shared/sound/ComposerSoundControls';
+import { confirmLeaving } from '../../services/projectService';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
@@ -16,7 +20,7 @@ import {
 } from 'lucide-react';
 import { NOTE_NAMES } from '@audio/dsp/MusicTheory';
 import {
-  assembleProjectFromSong,
+  assembleProjectFromSong, INTRO_PLANS, releaseComposerPreview, type IntroId, type SoundOverrides,
   buildVariationConfig,
   composeSongAsync,
   regenerateSongPart,
@@ -35,7 +39,7 @@ import {
 import type { NoteName, ScaleMode } from '@shared/types/project';
 import { useProjectStore } from '@store/useProjectStore';
 import { toast, useUIStore } from '@store/useUIStore';
-import { transportPlay, transportStop } from '../../services/audioRuntime';
+import { transportStop } from '../../services/audioRuntime';
 
 const HISTORY_KEY = 'beatcut.autocomposer.history.v1';
 
@@ -141,6 +145,9 @@ export function AutoComposerModal({ open, initialQuick = false, onClose }: Props
   const [variants, setVariants] = useState<ComposedSong[]>([]);
   const [activeVarIdx, setActiveVarIdx] = useState(0);
   const [previewPlaying, setPreviewPlaying] = useState(false);
+  const [overrides, setOverrides] = useState<SoundOverrides>({});
+  const [busy, setBusy] = useState(false);
+  const renderRef = useRef<AbortController | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   const activeSong = variants[activeVarIdx] ?? null;
@@ -148,8 +155,9 @@ export function AutoComposerModal({ open, initialQuick = false, onClose }: Props
   useEffect(() => {
     if (!open) {
       abortRef.current?.abort();
+      renderRef.current?.abort();
       if (previewPlaying) {
-        transportStop();
+        AudioEngine.instance.stopPreview();
         setPreviewPlaying(false);
       }
     }
@@ -216,7 +224,7 @@ export function AutoComposerModal({ open, initialQuick = false, onClose }: Props
     }
   };
 
-  const handleRegeneratePart = (part: 'drums' | 'bass' | 'melody' | 'chords' | 'transitions' | 'sound_design'): void => {
+  const handleRegeneratePart = (part: 'drums' | 'bass' | 'melody' | 'chords' | 'transitions' | 'sound_design' | 'intro'): void => {
     if (!activeSong) return;
     const updated = regenerateSongPart(activeSong, part);
     setVariants((prev) => prev.map((s, idx) => (idx === activeVarIdx ? updated : s)));
@@ -230,28 +238,46 @@ export function AutoComposerModal({ open, initialQuick = false, onClose }: Props
   };
 
   const handlePreviewToggle = async (): Promise<void> => {
-    if (!activeSong) return;
+    if (!activeSong || busy) return;
     if (previewPlaying) {
-      transportStop();
+      AudioEngine.instance.stopPreview();
       setPreviewPlaying(false);
       return;
     }
+    const controller = new AbortController();
+    renderRef.current = controller;
+    setBusy(true);
     try {
-      const proj = await assembleProjectFromSong(activeSong);
-      useProjectStore.getState().loadProject(proj, null, true);
-      await transportPlay();
-      setPreviewPlaying(true);
+      const project = await assembleProjectFromSong(activeSong, overrides, controller.signal);
+      try {
+        const buffer = await renderProjectToBuffer(project, { range: { startBeat: 0,
+          endBeat: Math.min(activeSong.totalBeats, project.bpm * 20 / 60) }, tailSeconds: 0, sampleRate: 44100 });
+        controller.signal.throwIfAborted();
+        transportStop();
+        const started = await AudioEngine.instance.previewAudio(buffer, () => setPreviewPlaying(false));
+        if (!controller.signal.aborted) setPreviewPlaying(started);
+        else AudioEngine.instance.stopPreview();
+      } finally {
+        releaseComposerPreview(project);
+      }
     } catch {
-      toast.error('Не удалось запустить предпрослушивание.');
+      if (!controller.signal.aborted) toast.error('Не удалось запустить предпрослушивание.');
+    } finally {
+      setBusy(false);
     }
   };
 
   const handleOpenInEditor = async (): Promise<void> => {
-    if (!activeSong) return;
+    if (!activeSong || busy) return;
+    setBusy(true);
     try {
+      if (!(await confirmLeaving())) return;
+      renderRef.current?.abort();
+      const controller = new AbortController();
+      renderRef.current = controller;
       transportStop();
       setPreviewPlaying(false);
-      const proj = await assembleProjectFromSong(activeSong);
+      const proj = await assembleProjectFromSong(activeSong, overrides, controller.signal);
       useProjectStore.getState().loadProject(proj, null, true);
       const ui = useUIStore.getState();
       ui.setWelcomeOpen(false);
@@ -261,6 +287,8 @@ export function AutoComposerModal({ open, initialQuick = false, onClose }: Props
       onClose();
     } catch {
       toast.error('Не удалось собрать проект.');
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -274,7 +302,7 @@ export function AutoComposerModal({ open, initialQuick = false, onClose }: Props
               <Wand2 size={19} />
             </span>
             <div>
-              <h2 className="text-base font-extrabold text-ink">BeatCut AutoComposer v4.0</h2>
+              <h2 className="text-base font-extrabold text-ink">BeatCut AutoComposer 2.0</h2>
               <p className="text-[11px] text-mute">
                 Локальный алгоритмический композитор · 41 жанр · 22 настроения · полностью редактируемый проект
               </p>
@@ -562,7 +590,13 @@ export function AutoComposerModal({ open, initialQuick = false, onClose }: Props
                   <span className="flex items-center gap-1.5"><Sliders size={13} /> Расширенная теория музыки и Seed</span>
                   <span className="text-[11px] text-accent">{showAdvanced ? 'Свернуть' : 'Развернуть'}</span>
                 </button>
-                {showAdvanced && (
+                {showAdvanced && <label className="text-xs">Вступление
+                <select value={config.intro ?? ''} onChange={(event) => updateCfg({ intro: (event.target.value || undefined) as IntroId | undefined })}>
+                  <option value="">Авто</option>
+                  {Object.entries(INTRO_PLANS).map(([id, plan]) => <option key={id} value={id}>{plan.label}</option>)}
+                </select>
+              </label>}
+              {showAdvanced && (
                   <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
                     <div>
                       <label className="mb-1 block text-[11px] text-mute">Тоника</label>
@@ -675,6 +709,7 @@ export function AutoComposerModal({ open, initialQuick = false, onClose }: Props
                       <span className="rounded bg-panel px-2 py-1 font-bold text-accent">{activeSong.resolvedRoot} {activeSong.resolvedScale}</span>
                       <span className="rounded bg-panel px-2 py-1 text-mute">{activeSong.totalBars} такт. ({Math.round(activeSong.durationSeconds)}с)</span>
                       <span className="rounded bg-emerald-500/20 px-2 py-1 font-bold text-emerald-300">Качество: {activeSong.evaluation.overall}/100</span>
+                      <button type="button" className="rounded bg-panel px-2 py-1" disabled={busy} onClick={() => handleRegeneratePart('intro')}>Другое вступление</button>
                     </div>
                   </div>
 
@@ -683,6 +718,7 @@ export function AutoComposerModal({ open, initialQuick = false, onClose }: Props
                     <div className="mb-2 flex items-center justify-between text-xs">
                       <span className="font-bold text-ink">Структура и энергетическая кривая (клик по столбику меняет энергию секции)</span>
                       <span className="text-[11px] text-mute">{activeSong.midiTracks.length + 1} дорожек · {activeSong.transitions.length} переходов</span>
+                      <ComposerSoundControls song={activeSong} overrides={overrides} onOverrides={setOverrides} />
                     </div>
                     <div className="flex h-24 items-end gap-1.5">
                       {activeSong.sections.map((sec, idx) => (
@@ -778,7 +814,7 @@ export function AutoComposerModal({ open, initialQuick = false, onClose }: Props
             {activeSong && !generating && (
               <button
                 type="button"
-                onClick={() => void handlePreviewToggle()}
+                disabled={busy} onClick={() => void handlePreviewToggle()}
                 className="flex items-center gap-1.5 rounded-xl bg-panel px-3.5 py-2 text-xs font-bold text-ink hover:bg-line"
               >
                 {previewPlaying ? <Square size={14} /> : <Play size={14} />}
@@ -798,7 +834,7 @@ export function AutoComposerModal({ open, initialQuick = false, onClose }: Props
             {activeSong && !generating && (
               <button
                 type="button"
-                onClick={() => void handleOpenInEditor()}
+                disabled={busy} onClick={() => void handleOpenInEditor()}
                 className="flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-extrabold text-white hover:brightness-110"
               >
                 <Check size={14} /> Открыть в редакторе

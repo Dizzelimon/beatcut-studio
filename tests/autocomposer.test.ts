@@ -111,3 +111,33 @@ test('Scenario #6: Accompany Melody detects scale and preserves user notes verba
   assert.ok(song.midiTracks.some((t) => t.role === 'bass'));
   assert.ok(song.drumHits.length > 0);
 });
+
+test('Intro archetypes preserve a sparse start and genre variety', async () => {
+  for (const genre of ['phonk', 'dubstep', 'lofi_hiphop', 'drill', 'techno'] as const) {
+    const choices = new Map<string, number>();
+    for (let i = 0; i < 40; i++) {
+      const song = await composeSongAsync(defaultCompositionConfig({ genre, mode: 'fast', targetBars: 16, seed: `intro-${i}` }));
+      choices.set(song.introId, (choices.get(song.introId) ?? 0) + 1);
+      const melodic = song.midiTracks.filter((track) => track.notes.some((note) => note.startStep < 16));
+      const rhythm = song.drumHits.some((hit) => hit.step < 16) ? 1 : 0;
+      assert.ok(melodic.length + rhythm <= 2);
+    }
+    assert.ok(choices.size >= 3);
+    assert.ok(Math.max(...choices.values()) <= 24);
+  }
+});
+
+test('Intro changes leave later notes intact and mute FX at zero', async () => {
+  const song = await composeSongAsync(defaultCompositionConfig({
+    genre: 'brostep', mode: 'fast', targetBars: 12, fxAmount: 0, seed: 'no-fx', timeSignature: [6, 8],
+  }));
+  const changed = regenerateSongPart(song, 'intro');
+  const end = song.sections[0].bars * 16;
+  assert.equal(song.totalBeats, 36);
+  assert.deepEqual(song.transitions, []);
+  assert.notEqual(song.introId, changed.introId);
+  for (const track of song.midiTracks) {
+    const next = changed.midiTracks.find((item) => item.role === track.role);
+    assert.deepEqual(next?.notes.filter((note) => note.startStep >= end), track.notes.filter((note) => note.startStep >= end));
+  }
+});

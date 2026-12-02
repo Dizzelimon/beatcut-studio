@@ -56,7 +56,12 @@ const clip = z.object({
     autoTuneEnabled: z.boolean(), targetNote: z.string().optional(),
     pitchCurve: z.array(z.object({ beatOffset: scalar, semitone: scalar })).max(2048).optional(),
   }).optional(),
-  video: clipVideo.optional(),
+  video: clipVideo.optional(), midiData: z.custom<InstrumentSequence>(isInstrumentSequence).optional(),
+  formantPreserve: z.boolean().optional(), pan: scalar.min(-1).max(1).optional(), reverse: z.boolean().optional(),
+  mono: z.boolean().optional(), phaseInvert: z.boolean().optional(), muted: z.boolean().optional(), color: z.string().optional(),
+  fadeInCurve: z.enum(['linear', 'exp', 'log', 's-curve']).optional(),
+  fadeOutCurve: z.enum(['linear', 'exp', 'log', 's-curve']).optional(),
+  stretchMode: z.enum(['auto', 'percussive', 'melodic', 'speech', 'resample']).optional(),
 });
 const track = z.object({
   id: key, name: z.string(), type: z.enum(['beat', 'melody', 'vocal_enjoykin', 'meme_sfx', 'jam']),
@@ -64,6 +69,17 @@ const track = z.object({
   effects: z.array(effect).max(64),
   eq: eqSettings.optional(),
   compressor: compressorSettings.optional(),
+  locked: z.boolean().optional(), color: z.string().optional(),
+  routing: z.object({
+    busGroup: z.enum(['master', 'drums', 'bass', 'vocal', 'synth']),
+    reverbSend: scalar.min(0).max(1), delaySend: scalar.min(0).max(1),
+    sidechainSourceTrackId: key.nullable().optional(), sidechainAmount: scalar.min(0).max(1).optional(),
+    filterCutoffHz: scalar.min(120).max(20000).optional(),
+  }).optional(),
+  automation: z.array(z.object({
+    param: z.enum(['volume', 'pan', 'filterCutoff', 'reverbSend']), enabled: z.boolean(),
+    points: z.array(z.object({ beat, value: scalar })).max(8192),
+  })).max(16).optional(),
   clips: z.array(clip).max(1024),
 });
 const step = z.object({ active: z.boolean(), velocity: scalar.min(0).max(1.5) });
@@ -96,8 +112,15 @@ const projectSchema = z.object({
   id: key, name: z.string(), version: z.literal(1), bpm: scalar.min(60).max(200), masterVolume: scalar.min(0).max(1.5).optional(),
   visualizer: z.unknown().optional().transform(parseVisualizerScene),
   timeSignature: z.tuple([z.number().int().min(1).max(16), z.number().int().min(1).max(32)]),
-  musicalScale: z.object({ root: z.enum(NOTE_NAMES), mode: z.enum(['major', 'minor', 'phrygian', 'pentatonic_minor']), label: z.string() }),
+  musicalScale: z.object({ root: z.enum(NOTE_NAMES), mode: z.enum(['major', 'minor', 'harmonic_minor', 'melodic_minor', 'dorian', 'phrygian', 'lydian', 'mixolydian', 'locrian', 'pentatonic_minor', 'blues', 'chromatic']), label: z.string() }),
   tracks: z.array(track).max(128), assets: z.array(asset).max(512),
+  sections: z.array(z.object({ id: key, label: z.string(), beat, lengthBeats: beat.optional(), color: z.string().optional() })).max(256).optional(),
+  autoComposer: z.object({
+    version: z.string(), seed: z.string(), genre: z.string(), secondaryGenre: z.string().optional(),
+    moods: z.array(z.string()).max(22), bpm: scalar.min(60).max(200), durationSec: seconds,
+    energyCurve: z.array(scalar).max(256), generatedAt: scalar, lockedTrackIds: z.array(key).max(128).optional(),
+    introId: key.optional(), decisions: z.array(z.object({ id: key, label: z.string(), source: z.string(), reason: z.string() })).max(512).optional(),
+  }).optional().catch(undefined),
   jamPads: z.array(pad).max(32).default([]), beatPatterns: z.array(pattern).max(64).default([]),
 });
 

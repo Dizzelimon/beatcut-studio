@@ -1,3 +1,4 @@
+import { sidechainBeats } from '@pro/sidechain';
 import type { ExportLoudnessMode, ExportOptions } from '@shared/types/audio';
 import type { Project } from '@shared/types/project';
 import { AudioEngine, createMasterBus, createSendAndGroupBuses } from './AudioEngine';
@@ -135,10 +136,9 @@ export async function renderProjectToBuffer(
     const scAmt = track.routing?.sidechainAmount ?? 0;
     if (scSrc && scAmt > 0.02) {
       const srcTrack = project.tracks.find((t) => t.id === scSrc);
-      if (srcTrack) {
-        for (let b = Math.ceil(rangeStart); b < endBeat; b++) {
-          const active = srcTrack.clips.some((c) => c.startBeat <= b && c.startBeat + c.durationBeats > b);
-          if (active) chain.scheduleSidechainDuck((b - rangeStart) * spb, scAmt, project.bpm);
+      if (srcTrack && !srcTrack.muted) {
+        for (const beat of sidechainBeats(srcTrack, rangeStart, endBeat)) {
+          chain.scheduleSidechainDuck((beat - rangeStart) * spb, scAmt, project.bpm);
         }
       }
     }
@@ -149,8 +149,8 @@ export async function renderProjectToBuffer(
 
       if (clip.midiData) {
         const fxBus = createInstrumentFxBus(ctx, chain.input, clip.midiData.patch);
-        const stepBeats = 0.25;
-        const loopBeats = Math.max(4, clip.midiData.bars * 4);
+        const stepBeats = clip.midiData.stepBeats ?? 0.25;
+        const loopBeats = clip.midiData.bars * 16 * stepBeats;
         const sample = clip.midiData.patch.sampleAssetId
           ? engine.getBuffer(clip.midiData.patch.sampleAssetId)
           : undefined;

@@ -1,3 +1,4 @@
+import { sidechainBeats } from '@pro/sidechain';
 import type { LoopRegion, SchedulerHooks, TransportStatus } from '@shared/types/audio';
 import type { AudioClip, Project, Track, TrackType } from '@shared/types/project';
 import { AudioEngine } from './AudioEngine';
@@ -283,7 +284,6 @@ export class Scheduler {
 
   private scheduleRange(from: number, to: number, anchor: Anchor): void {
     const project = this.getProject();
-    const activeSidechainSources = new Set<string>();
     for (const track of project.tracks) {
       const chain = this.chains.get(track.id);
       if (chain && track.automation?.some((l) => l.enabled && l.points.length > 0)) {
@@ -294,13 +294,10 @@ export class Scheduler {
         }
       }
       for (const clip of track.clips) {
-        if (clip.startBeat <= to && clip.startBeat + clip.durationBeats >= from) {
-          activeSidechainSources.add(track.id);
-        }
         if (clip.midiData && chain) {
           const spb = 60 / this.bpm;
-          const stepBeats = 0.25; // 16th note
-          const loopBeats = Math.max(4, clip.midiData.bars * 4);
+          const stepBeats = clip.midiData.stepBeats ?? 0.25;
+          const loopBeats = clip.midiData.bars * 16 * stepBeats;
           const sample = clip.midiData.patch.sampleAssetId
             ? this.engine.getBuffer(clip.midiData.patch.sampleAssetId)
             : undefined;
@@ -352,13 +349,20 @@ export class Scheduler {
       const time = this.timeOfBeat(b, anchor);
       if (this.metronomeEnabled) this.scheduleClick(b % this.beatsPerBar === 0, time);
       if (b % this.beatsPerBar === 0) this.hooks.onBar?.(b / this.beatsPerBar, time);
-      for (const track of project.tracks) {
-        const scSrc = track.routing?.sidechainSourceTrackId;
-        const scAmt = track.routing?.sidechainAmount ?? 0;
-        if (scSrc && scAmt > 0.02 && activeSidechainSources.has(scSrc)) {
-          this.chains.get(track.id)?.scheduleSidechainDuck(time, scAmt, this.bpm);
-        }
+    }
+    const ducks = new Map<string, number[]>();
+    for (const track of project.tracks) {
+      const sourceId = track.routing?.sidechainSourceTrackId;
+      const amount = track.routing?.sidechainAmount ?? 0;
+      if (!sourceId || amount <= .02) continue;
+      const source = project.tracks.find((candidate) => candidate.id === sourceId);
+      if (!source || source.muted) continue;
+      let triggers = ducks.get(sourceId);
+      if (!triggers) {
+        triggers = sidechainBeats(source, from, to);
+        ducks.set(sourceId, triggers);
       }
+      for (const beat of triggers) this.chains.get(track.id)?.scheduleSidechainDuck(this.timeOfBeat(beat, anchor), amount, this.bpm);
     }
 
     this.hooks.onScheduleWindow?.({

@@ -1,8 +1,11 @@
-import { useMemo, useRef, useState } from 'react';
+import { AudioEngine } from '@audio/AudioEngine';
+import { renderProjectToBuffer } from '@audio/WavExporter';
+import { ComposerSoundControls } from '@pro/ComposerSoundControls';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Dices, Loader2, Play, RefreshCw, Sparkles, Square, Wand2 } from 'lucide-react';
 import { NOTE_NAMES } from '@audio/dsp/MusicTheory';
 import {
-  assembleProjectFromSong,
+  assembleProjectFromSong, INTRO_PLANS, releaseComposerPreview, type IntroId, type SoundOverrides,
   buildVariationConfig,
   composeSongAsync,
   regenerateSongPart,
@@ -48,8 +51,17 @@ export function MobileAutoComposer({
   const [variants, setVariants] = useState<ComposedSong[]>([]);
   const [activeIdx, setActiveIdx] = useState(0);
   const [previewing, setPreviewing] = useState(false);
+  const [overrides, setOverrides] = useState<SoundOverrides>({});
+  const [busy, setBusy] = useState(false);
+  const [generationError, setGenerationError] = useState('');
+  const renderRef = useRef<AbortController | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
+  useEffect(() => () => {
+    abortRef.current?.abort();
+    renderRef.current?.abort();
+    if (renderRef.current) AudioEngine.instance.stopPreview();
+  }, [session]);
   const activeSong = variants[activeIdx] ?? null;
   const activeGenre = useMemo(() => GENRE_LIST.find((g) => g.id === config.genre) ?? GENRE_LIST[0], [config.genre]);
 
@@ -68,6 +80,7 @@ export function MobileAutoComposer({
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     setGenerating(true);
+    setGenerationError('');
     setProgress({ percent: 5, stage: 'Запуск AutoComposer…' });
     try {
       const song = await composeSongAsync(cfg, setProgress, ctrl.signal);
@@ -80,43 +93,67 @@ export function MobileAutoComposer({
         setActiveIdx(0);
         return [song];
       });
+    } catch (error) {
+      if (!ctrl.signal.aborted) setGenerationError(error instanceof Error ? error.message : 'Генерация не удалась.');
     } finally {
-      setGenerating(false);
+      if (abortRef.current === ctrl) setGenerating(false);
     }
   };
 
   const openInEditor = async () => {
-    if (!activeSong) return;
-    await run(async () => {
-      session.stop();
-      setPreviewing(false);
-      const proj = await assembleProjectFromSong(activeSong);
-      session.loadGeneratedProject(proj);
-      onOpenProject();
-      return `Трек «${proj.name}» открыт (${proj.tracks.length} дорожек)!`;
-    });
+    if (!activeSong || busy) return;
+    const current = session.getSnapshot();
+    if (current.project.tracks.some((track) => track.clips.length) && !window.confirm('Открыть новый трек вместо текущего проекта? При необходимости сначала сохрани ZIP.')) return;
+    const ctrl = new AbortController();
+    renderRef.current = ctrl;
+    setBusy(true);
+    try {
+      await run(async () => {
+        const project = await assembleProjectFromSong(activeSong, overrides, ctrl.signal);
+        session.loadGeneratedProject(project);
+        onOpenProject();
+        return `Трек «${project.name}» открыт (${project.tracks.length} дорожек)!`;
+      });
+    } finally {
+      setBusy(false);
+    }
   };
 
   const togglePreview = async () => {
-    if (!activeSong) return;
+    if (!activeSong || busy) return;
     if (previewing) {
       session.stop();
       setPreviewing(false);
       return;
     }
-    await run(async () => {
-      const proj = await assembleProjectFromSong(activeSong);
-      session.loadGeneratedProject(proj);
-      await session.togglePlayback('project');
-      setPreviewing(true);
-      return 'Предпрослушивание запущено';
-    });
+    const ctrl = new AbortController();
+    renderRef.current = ctrl;
+    setBusy(true);
+    try {
+      await run(async () => {
+        const project = await assembleProjectFromSong(activeSong, overrides, ctrl.signal);
+        try {
+          const audio = await renderProjectToBuffer(project, { range: { startBeat: 0,
+            endBeat: Math.min(activeSong.totalBeats, project.bpm * 20 / 60) }, tailSeconds: 0, sampleRate: 44100 });
+          ctrl.signal.throwIfAborted();
+          session.stop();
+          const started = await AudioEngine.instance.previewAudio(audio, () => setPreviewing(false));
+          if (!ctrl.signal.aborted) setPreviewing(started);
+          else AudioEngine.instance.stopPreview();
+          return 'Предпрослушивание первых 20 секунд';
+        } finally {
+          releaseComposerPreview(project);
+        }
+      });
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
     <section style={{ display: 'flex', flexDirection: 'column', gap: '.75rem', padding: '.5rem' }}>
       <header className="section-heading">
-        <h1><Wand2 size={18} style={{ display: 'inline', verticalAlign: '-3px', marginRight: 6 }} />AutoComposer 4.0</h1>
+        <h1><Wand2 size={18} style={{ display: 'inline', verticalAlign: '-3px', marginRight: 6 }} />AutoComposer 2.0</h1>
       </header>
 
       {/* Локальный парсер текстового описания */}
@@ -223,6 +260,10 @@ export function MobileAutoComposer({
         </button>
         {showTheory && (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: '.5rem' }}>
+            <label>Вступление <select value={config.intro ?? ''} onChange={(event) => update({ intro: (event.target.value || undefined) as IntroId | undefined })}>
+              <option value="">Авто</option>
+              {Object.entries(INTRO_PLANS).map(([id, plan]) => <option key={id} value={id}>{plan.label}</option>)}
+            </select></label>
             <select value={config.rootNote} onChange={(e) => update({ rootNote: e.target.value as NoteName | 'auto' })}>
               <option value="auto">Тоника: Авто</option>
               {NOTE_NAMES.map((n) => <option key={n} value={n}>{n}</option>)}
@@ -257,6 +298,8 @@ export function MobileAutoComposer({
         )}
       </div>
 
+      {generationError && <p role="alert">{generationError}</p>}
+
       {/* Результат: Варианты A/B/C, Энергетическая кривая, Частичная регенерация */}
       {activeSong && !generating && (
         <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: '.6rem', padding: '.75rem' }}>
@@ -278,6 +321,9 @@ export function MobileAutoComposer({
             </span>
           </div>
 
+          <button type="button" disabled={busy} onClick={() => setVariants((items) => items.map((item, index) =>
+            index === activeIdx ? regenerateSongPart(item, 'intro') : item))}>Другое вступление</button>
+          <ComposerSoundControls song={activeSong} overrides={overrides} onOverrides={setOverrides} />
           {/* Визуальная энергетическая кривая */}
           <div style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: 64 }}>
             {activeSong.sections.map((sec, idx) => (
@@ -348,10 +394,10 @@ export function MobileAutoComposer({
           </div>
 
           <div style={{ display: 'flex', gap: '.5rem' }}>
-            <button type="button" onClick={() => void togglePreview()} style={{ flex: 1 }}>
+            <button type="button" disabled={busy} onClick={() => void togglePreview()} style={{ flex: 1 }}>
               {previewing ? <Square size={14} /> : <Play size={14} />} {previewing ? 'Стоп' : 'Слушать'}
             </button>
-            <button type="button" className="primary" onClick={() => void openInEditor()} style={{ flex: 1 }}>
+            <button type="button" className="primary" disabled={busy} onClick={() => void openInEditor()} style={{ flex: 1 }}>
               <Check size={14} /> Открыть в редакторе
             </button>
           </div>
