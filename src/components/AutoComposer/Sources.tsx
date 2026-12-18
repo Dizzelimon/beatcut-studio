@@ -92,7 +92,7 @@ export function Sources({ c, patch, files, setFiles, example, busy, stop: stopPr
         setInfo(
           name +
             ' · ' +
-            (a.detected ? '≈ ' + a.bpm + ' BPM' : 'темп не определён') +
+            (a.detected ? 'распознано ≈ ' + a.bpm + ' BPM' : 'темп не определён') +
             (a.key ? ' · ' + a.key.label : ''),
         );
       } else if (kind === 'hum') {
@@ -258,9 +258,10 @@ export function Sources({ c, patch, files, setFiles, example, busy, stop: stopPr
               </button>
             ))}
           </div>
+          <p>Для трека выбрано {bpm} BPM. Если ритм вдвое медленнее или быстрее, поправь темп.</p>
           <div className="row">
-            <button onClick={() => adjustTempo(bpm / 2)}>½ BPM</button>
-            <button onClick={() => adjustTempo(bpm * 2)}>×2 BPM</button>
+            <button disabled={bpm < 120} onClick={() => adjustTempo(bpm / 2)}>½ BPM</button>
+            <button disabled={bpm > 100} onClick={() => adjustTempo(bpm * 2)}>×2 BPM</button>
             <button
               onClick={() => {
                 timing.current = undefined;
