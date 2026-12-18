@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { NOTE_NAMES } from '@audio/dsp/MusicTheory';
-import { INTRO_PLANS } from '@audio/autocomposer/engine';
+import { INTRO_PLANS, buildVariationConfig, type ProjectVariationPreset } from '@audio/autocomposer/engine';
 import type { CompositionConfig, GenerationMode, GenreId } from '@audio/autocomposer/types';
 import { GENRE_LIST, GENRE_PROFILES, MOOD_LIST, parseCompositionPrompt } from '@audio/autocomposer/profiles';
 import { clamp } from '@shared/defaults';
@@ -291,6 +291,35 @@ export function Settings(props: SourceProps & { pin: boolean; setPin: (value: bo
       </details>
       <details>
         <summary>Стиль и характер</summary>
+        <label>
+          Быстрые настройки
+          <select
+            value=""
+            onChange={(event) => {
+              const k = event.target.value as ProjectVariationPreset;
+              if (k) patch(buildVariationConfig(c, k));
+            }}
+          >
+            <option value="">Выбери вариант</option>
+            {Object.entries({
+              aggressive: 'Жёстче',
+              calm: 'Спокойнее',
+              melodic: 'Мелодичнее',
+              atmospheric: 'Атмосфернее',
+              simpler: 'Проще',
+              extended: 'Длиннее',
+              short: 'Короче',
+              loop: 'Петля в 8 тактов',
+              alt_drop: 'Вариативный дроп',
+              alt_intro: 'Воздушное начало',
+              alt_outro: 'Яркие переходы',
+            }).map(([v, n]) => (
+              <option key={v} value={v}>
+                {n}
+              </option>
+            ))}
+          </select>
+        </label>
         <label>
           Второй жанр
           <select

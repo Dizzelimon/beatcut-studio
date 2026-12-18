@@ -82,6 +82,7 @@ export async function renderProjectToBuffer(
 
   for (const track of audibleTracks) {
     for (const clip of track.clips) {
+      if (clip.muted) continue;
       const clipEnd = clip.startBeat + clip.durationBeats;
       if (opts.range) {
         if (clipEnd > rangeStart && clip.startBeat < opts.range.endBeat) hasContent = true;
@@ -97,6 +98,7 @@ export async function renderProjectToBuffer(
 
   for (const track of audibleTracks) {
     for (const clip of track.clips) {
+      if (clip.muted) continue;
       if (!clip.midiData && !engine.hasBuffer(clip.assetId)) {
         throw new ExportError('MISSING_AUDIO', `Не нашёл звук для клипа «${clip.name}». Добавь файл в «Мои звуки» заново.`);
       }
@@ -162,6 +164,7 @@ export async function renderProjectToBuffer(
     }
 
     for (const clip of track.clips) {
+      if (clip.muted) continue;
       const clipEnd = clip.startBeat + clip.durationBeats;
       if (clipEnd <= rangeStart || clip.startBeat >= endBeat) continue;
 
@@ -178,7 +181,7 @@ export async function renderProjectToBuffer(
           for (const note of clip.midiData.notes) {
             const noteBeat = repStart + note.startStep * stepBeats;
             if (noteBeat < rangeStart || noteBeat >= Math.min(endBeat, clipEnd)) continue;
-            const durBeats = Math.min(note.lengthSteps * stepBeats, clipEnd - noteBeat);
+            const durBeats = Math.min(note.lengthSteps * stepBeats, clipEnd - noteBeat, endBeat - noteBeat);
             scheduleMidiNoteAt(
               ctx,
               fxBus.input,

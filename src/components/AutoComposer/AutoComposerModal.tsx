@@ -120,6 +120,16 @@ function AutoComposerModal({ request }: { request: ComposerRequest }) {
   const dialog = useRef<HTMLDialogElement>(null),
     task = useRef<AbortController>(),
     mounted = useRef(true);
+  const [legacy] = useState(() => {
+    try {
+      const items = JSON.parse(localStorage.getItem('beatcut.autocomposer.history.v1') ?? '[]') as {
+        config: CompositionConfig;
+      }[];
+      return items.filter((x) => x.config?.genre && GENRE_PROFILES[x.config.genre]).slice(0, 16);
+    } catch {
+      return [];
+    }
+  });
   const [base] = useState(() => initial(request)),
     [c, config] = useState(base.c),
     [files, setFiles] = useState<SoundOverrides>(base.files);
@@ -457,6 +467,25 @@ function AutoComposerModal({ request }: { request: ComposerRequest }) {
                     </button>
                   </div>
                 ))}
+                {!!legacy.length && (
+                  <details>
+                    <summary>Настройки из BeatCut 4.1</summary>
+                    {legacy.map(({ config: prev }, n) => (
+                      <button
+                        key={n}
+                        className="wide"
+                        onClick={() => {
+                          config(defaultCompositionConfig(prev));
+                          setPin(true);
+                          setFiles({});
+                          showHistory(false);
+                        }}
+                      >
+                        {prev.title} · {GENRE_PROFILES[prev.genre].label}
+                      </button>
+                    ))}
+                  </details>
+                )}
                 <h2>В этом сеансе</h2>
                 {recent.length === 0 && <p>Здесь появятся последние 15 версий.</p>}
                 {recent.map((t) => (
@@ -661,7 +690,11 @@ function AutoComposerModal({ request }: { request: ComposerRequest }) {
                           </button>
                           <button
                             title={'Пересочинить · ' + parties[k]}
-                            disabled={locked || (k === 'drums' && !!song.config.sourceBeat)}
+                            disabled={
+                              locked ||
+                              (k === 'drums' && !!song.config.sourceBeat) ||
+                              (scope && section.type === 'intro' && k !== 'transitions')
+                            }
                             onClick={() =>
                               change((s) =>
                                 regenerateSongPart(s, k, newSeed(), now.locks, scope ? section.id : undefined),
@@ -680,7 +713,14 @@ function AutoComposerModal({ request }: { request: ComposerRequest }) {
                       takes.map(
                         (t, i) =>
                           i !== index && (
-                            <button key={i} onClick={() => change((s) => borrowBass(s, t.now.song))}>
+                            <button
+                              key={i}
+                              onClick={() => {
+                                const mix = { ...now.files };
+                                for (const k of ['midi:bass', 'midi:bass_response']) mix[k] = t.now.files[k];
+                                change((s) => borrowBass(s, t.now.song), mix);
+                              }}
+                            >
                               Бас из {tag(i)}
                             </button>
                           ),

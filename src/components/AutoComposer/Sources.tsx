@@ -23,6 +23,14 @@ export function Sources({ c, patch, files, setFiles, example, busy, stop: stopPr
   const [info, setInfo] = useState(''),
     [error, setError] = useState(''),
     [recording, setRecording] = useState(false);
+  const timing = useRef<ReturnType<typeof listen>['timing']>();
+  function adjustTempo(value: number) {
+    const tempo = clamp(Math.round(value), 60, 200);
+    patch({
+      bpm: tempo,
+      ...(c.reference && timing.current ? { reference: { ...c.reference, ...timing.current(tempo) } } : {}),
+    });
+  }
   const mounted = useRef(true),
     taps = useRef<number[]>([]),
     tempo = useRef<number[]>([]),
@@ -72,6 +80,7 @@ export function Sources({ c, patch, files, setFiles, example, busy, stop: stopPr
       if (!mounted.current) return;
       if (kind === 'example') {
         const a = listen(buf, bpm);
+        timing.current = a.timing;
         patch({
           ...(a.key ? { rootNote: a.key.root, scaleMode: a.key.mode } : {}),
           bpm: a.bpm,
@@ -250,10 +259,11 @@ export function Sources({ c, patch, files, setFiles, example, busy, stop: stopPr
             ))}
           </div>
           <div className="row">
-            <button onClick={() => patch({ bpm: clamp(Math.round(bpm / 2), 60, 200) })}>½ BPM</button>
-            <button onClick={() => patch({ bpm: clamp(bpm * 2, 60, 200) })}>×2 BPM</button>
+            <button onClick={() => adjustTempo(bpm / 2)}>½ BPM</button>
+            <button onClick={() => adjustTempo(bpm * 2)}>×2 BPM</button>
             <button
               onClick={() => {
+                timing.current = undefined;
                 patch({ reference: undefined });
                 setInfo('');
               }}

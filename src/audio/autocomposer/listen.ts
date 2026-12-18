@@ -7,6 +7,9 @@ import type { BeatPattern } from '@shared/types/project';
 import type { Reference } from './types';
 
 function pulse(onsets: number[], fps: number, prior: number) {
+  // Suppress steady spectral energy so the cycle follows transients, even in a dense mix.
+  const baseline = onsets.reduce((sum, n) => sum + n, 0) / Math.max(onsets.length, 1);
+  onsets = onsets.map((n) => Math.max(0, n - baseline));
   const limit = Math.min(onsets.length - 1, Math.ceil(4 * fps + 3)),
     corr = new Float64Array(limit + 1);
   const norm = onsets.reduce((s, n) => s + n * n, 0) || 1;
@@ -24,8 +27,8 @@ function pulse(onsets: number[], fps: number, prior: number) {
   for (let bpm = 60; bpm <= 200; bpm++) {
     const t = (60 * fps) / bpm,
       value =
-        (at(t) + 0.68 * at(t * 2) + 0.32 * at(t * 4) + 0.48 * at(t / 2) + 0.15 * at(t * 3)) *
-        (1 - 0.23 * Math.abs(Math.log2(bpm / prior)));
+        (at(t) + 0.68 * at(t * 2) + 1.1 * at(t * 4) + 0.48 * at(t / 2) + 0.15 * at(t * 3)) *
+        (1 - 0.115 * Math.abs(Math.log2(bpm / prior)));
     if (value > score) {
       score = value;
       result = bpm;
@@ -86,35 +89,38 @@ export function listen(buffer: AudioBuffer, prior = 120) {
   if (!x.length || total / x.length < 1e-8) throw Error('В записи тишина. Попробуй другой фрагмент.');
   const detected = pulse(flux, sr / hop, prior) || detectBpmFromBuffer(buffer),
     bpm = clamp(Math.round(detected || prior), 60, 200);
-  const rhythm: number[] = Array(16).fill(0),
-    energy = normalize(bins.map(Math.sqrt));
-  let late = 0,
-    weight = 0,
-    drop = 0;
-  for (const hit of hits) {
-    const pos = ((hit.sec - hits[0].sec) * bpm) / 15,
-      step = Math.round(pos);
-    rhythm[step % 16] += hit.power;
-    if (step % 2) {
-      late += (pos - step) * hit.power;
-      weight += hit.power;
+  const energy = normalize(bins.map(Math.sqrt));
+  const timing = (tempo: number) => {
+    const rhythm: number[] = Array(16).fill(0);
+    let late = 0,
+      weight = 0,
+      origin = hits[0]?.sec ?? 0;
+    for (const hit of hits) {
+      const pos = ((hit.sec - origin) * tempo) / 15,
+        step = Math.round(pos);
+      rhythm[step % 16] += hit.power;
+      if (step % 2) {
+        late += (pos - step) * hit.power;
+        weight += hit.power;
+      }
     }
-  }
-  let gain = 0;
+    return { rhythm: normalize(rhythm), swing: clamp(late / (weight || 1), 0, 0.35) };
+  };
+  let gain = 0,
+    drop = 0;
   for (let i = 1; i < 16; i++)
     if (energy[i] - energy[i - 1] > gain) {
       gain = energy[i] - energy[i - 1];
       drop = i / 16;
     }
   const reference: Reference = {
-    rhythm: normalize(rhythm),
+    ...timing(bpm),
     energy,
     low: clamp(bassEnergy / total, 0, 1),
     air: clamp(Math.sqrt(airEnergy / total) * 3, 0, 1),
     drop,
-    swing: clamp(late / (weight || 1), 0, 0.35),
   };
-  return { reference, bpm, detected: !!detected, key: detectKeyFromBuffer(buffer) };
+  return { reference, bpm, timing, detected: !!detected, key: detectKeyFromBuffer(buffer) };
 }
 export function transcribe(buffer: AudioBuffer, bpm: number) {
   const stride = Math.max(1, Math.floor(buffer.sampleRate / 11025)),

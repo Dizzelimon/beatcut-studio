@@ -294,6 +294,7 @@ export class Scheduler {
         }
       }
       for (const clip of track.clips) {
+        if (clip.muted) continue;
         if (clip.midiData && chain) {
           const spb = 60 / this.bpm;
           const stepBeats = clip.midiData.stepBeats ?? 0.25;

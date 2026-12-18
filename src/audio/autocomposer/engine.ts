@@ -282,14 +282,14 @@ export async function composeSongAsync(
     });
     await new Promise((resolve) => setTimeout(resolve, 0));
     signal?.throwIfAborted();
-    options.push(candidate(c, 'candidate-' + i));
+    options.push(candidate(c, c.mode + ':candidate-' + i));
   }
   options.sort((a, b) => b.evaluation.overall - a.evaluation.overall);
   const pick = new SeededRandom(c.seed + ':choice'),
     rank =
       c.mode === 'experimental'
         ? pick.int(0, count - 1)
-        : count > 1 && pick.chance(c.creativity * (c.mode === 'creative' ? 0.68 : 0.16))
+        : c.mode !== 'pro' && count > 1 && pick.chance(c.creativity * (c.mode === 'creative' ? 0.68 : 0.16))
           ? 1
           : 0;
   const song = options[rank];
