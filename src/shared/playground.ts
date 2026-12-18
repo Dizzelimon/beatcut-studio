@@ -332,7 +332,7 @@ export const tools: Tool[] = [
   ),
   edit(
     'synth',
-    'Edit a MIDI patch or assign a sample from the project. Oscillator index 0 or 1.',
+    'Edit a MIDI patch, velocity/key zones or arpeggio. waveAssetId loads one cycle into oscillator 0, empty string clears.',
     {
       clipId: id,
       preset: int(0, 500),
@@ -370,6 +370,29 @@ export const tools: Tool[] = [
       lfoRateHz: num(0.1, 16),
       lfoDepth: unit,
       lfoTarget: pick('pitch', 'filter', 'volume'),
+      arpMode: pick('off', 'up', 'down', 'updown'),
+      arpRate: num(0.5, 4),
+      waveAssetId: id,
+      wavePosition: unit,
+      modulations: arr(
+        obj({ target: pick('pitch', 'filter', 'volume'), rate: num(0.05, 16), depth: unit }, [
+          'target',
+          'rate',
+          'depth',
+        ]),
+        3,
+      ),
+      zones: arr(
+        obj({ assetId: id, root: num(0, 127), low: pitch, high: pitch, minVelocity: unit, maxVelocity: unit }, [
+          'assetId',
+          'root',
+          'low',
+          'high',
+          'minVelocity',
+          'maxVelocity',
+        ]),
+        16,
+      ),
       portamentoMs: num(0, 800),
     },
     ['clipId'],

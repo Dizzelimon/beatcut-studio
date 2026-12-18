@@ -179,7 +179,10 @@ function withProjectDefaults(project: Project): Project {
       name: updateDefaultName(track.name),
       eq: track.eq ?? { ...DEFAULT_TRACK_EQ },
       compressor: track.compressor ?? { ...DEFAULT_TRACK_COMPRESSOR },
-      clips: track.clips.map((clip) => ({ ...clip, name: updateDefaultName(clip.name) })),
+      clips: track.clips.map((clip) => ({
+        ...clip, name: updateDefaultName(clip.name),
+        midiData: isInstrumentSequence(clip.midiData) ? clip.midiData : undefined,
+      })),
     })),
     assets: project.assets.map((asset) => ({
       ...asset,

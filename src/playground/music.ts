@@ -209,7 +209,19 @@ export async function makeMusic(draft: Draft, r: Request, signal: AbortSignal) {
           if (a.sampleAssetId) buffer(p, a.sampleAssetId, 30);
           props.sampleAssetId = a.sampleAssetId || null;
         }
-        Object.assign(seq.patch, props);
+        const { waveAssetId, wavePosition, ...fields } = props;
+        if (typeof waveAssetId === 'string') {
+          if (waveAssetId) {
+            seq.patch.wavetable = (await import('@audio/SampleLab')).extractCycle(
+              buffer(p, waveAssetId, 30),
+              Number(wavePosition ?? 0.2),
+            );
+            if (seq.patch.oscillators[0].wave === 'off')
+              seq.patch.oscillators[0] = { wave: 'sine', level: 0.65, detune: 0, octave: 0 };
+          } else delete seq.patch.wavetable;
+        }
+        if (Array.isArray(fields.zones)) for (const z of fields.zones) buffer(p, z.assetId, 30);
+        Object.assign(seq.patch, fields);
       }
       if (!isInstrumentSequence(seq) || seq.notes.some((n) => n.startStep + n.lengthSteps > seq.bars * 16 + 0.001))
         throw Error('Проверь партию');

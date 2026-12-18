@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AudioEngine } from '@audio/AudioEngine';
-import { playLiveNote } from '@audio/InstrumentEngine';
+import { playLiveNote, sampleVoice } from '@audio/InstrumentEngine';
 import type { InstrumentPatch } from '@shared/types/instrument';
 
 interface Voice { midi: number; stop?: () => void }
@@ -23,7 +23,7 @@ export function useInstrumentVoices(patch: InstrumentPatch, velocity: number, ga
     voices.current.clear();
     refresh();
   }, [refresh]);
-  const press = useCallback((id: string, midi: number) => {
+  const press = useCallback((id: string, midi: number, midiVelocity?: number) => {
     release(id);
     const voice: Voice = { midi };
     voices.current.set(id, voice);
@@ -33,8 +33,10 @@ export function useInstrumentVoices(patch: InstrumentPatch, velocity: number, ga
       if (voices.current.get(id) !== voice) return;
       const state = latest.current;
       const sample = state.patch.sampleAssetId ? engine.getBuffer(state.patch.sampleAssetId) : undefined;
-      voice.stop = playLiveNote(engine.context, engine.masterInput, midi, state.velocity,
-        { ...state.patch, volume: state.patch.volume * state.gain }, id === 'preview' ? .23 : 20, sample);
+      const strength = midiVelocity ?? state.velocity;
+      const resolved = sampleVoice(state.patch, { midi, velocity: strength }, sample, id => engine.getBuffer(id));
+      voice.stop = playLiveNote(engine.context, engine.masterInput, midi, strength,
+        { ...resolved.patch, volume: state.patch.volume * state.gain }, id === 'preview' ? .23 : 20, resolved.sample);
     };
     if (engine.context.state === 'running') start();
     else void engine.resume().then(start, () => release(id));

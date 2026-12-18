@@ -59,3 +59,32 @@ test('Seeded stereo grains and equal slices do not change the source', () => {
     globalThis.AudioBuffer = old;
   }
 });
+import { harmonics, initialSequence, performanceNotes, sampleVoice } from '../src/audio/InstrumentEngine';
+import { isInstrumentSequence } from '../src/shared/types/instrument';
+test('Periodic synthesis, zones and arpeggios agree for a saved MIDI patch', () => {
+  const { imag, real } = harmonics(Array.from({ length: 128 }, (_, j) => Math.sin((Math.PI * j) / 64)));
+  assert(Math.abs(imag[1] - 1) < 0.00001);
+  assert(real.every((x) => Math.abs(x) < 0.00001));
+  const seq = initialSequence();
+  seq.patch.zones = [
+    { assetId: 'soft', root: 48, low: 12, high: 72, minVelocity: 0, maxVelocity: 0.5 },
+    { assetId: 'hard', root: 68, low: 12, high: 72, minVelocity: 0.5, maxVelocity: 1 },
+  ];
+  seq.patch.arpMode = 'updown';
+  seq.patch.wavetable = Array.from(imag);
+  seq.patch.modulations = [{ target: 'volume', rate: 1.6, depth: 0.3 }];
+  seq.notes = [60, 64, 67].map((midi) => ({ midi, startStep: 0, lengthSteps: 4, velocity: 0.8 }));
+  assert(isInstrumentSequence(JSON.parse(JSON.stringify(seq))));
+  const notes = performanceNotes(seq);
+  assert.deepEqual(
+    notes.map((n) => n.midi),
+    [60, 64, 67, 64],
+  );
+  assert.equal(performanceNotes(seq), notes);
+  const get = (id: string) => ({ id }) as unknown as AudioBuffer;
+  assert.equal(sampleVoice(seq.patch, notes[0], undefined, get).patch.sampleRootMidi, 68);
+  assert.equal(sampleVoice(seq.patch, { midi: 60, velocity: 0.1 }, undefined, get).patch.sampleRootMidi, 48);
+  assert.equal(sampleVoice(seq.patch, { midi: 77, velocity: 0.8 }, undefined, get).sample, undefined);
+  seq.patch.zones[1].low = 90;
+  assert(!isInstrumentSequence(seq));
+});
