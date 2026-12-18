@@ -4,7 +4,7 @@ import type { AudioClip, Project, Track, TrackType } from '@shared/types/project
 import { AudioEngine } from './AudioEngine';
 import { startClipVoice, type ClipVoice } from './ClipVoice';
 import { EffectChain } from './dsp/EffectChainPlaceholder';
-import { createInstrumentFxBus, scheduleMidiNoteAt } from './InstrumentEngine';
+import { createInstrumentFxBus, portamentoFrom, scheduleMidiNoteAt } from './InstrumentEngine';
 import {
   clipNeedsStretch,
   getStretchedClipBuffer,
@@ -294,6 +294,7 @@ export class Scheduler {
         }
       }
       for (const clip of track.clips) {
+        if (clip.muted) continue;
         if (clip.midiData && chain) {
           const spb = 60 / this.bpm;
           const stepBeats = clip.midiData.stepBeats ?? 0.25;
@@ -328,10 +329,11 @@ export class Scheduler {
                       clip.midiData.patch,
                       noteTime,
                       noteDur,
-                      sample,
+                      note.sampleVariantId ? this.engine.getBuffer(note.sampleVariantId) ?? sample : sample,
+                      portamentoFrom(clip.midiData.notes,note,clip.midiData.patch),
                     );
                     this.midiStoppers.add(stopFn);
-                    const lifeMs = Math.max(80, Math.ceil(((noteTime - this.engine.context.currentTime) + noteDur + 0.8) * 1000));
+                    const lifeMs = Math.max(80, Math.ceil(((noteTime - this.engine.context.currentTime) + noteDur + Math.min(.75, clip.midiData.patch.releaseMs / 1000) + .05) * 1000));
                     window.setTimeout(() => this.midiStoppers.delete(stopFn), lifeMs);
                   }
                 }
@@ -451,6 +453,8 @@ export class Scheduler {
     this.voices.clear();
     for (const stopMidi of this.midiStoppers) stopMidi();
     this.midiStoppers.clear();
+    for (const {bus} of this.midiBuses.values()) bus.cleanup();
+    this.midiBuses.clear();
     for (const osc of this.clicks) {
       try {
         osc.stop(now);

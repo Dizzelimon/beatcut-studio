@@ -224,6 +224,7 @@ export function installCloseProtection(): () => void {
 export function exportProjectAudio(
   format = useUIStore.getState().preferredExport,
   loopOnly = false,
+  master = false,
 ): Promise<void> {
   const { project } = useProjectStore.getState();
   const ui = useUIStore.getState();
@@ -234,7 +235,8 @@ export function exportProjectAudio(
   return saveAudioExport(format, project.name, () =>
     renderProjectToWav(project, {
       sampleRate: ui.exportSampleRate,
-      normalize: ui.exportNormalize,
+      normalize: master ? "lufs14" : ui.exportNormalize,
+      master,
       range,
     }),
   );

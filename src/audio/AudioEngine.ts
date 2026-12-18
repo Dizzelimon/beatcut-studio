@@ -200,6 +200,30 @@ export class AudioEngine {
     if (ctx.state === 'suspended') await ctx.resume();
   }
 
+  private speakerFilters?: BiquadFilterNode[];
+  setPhoneMonitor(enable: boolean): void {
+    if (!!this.speakerFilters === enable) return;
+    const context = this.context;
+    if (!this.analyser) return;
+    this.analyser.disconnect();
+    for (const filter of this.speakerFilters ?? []) filter.disconnect();
+    this.speakerFilters = undefined;
+    if (!enable) {
+      this.analyser.connect(context.destination);
+      return;
+    }
+    const hp = context.createBiquadFilter();
+    hp.channelCount = 1;
+    hp.channelCountMode = 'explicit';
+    hp.type = 'highpass';
+    hp.frequency.value = 260;
+    const lp = context.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 7400;
+    this.analyser.connect(hp).connect(lp).connect(context.destination);
+    this.speakerFilters = [hp,lp];
+  }
+
   setMasterVolume(volume: number): void {
     const out = this.bus.output;
     out.gain.setTargetAtTime(Math.min(1.5, Math.max(0, volume)), this.context.currentTime, 0.02);

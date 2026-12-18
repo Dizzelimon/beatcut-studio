@@ -58,6 +58,7 @@ interface ProjectState {
   batchEdits: (edit: () => void) => void;
 
   newProject: () => void;
+  insertArrangement: (addition: Project) => void;
   loadProject: (project: Project, filePath: string | null, recovered?: boolean) => void;
   markSaved: (filePath: string, snapshot: Project) => void;
 
@@ -276,6 +277,11 @@ export const useProjectStore = create<ProjectState>((set, get) => {
 
     newProject: () => reset(createEmptyProject(), null),
     loadProject: reset,
+    insertArrangement: (addition) => mutate(project => ({
+      ...project, tracks: [...project.tracks, ...addition.tracks], assets: [...project.assets, ...addition.assets],
+      ...(!project.sections?.length ? { sections: addition.sections, autoComposer: addition.autoComposer } : {}),
+      ...(!project.tracks.some(t => t.clips.length) ? { bpm: addition.bpm, musicalScale: addition.musicalScale, timeSignature: addition.timeSignature } : {}),
+    })),
     markSaved: (filePath, snapshot) => {
       lastEdit = undefined;
       saved = snapshot;

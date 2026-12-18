@@ -1,3 +1,4 @@
+import { ComposerHost } from './components/AutoComposer/AutoComposerModal';
 import { useEffect, useRef, useState } from 'react';
 import { Upload } from 'lucide-react';
 import { TopBar } from './components/TopBar/TopBar';
@@ -100,6 +101,7 @@ export default function App() {
       </Workspace>
       <BeginnerChecklist />
       <Toasts />
+      <ComposerHost />
 
       {dragging && (
         <div className="pointer-events-none fixed inset-0 z-[90] flex items-center justify-center bg-bg/80">

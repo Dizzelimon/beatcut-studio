@@ -3,7 +3,7 @@ import type { ExportLoudnessMode, ExportOptions } from '@shared/types/audio';
 import type { Project } from '@shared/types/project';
 import { AudioEngine, createMasterBus, createSendAndGroupBuses } from './AudioEngine';
 import { measureBufferLufs } from './dsp/LufsMeter';
-import { createInstrumentFxBus, scheduleMidiNoteAt } from './InstrumentEngine';
+import { createInstrumentFxBus, portamentoFrom, scheduleMidiNoteAt } from './InstrumentEngine';
 import { startClipVoice } from './ClipVoice';
 import { EffectChain } from './dsp/EffectChainPlaceholder';
 import { getStretchedClipBuffer, prepareStretchedProjectBuffers } from './StretchedBufferCache';
@@ -50,7 +50,7 @@ function normalizeAudioBuffer(buffer: AudioBuffer, mode: ExportLoudnessMode): vo
   if (mode === 'peak') {
     gain = targetPeak / peak;
   } else {
-    // Real ITU-R BS.1770-4 K-weighted -14 LUFS target with -1 dBFS true-peak limiter ceiling
+    // Real ITU-R BS.1770-4 K-weighted -14 LUFS target with -1 dBFS sample-peak ceiling
     const { integratedLufs } = measureBufferLufs(buffer);
     const neededGain = integratedLufs > -65 ? Math.pow(10, (-14 - integratedLufs) / 20) : 1;
     gain = Math.min(neededGain, targetPeak / peak);
@@ -82,6 +82,7 @@ export async function renderProjectToBuffer(
 
   for (const track of audibleTracks) {
     for (const clip of track.clips) {
+      if (clip.muted) continue;
       const clipEnd = clip.startBeat + clip.durationBeats;
       if (opts.range) {
         if (clipEnd > rangeStart && clip.startBeat < opts.range.endBeat) hasContent = true;
@@ -97,6 +98,7 @@ export async function renderProjectToBuffer(
 
   for (const track of audibleTracks) {
     for (const clip of track.clips) {
+      if (clip.muted) continue;
       if (!clip.midiData && !engine.hasBuffer(clip.assetId)) {
         throw new ExportError('MISSING_AUDIO', `Не нашёл звук для клипа «${clip.name}». Добавь файл в «Мои звуки» заново.`);
       }
@@ -109,7 +111,25 @@ export async function renderProjectToBuffer(
   const lengthSec = (endBeat - rangeStart) * spb + opts.tailSeconds;
   const frames = Math.ceil(lengthSec * sr);
   const ctx = new OfflineAudioContext(2, frames, sr);
-  const bus = createMasterBus(ctx);
+  let destination: AudioNode = ctx.destination;
+  if (opts.master) {
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 26;
+    const eq = ctx.createBiquadFilter();
+    eq.type = 'highshelf';
+    eq.frequency.value = 6400;
+    eq.gain.value = .8;
+    const compressor = ctx.createDynamicsCompressor();
+    compressor.threshold.value = -17;
+    compressor.knee.value = 12;
+    compressor.attack.value = .021;
+    compressor.release.value = .18;
+    compressor.ratio.value = 1.65;
+    hp.connect(eq).connect(compressor).connect(ctx.destination);
+    destination = hp;
+  }
+  const bus = createMasterBus(ctx,destination);
   bus.output.gain.value = project.masterVolume ?? 1;
   const sendBuses = createSendAndGroupBuses(ctx, bus.input);
 
@@ -144,6 +164,7 @@ export async function renderProjectToBuffer(
     }
 
     for (const clip of track.clips) {
+      if (clip.muted) continue;
       const clipEnd = clip.startBeat + clip.durationBeats;
       if (clipEnd <= rangeStart || clip.startBeat >= endBeat) continue;
 
@@ -160,7 +181,7 @@ export async function renderProjectToBuffer(
           for (const note of clip.midiData.notes) {
             const noteBeat = repStart + note.startStep * stepBeats;
             if (noteBeat < rangeStart || noteBeat >= Math.min(endBeat, clipEnd)) continue;
-            const durBeats = Math.min(note.lengthSteps * stepBeats, clipEnd - noteBeat);
+            const durBeats = Math.min(note.lengthSteps * stepBeats, clipEnd - noteBeat, endBeat - noteBeat);
             scheduleMidiNoteAt(
               ctx,
               fxBus.input,
@@ -168,7 +189,8 @@ export async function renderProjectToBuffer(
               clip.midiData.patch,
               (noteBeat - rangeStart) * spb,
               Math.max(0.03, durBeats * spb),
-              sample,
+              note.sampleVariantId ? engine.getBuffer(note.sampleVariantId) ?? sample : sample,
+              portamentoFrom(clip.midiData.notes,note,clip.midiData.patch),
             );
           }
         }

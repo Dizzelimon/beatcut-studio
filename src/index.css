@@ -240,3 +240,40 @@ input:focus-visible {
   .instrument-body > div { min-height: 285px; flex-shrink: 0; }
   .instrument-body > aside { overflow: visible; flex-shrink: 0; }
 }
+
+@media (max-width: 1980px) {
+  .bc-desktop-bar .hidden[class*="2xl:inline"] { display: none; }
+}
+@media (max-width: 1660px) {
+  .bc-desktop-bar .hidden[class*="xl:inline"] { display: none; }
+  .bc-desktop-bar select { max-width:110px; }
+  .bc-desktop-bar input[type=text] { width:92px; }
+  .bc-desktop-bar button:not(dialog button,[title="Быстрый старт и шаблоны"]) { padding-inline:7px; }
+}
+@media (max-width: 1230px) {
+  .bc-desktop-bar { gap:3px; padding-inline:5px; }
+  .bc-desktop-bar>div { gap:3px; }
+  .bc-desktop-bar button:not(dialog button,[title="Быстрый старт и шаблоны"]) { padding-inline:5px; }
+  .bc-desktop-bar select { max-width:77px; }
+  .bc-desktop-bar summary>span { display:none; }
+  .bc-desktop-bar input[type=text] { width:76px; }
+  .bc-desktop-bar div[title^="Общая громкость"] > div { width:48px; }
+}
+@media (min-width: 1350px) {
+  .bc-desktop-bar button[aria-label=AutoComposer] span.hidden { display:inline; }
+}
+.bc-editor { container-type:inline-size }
+.bc-tools { overflow-x:auto; scrollbar-width:thin; white-space:nowrap }
+.bc-tools > div { flex-shrink:0 }
+@container (max-width:1300px) {
+  .bc-tools > div:first-child > button > span.hidden, .bc-tools > div:first-child > span.hidden { display:none }
+}
+@container (max-width:1080px) {
+  .bc-tools > div:last-child > button.hidden, .bc-tools label > span { display:none }
+}
+@container (max-width:870px) {
+  .bc-tools > div:first-child > button > span { display:none }
+  .bc-tools { padding-inline:5px }
+  .bc-tools > div {gap:3px}
+  .bc-tools input[type=range] {width:66px}
+}

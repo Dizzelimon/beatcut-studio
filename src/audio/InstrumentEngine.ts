@@ -405,6 +405,23 @@ export function createInstrumentFxBus(
  * НЕ создаёт ConvolverNode/DelayNode на ноту (эффекты пространства идут через общие Send-шины микшера)
  * и ограничивает унисон до 2 голосов, чтобы 6-дорожечный трек работал без лагов и мгновенно экспортировался.
  */
+const previousNotes = new WeakMap<InstrumentNote[], Map<InstrumentNote, number>>();
+export function portamentoFrom(notes: InstrumentNote[], note: InstrumentNote, patch: InstrumentPatch) {
+  if ((patch.portamentoMs ?? 0) <= 5 || note.slideTo !== undefined) return undefined;
+  let previous = previousNotes.get(notes);
+  if (!previous) {
+    previous = new Map();
+    const sorted = [...notes].sort((a,b) => a.startStep - b.startStep || a.midi - b.midi);
+    for(let i=1;i<sorted.length;i++) {
+      const current = sorted[i], last = sorted[i-1];
+      if(current.startStep > last.startStep && current.startStep <= last.startStep + last.lengthSteps + 2)
+        previous.set(current, last.slideTo ?? last.midi);
+    }
+    previousNotes.set(notes,previous);
+  }
+  return previous.get(note);
+}
+
 export function scheduleMidiNoteAt(
   ctx: BaseAudioContext,
   destination: GainNode,
@@ -413,13 +430,14 @@ export function scheduleMidiNoteAt(
   whenSec: number,
   durationSec: number,
   sample?: AudioBuffer,
+  previousMidi?: number,
 ): () => void {
   const lightPatch: InstrumentPatch = (instPatch.unison ?? 1) > 2
     ? { ...instPatch, unison: 2 }
     : instPatch;
   const release = clamp(lightPatch.releaseMs / 1000, 0.012, 0.75);
   const start = Math.max(ctx.currentTime, whenSec);
-  const endVoice = scheduleVoice(ctx, destination, note, lightPatch, start, Math.max(0.03, durationSec), release, sample);
+  const endVoice = scheduleVoice(ctx, destination, note, lightPatch, start, Math.max(0.03, durationSec), release, sample, previousMidi, clamp((lightPatch.portamentoMs??0)/1000,0,.4));
   return () => {
     try { endVoice(ctx.currentTime, 0.02); } catch { /* ignore */ }
   };
@@ -476,7 +494,7 @@ export function renderInstrument(
     const length = clamp(note.lengthSteps, 0.25, totalSteps - note.startStep);
     const glideFrom = portaSec > 0.005 && prevMidi !== undefined && note.startStep <= prevEndStep + 2 ? prevMidi : undefined;
     scheduleVoice(ctx, fx.input, note, instPatch, note.startStep * stepSeconds, length * stepSeconds, release, sample, glideFrom, portaSec);
-    prevMidi = note.midi;
+    prevMidi = note.slideTo ?? note.midi;
     prevEndStep = note.startStep + length;
   }
   return ctx.startRendering();
@@ -525,6 +543,15 @@ function scheduleVoice(
   const gain = clamp(note.velocity, 0, 1) * .62;
   const sustainLevel = gain * clamp(instPatch.sustain, 0, 1);
   const stop = start + gate + safeRelease;
+  function slide(param: AudioParam, base: number) {
+    if (note.slideTo === undefined || !Number.isFinite(note.slideTo)) return;
+    const finish = start + gate;
+    const duration = Math.min(gate * .72, clamp((note.slideMs ?? 110)/1000,.01,.7));
+    const begin = finish - duration;
+    param.cancelScheduledValues(begin);
+    param.setValueAtTime(base,begin);
+    param.exponentialRampToValueAtTime(base * 2 ** (clamp(note.slideTo - note.midi,-48,48)/12),finish);
+  }
 
   // Amplitude envelope
   env.gain.setValueAtTime(0, start);
@@ -576,12 +603,14 @@ function scheduleVoice(
         osc.frequency.exponentialRampToValueAtTime(hz, start + Math.min(gate, .065));
       }
 
+      slide(osc.frequency,hz);
       // FM modulation on primary oscillator
       if (oscIndex === 0 && fmAmount > 0.01) {
         const mod = ctx.createOscillator();
         const modGain = ctx.createGain();
         mod.type = 'sine';
         mod.frequency.setValueAtTime(hz * fmRatio, start);
+        slide(mod.frequency, hz * fmRatio);
         const modPeak = hz * fmAmount * 3.8;
         modGain.gain.setValueAtTime(modPeak, start);
         modGain.gain.exponentialRampToValueAtTime(Math.max(0.1, modPeak * 0.18), start + attack + decay);
@@ -618,6 +647,7 @@ function scheduleVoice(
     if (instPatch.glideSemitones !== 0) {
       sub.frequency.exponentialRampToValueAtTime(subHz, start + Math.min(gate, .065));
     }
+    slide(sub.frequency, subHz);
     subGain.gain.value = subLevel * 0.72;
     sub.connect(subGain).connect(filter);
     sub.start(start);
@@ -671,6 +701,12 @@ function scheduleVoice(
     const level = ctx.createGain();
     source.buffer = sample;
     source.playbackRate.value = 2 ** (clamp(note.midi - instPatch.sampleRootMidi, -108, 108) / 12);
+    const speed = source.playbackRate.value;
+    if(glideFromMidi !== undefined && portamentoSec > .005) {
+      source.playbackRate.setValueAtTime(speed * 2 ** (clamp(glideFromMidi - note.midi,-48,48)/12), start);
+      source.playbackRate.exponentialRampToValueAtTime(speed,start+Math.min(gate,portamentoSec));
+    }
+    slide(source.playbackRate, speed);
     source.loop = instPatch.sampleLoop;
     level.gain.value = instPatch.sampleLevel;
     source.connect(level).connect(filter);
