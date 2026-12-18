@@ -397,3 +397,67 @@ export function regenerateSongPart(
   }
   return finalize(next);
 }
+
+// Keep the selected loop verbatim as the opening. The rest grows from its accents and contour.
+export function expandIdea(idea: ComposedSong, locks: Lock[] = []): ComposedSong {
+  if (!idea.config.loop || idea.totalBars !== 8) throw Error('Для развития нужна петля в восемь тактов.');
+  const c: CompositionConfig = {
+    ...idea.config,
+    loop: false,
+    targetBars: 40,
+    skipIntro: true,
+    bpm: idea.resolvedBpm,
+    rootNote: idea.resolvedRoot,
+    scaleMode: idea.resolvedScale,
+  };
+  const g = profile(c),
+    m = combineMoods(c.moods),
+    rng = new SeededRandom(c.seed + ':arrange');
+  const width = barWidth(c.timeSignature),
+    lead = idea.midiTracks.find((t) => t.role === 'lead' || t.role === 'cowbell');
+  const sections = buildArrangement(
+    32,
+    g,
+    { ...c, guide: undefined, sourceBeat: undefined },
+    rng.fork('structure'),
+  ).map((s) => ({ ...s, id: 'extended_' + s.id, startBar: s.startBar + 8 }));
+  const next: ComposedSong = {
+    ...idea,
+    id: createId('song'),
+    config: c,
+    createdAt: Date.now(),
+    totalBars: 40,
+    totalBeats: 40 * width,
+    durationSeconds: (40 * width * 60) / idea.resolvedBpm,
+    sections: [...idea.sections.map((s) => ({ ...s, label: 'Тема' })), ...sections],
+    chords: [
+      ...idea.chords,
+      ...phraseHarmony(sections, idea.resolvedRoot, idea.resolvedScale, g, m, c, rng.fork('chords')),
+    ],
+  };
+  const copy = (role: Lock) => locks.includes(role);
+  const tile = <T>(arr: T[], shift: (item: T, n: number) => T) =>
+    Array.from({ length: 5 }, (_, i) => arr.map((item) => shift(item, i * 128))).flat();
+  if (copy('chords')) next.chords = tile(idea.chords, (ch, n) => ({ ...ch, bar: ch.bar + n / 16 }));
+  next.drumHits = copy('drums')
+    ? tile(idea.drumHits, (h, n) => ({ ...h, step: h.step + n }))
+    : [...idea.drumHits, ...generateDrums(sections, g, m, { ...c, sourceBeat: undefined }, rng.fork('beat'))];
+  const [first, rest] = [lead?.notes ?? [], { ...next, sections }];
+  const melodic = leadParts({ ...rest, config: { ...c, guide: first, extend: true } }, g, rng.fork('melody'));
+  const parts: Partial<Record<Role, InstrumentNote[]>> = {
+    ...harmonyParts(rest, g, rng.fork('harmony')),
+    ...bassParts(rest, g, rng.fork('bass'), melodic.lead),
+    [lead?.role ?? 'lead']: melodic.lead.filter((n) => n.startStep >= 128),
+    counter: melodic.counter,
+  };
+  const roles = new Set([...idea.midiTracks.map((t) => t.role), ...(Object.keys(parts) as Role[])]);
+  next.midiTracks = [...roles].map((role) => {
+    const t = idea.midiTracks.find((t) => t.role === role) ?? trackFor(role, [], next, rng.fork(role));
+    const notes = copy(group(role))
+      ? tile(t.notes, (n, shift) => ({ ...n, startStep: n.startStep + shift }))
+      : [...t.notes, ...(parts[role] ?? [])];
+    return { ...t, notes, automation: automation(role, next.sections, width, next.introId) };
+  });
+  next.transitions = copy('transitions') ? [] : transitions(next, rng.fork('fx')).filter((e) => e.beat >= 8 * width);
+  return finalize(next);
+}

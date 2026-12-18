@@ -222,3 +222,35 @@ test('An aborted composition stops before another candidate is generated', async
     { name: 'AbortError' },
   );
 });
+test('Expand an eight-bar idea without overwriting its arrangement or locked rhythm', async () => {
+  const { expandIdea } = await import('../src/audio/autocomposer/engine');
+  const idea = await make({ targetBars: 8, loop: true });
+  const full = expandIdea(idea, ['drums']);
+  valid(full);
+  assert.equal(full.totalBars, 40);
+  assert.equal(idea.totalBars, 8);
+  assert.deepEqual(
+    full.drumHits.filter((h) => h.step < 128),
+    idea.drumHits,
+  );
+  assert.deepEqual(
+    full.drumHits.filter((h) => h.step >= 128 && h.step < 256).map((h) => ({ ...h, step: h.step - 128 })),
+    idea.drumHits,
+  );
+  for (const t of idea.midiTracks)
+    assert.deepEqual(
+      full.midiTracks.find((other) => other.role === t.role)?.notes.filter((n) => n.startStep < 128),
+      t.notes,
+    );
+});
+test('Evaluation detects collapsed accents and muted instruments', async () => {
+  const { evaluateSong } = await import('../src/audio/autocomposer/evaluate');
+  const song = await make({ genre: 'house' });
+  const broken = evaluateSong({
+    ...song,
+    drumHits: song.drumHits.map((n) => ({ ...n, step: 16 * Math.floor(n.step / 16) })),
+    midiTracks: song.midiTracks.map((t) => ({ ...t, volume: 0 })),
+  });
+  assert.ok(broken.rhythmScore < song.evaluation.rhythmScore);
+  assert.ok(broken.mixScore < song.evaluation.mixScore);
+});

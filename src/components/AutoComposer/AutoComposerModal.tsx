@@ -27,6 +27,7 @@ import { GENRE_PROFILES } from '@audio/autocomposer/profiles';
 import { createId } from '@shared/defaults';
 import {
   composeSongAsync,
+  expandIdea,
   assembleProjectFromSong,
   releaseComposerPreview,
   regenerateSongPart,
@@ -418,7 +419,7 @@ function AutoComposerModal({ request }: { request: ComposerRequest }) {
             ) : (
               <button className="primary wide" onClick={() => generate()} disabled={reading}>
                 <Wand2 size={17} />
-                Создать три варианта
+                {c.loop && c.targetBars === 8 ? 'Создать три идеи' : 'Создать три варианта'}
               </button>
             )}
           </div>
@@ -574,6 +575,17 @@ function AutoComposerModal({ request }: { request: ComposerRequest }) {
                     <Redo2 size={16} />
                   </button>
                 </div>
+                {song.config.loop && song.totalBars === 8 && (
+                  <div className="row">
+                    <button onClick={() => change((s) => expandIdea(s, now.locks))}>
+                      <Wand2 size={14} />
+                      Развернуть в трек
+                    </button>
+                    <span className="note">
+                      Сохраним первые 8 тактов и добавим ещё 32. Закреплённые партии повторятся.
+                    </span>
+                  </div>
+                )}
                 <div className="row meta">
                   <b>{song.config.title}</b>
                   <span>
