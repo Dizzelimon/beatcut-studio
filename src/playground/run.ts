@@ -16,6 +16,8 @@ export async function execute(r: Request, signal: AbortSignal): Promise<unknown>
   signal.throwIfAborted();
   const { project: p } = projects.getState();
   if (name === 'analyze' || name === 'analyze_asset') return (await import('./analysis')).analyze(p, r, signal);
+  if (name === 'scene_info') return (await import('./video')).describe(p.visualizer);
+  if (name === 'highlight') return (await import('./video')).highlight(p, args, signal);
   if (name === 'catalog') return catalog(p, args);
   if (tool.access === 'save') {
     if (room.getState().busy) throw Error('Студия занята');

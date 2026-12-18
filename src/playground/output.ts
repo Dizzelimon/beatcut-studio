@@ -33,10 +33,20 @@ export async function writeExport(p: Project, r: Request, signal: AbortSignal) {
     await bundleCurrentProject();
     return { requested: 'Project ZIP. Check the studio notification.' };
   }
-  if (format === 'mp4') {
-    await exportProjectVideoMp4();
-    return { requested: 'Video export. Check the studio notification.' };
+  if (format === 'visualizer') {
+    const scene = required(p.visualizer, 'сцену');
+    const result = await (
+      await import('../visualizer/exportVideo')
+    ).exportVisualizerVideo(
+      p,
+      scene,
+      { quality: 720, fps: 30, loopOnly: !!r.args.loopOnly, useGpu: true },
+      signal,
+      () => {},
+    );
+    return { saved: !!result, format };
   }
+  if (format === 'mp4') return { saved: await exportProjectVideoMp4(), format };
   const wav = await renderProjectToWav(p, { normalize: master ? 'lufs14' : 'peak', master: !!master });
   signal.throwIfAborted();
   const res = await (format === 'mp3' ? window.bcut.exportMp3 : window.bcut.exportWav)(wav, p.name);

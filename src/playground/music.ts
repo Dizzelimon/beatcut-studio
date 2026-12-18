@@ -329,6 +329,12 @@ export async function makeMusic(draft: Draft, r: Request, signal: AbortSignal) {
       return (await import('./analysis')).freeze(draft, r, signal);
     case 'smart_mix':
       return (await import('./analysis')).mix(draft, r, signal);
+    case 'visual_scene':
+    case 'visual_key':
+    case 'visual_layer':
+    case 'video_clip':
+    case 'cut_video':
+      return (await import('./video')).video(draft, r);
     default:
       throw Error('Нет команды');
   }
