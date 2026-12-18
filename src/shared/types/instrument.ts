@@ -45,6 +45,9 @@ export interface InstrumentNote {
   startStep: number;
   lengthSteps: number;
   velocity: number;
+  slideTo?: number;
+  slideMs?: number;
+  sampleVariantId?: string;
 }
 
 export interface InstrumentSequence {
@@ -76,5 +79,7 @@ export function isInstrumentSequence(value: unknown): value is InstrumentSequenc
     && [osc.level, osc.octave, osc.detune].every(finiteNumber))
     && Array.isArray(sequence.notes) && sequence.notes.length <= 8192
     && sequence.notes.every((note) => note && [note.midi, note.startStep, note.lengthSteps, note.velocity].every(finiteNumber)
+      && optionalNumber(note.slideTo) && optionalNumber(note.slideMs)
+      && (note.sampleVariantId === undefined || typeof note.sampleVariantId === "string")
       && note.startStep >= 0 && note.startStep < sequence.bars! * 16 && note.lengthSteps > 0);
 }
