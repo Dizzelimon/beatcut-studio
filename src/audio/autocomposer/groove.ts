@@ -103,7 +103,8 @@ export function generateDrums(
   const family = kickGrids[feel],
     main = rng.pick(family),
     answer = rng.pick(family.length > 1 ? family.filter((p) => p !== main) : family);
-  const swing = c.followGroove && c.reference ? c.reference.swing : g.swing,
+  const swing =
+      c.followGroove && c.reference ? g.swing + (c.reference.swing - g.swing) * (c.grooveWeight ?? 0.8) : g.swing,
     density = clamp(g.drumDensity + mood.densityDelta * 0.4 + (c.intensity - 0.5) * 0.24, 0.15, 1);
   const human = c.humanization,
     snare = feel === 'halftime' || (!club && trap && g.id !== 'brazilian_phonk') ? [8] : [4, 12],
@@ -116,7 +117,11 @@ export function generateDrums(
     .slice(0, 3)
     .map((x) => x.i);
   const odd =
-    feel === 'drill' ? [0, 3, 6, 8, 11, 14] : feel === 'garage' ? [2, 6, 7, 10, 14, 15] : [0, 2, 4, 6, 8, 10, 12, 14];
+    feel === 'drill'
+      ? [0, 3, 6, 8, 11, 14]
+      : feel === 'garage'
+        ? [2, 6, 7, 10, 14, 15]
+        : [0, 2, 4, 6, 8, 10, 12, 14];
   for (const [ix, sec] of sections.entries()) {
     if (!sec.hasDrums) continue;
     for (let bar = 0; bar < sec.bars; bar++) {
@@ -140,8 +145,17 @@ export function generateDrums(
       let pattern = club ? fours : bar % 4 === 3 ? family[(ix + bar) % family.length] : bar % 2 ? answer : main;
       if (g.id === 'brazilian_phonk') pattern = bar % 2 ? [0, 3, 7, 10, 14] : [0, 3, 6, 10, 13];
       if (g.id === 'jungle' && bar % 2) pattern = [0, 3, 6, 10, 13];
-      if (picked?.length) pattern = [0, ...picked];
-      else if (!club && c.syncopation < 0.25)
+      if (picked?.length && (c.grooveWeight ?? 0.8) > 0) {
+        const influence = c.grooveWeight ?? 0.8;
+        const random = rng.fork('reference-' + offset);
+        pattern = Array.from(
+          new Set([
+            0,
+            ...pattern.filter(() => !random.chance(influence)),
+            ...picked.filter(() => random.chance(influence)),
+          ]),
+        ).sort((a, b) => a - b);
+      } else if (!club && c.syncopation < 0.25)
         pattern = [...new Set(pattern.map((n) => Math.min(14, Math.round(n / 2) * 2)))];
       else if (c.syncopation > 0.64 && !pattern.includes(11) && bar % 2) pattern = [...pattern, 11];
       for (const s of pattern) emit('kick', s, s === 0 ? 0.97 : s === 14 ? 0.69 : 0.85);
@@ -161,7 +175,8 @@ export function generateDrums(
       for (const s of odd) {
         if (sec.energy < 0.6 && s % 4 === 2 && rng.chance(0.22)) continue;
         const open =
-          s % 4 === 2 && (club ? s === 6 || (s === 14 && bar % 2 === 1) : s === 14 && bar % 2 === 0 && rng.chance(0.5));
+          s % 4 === 2 &&
+          (club ? s === 6 || (s === 14 && bar % 2 === 1) : s === 14 && bar % 2 === 0 && rng.chance(0.5));
         const roll = trap && !open && (s === 14 || s === 6) && rng.chance(density * 0.28);
         emit(
           open ? 'hat_open' : 'hat_closed',

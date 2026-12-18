@@ -120,3 +120,27 @@ test('Spectrum locates a tone and stereo analysis detects mono cancellation', as
   assert.equal(report.correlation, -1);
   assert.equal(report.spectrum?.length, 40);
 });
+test('Pro shortlist makes 20 evaluations for 3 takes in the same tempo, key and length', async () => {
+  const { composeSongAsync } = await import('../src/audio/autocomposer/engine');
+  const { defaultCompositionConfig } = await import('../src/audio/autocomposer/types');
+  const list: import('../src/audio/autocomposer/types').ComposedSong[] = [];
+  let progress = 0;
+  const best = await composeSongAsync(
+    defaultCompositionConfig({ targetBars: 32, genre: 'drift_phonk', seed: 'playground', mode: 'pro' }),
+    (p) => {
+      if (p.stage.includes('фразы')) progress++;
+    },
+    undefined,
+    undefined,
+    list,
+  );
+  assert.equal(progress, 20);
+  assert.equal(list.length, 3);
+  assert.equal(best.id, list[0].id);
+  assert.equal(new Set(list.map((s) => s.id)).size, 3);
+  for (const s of list)
+    assert.deepEqual(
+      [s.resolvedRoot, s.resolvedScale, s.resolvedBpm, s.totalBars],
+      [best.resolvedRoot, best.resolvedScale, best.resolvedBpm, 32],
+    );
+});
