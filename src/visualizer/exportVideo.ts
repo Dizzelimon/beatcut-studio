@@ -83,6 +83,21 @@ export async function exportVisualizerVideo(
       range, sampleRate: ui.exportSampleRate, normalize: ui.exportNormalize, tailSeconds: 0,
     });
     signal.throwIfAborted();
+    const stems = new Map<string, ReturnType<typeof offlineVisualSignal>>();
+    const sources = new Set(scene.layers.filter(l => l.visible).map(l => l.sourceTrackId));
+    const selected = project.tracks.filter(t => sources.has(t.id));
+    if (selected.length * audio.length > 38_000_000) {
+      throw new Error('Для отдельных дорожек выдели фрагмент петлёй или выбери «Весь микс» в части слоёв.');
+    }
+    for (const track of selected) {
+      const stem = await renderProjectToBuffer({ ...project, tracks: [{ ...track, muted: false, solo: false }], masterVolume: 1 }, {
+        range: range ?? { startBeat: 0, endBeat: end },
+        sampleRate: ui.exportSampleRate, normalize: 'off', tailSeconds: 0,
+      });
+      signal.throwIfAborted();
+      if (!tracks.includes(track)) for (let ch = 0; ch < stem.numberOfChannels; ch++) stem.getChannelData(ch).fill(0);
+      stems.set(track.id, offlineVisualSignal(stem));
+    }
     const frames = Math.min(options.fps * VISUAL_EXPORT_MAX_SECONDS, Math.ceil(audio.duration * options.fps));
     const backgroundVideo = resolveBackgroundVideo(project, scene, rangeStartSec);
     const transparent = Boolean(backgroundVideo);
@@ -120,10 +135,13 @@ export async function exportVisualizerVideo(
     for (let i = 0; i < frames; i++) {
       signal.throwIfAborted();
       const time = i / options.fps;
+      const data = analysis(time);
+      data.tracks ??= new Map();
+      for (const [id, sample] of stems) data.tracks.set(id, sample(time));
       renderer.draw(
         context,
         scene,
-        analysis(time),
+        data,
         width,
         height,
         time + rangeStartSec,

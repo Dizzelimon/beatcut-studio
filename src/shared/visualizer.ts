@@ -22,6 +22,7 @@ export interface VisualPoint { x: number; y: number }
 export interface VisualContour { points: VisualPoint[]; closed: boolean }
 
 export interface VisualLayer {
+  sourceTrackId?: string;
   id: string;
   name: string;
   type: VisualType;
@@ -501,6 +502,8 @@ export function parseVisualizerScene(value: unknown): VisualizerScene | undefine
     if (typeof raw.letterSpacing === 'number' && Number.isFinite(raw.letterSpacing)) parsedLayer.letterSpacing = visualNumber(raw.letterSpacing, 0, 0, 24);
     if (typeof raw.textStroke === 'boolean') parsedLayer.textStroke = raw.textStroke;
     if (typeof raw.textGlitch === 'boolean') parsedLayer.textGlitch = raw.textGlitch;
+    const source = label(raw.sourceTrackId, '', 110);
+    if (source) parsedLayer.sourceTrackId = source;
     layers.push(parsedLayer);
   }
   const scene: VisualizerScene = {
@@ -523,6 +526,27 @@ export function parseVisualizerScene(value: unknown): VisualizerScene | undefine
   if (typeof data.fxHueCycle === 'number') scene.fxHueCycle = visualNumber(data.fxHueCycle, 0, 0, 2);
   if (typeof data.fxFlash === 'number') scene.fxFlash = visualNumber(data.fxFlash, 0, 0, 1);
   if (typeof data.fxGlitch === 'number') scene.fxGlitch = visualNumber(data.fxGlitch, 0, 0, 1);
+  if (typeof data.webglFx === 'boolean') scene.webglFx = data.webglFx;
+  if (typeof data.fxBloom === 'number') scene.fxBloom = visualNumber(data.fxBloom, 0, 0, 1);
+  if (Array.isArray(data.keyframes)) {
+    const used = new Set<string>();
+    const keys: VisualizerKeyframe[] = [];
+    for (const raw of data.keyframes.slice(0, 4096)) {
+      const k = visualObject(raw);
+      if (typeof k.timeSec !== 'number' || !Number.isFinite(k.timeSec)) continue;
+      let id = label(k.id, '') || 'key-' + keys.length;
+      if (used.has(id)) id = 'key-' + keys.length;
+      while (used.has(id)) id += '_';
+      used.add(id);
+      keys.push({
+        id, timeSec: visualNumber(k.timeSec, 0, 0, 60000),
+        zoom: visualNumber(k.zoom, 1, .6, 2), rotation: visualNumber(k.rotation, 0, -45, 45),
+        bloom: visualNumber(k.bloom, 0, 0, 1), glitch: visualNumber(k.glitch, 0, 0, 1),
+        shake: visualNumber(k.shake, 0, 0, 1), easing: option(['linear', 'easeInOut', 'step'] as const, k.easing, 'linear'),
+      });
+    }
+    scene.keyframes = keys.sort((a, b) => a.timeSec - b.timeSec);
+  }
   if (typeof data.backgroundAnimated === 'boolean') scene.backgroundAnimated = data.backgroundAnimated;
   return scene;
 }

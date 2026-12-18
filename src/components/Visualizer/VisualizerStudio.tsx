@@ -12,13 +12,14 @@ import { AudioEngine } from '@audio/AudioEngine';
 import { useProjectStore } from '@store/useProjectStore';
 import { useTransportStore } from '@store/useTransportStore';
 import { toast } from '@store/useUIStore';
-import { transportPause, transportPlay, transportStop } from '../../services/audioRuntime';
+import { getScheduler, transportPause, transportPlay, transportStop } from '../../services/audioRuntime';
 import { exportVisualizerVideo, type VisualizerExportProgress } from '../../visualizer/exportVideo';
 import { downloadVisualizerFile, importSvgContours, importVisualizerImage, readVisualizerFile } from '../../visualizer/sceneFiles';
 import { VisualizerCanvas, type VisualCanvasMode } from './VisualizerCanvas';
 import { VisualizerInspector } from './VisualizerInspector';
 
 const visualSource = {
+  trackAnalyser: (id: string) => getScheduler().trackAnalyser(id),
   analyser: () => AudioEngine.instance.getVisualizerAnalyser(),
   transport: () => {
     const { status, positionBeat } = useTransportStore.getState();
@@ -470,7 +471,7 @@ export default function VisualizerStudio({ close }: { close: () => void }) {
           </div>
         </section>
         <div className="viz-inspector-shell">
-          <VisualizerInspector
+          <VisualizerInspector tracks={project.tracks}
             key={selected?.id ?? 'background'}
             scene={scene}
             layer={selected}

@@ -91,6 +91,11 @@ export async function execute(r: Request, signal: AbortSignal): Promise<unknown>
 }
 export function installPlayground() {
   const calls = new Map<string, AbortController>();
+  const unsubscribe = projects.subscribe((s, old) => {
+    if (s.session === old.session) return;
+    calls.forEach((c) => c.abort());
+    void window.bcut.studio?.configure(false, 'observer').catch(() => undefined);
+  });
   const dispose = window.bcut.studio?.handle(
     async (req): Promise<Reply> => {
       const ac = new AbortController();
@@ -106,6 +111,7 @@ export function installPlayground() {
     (id) => calls.get(id)?.abort(),
   );
   return () => {
+    unsubscribe();
     dispose?.();
     calls.forEach((c) => c.abort());
   };

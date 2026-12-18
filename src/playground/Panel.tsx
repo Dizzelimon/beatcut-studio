@@ -75,7 +75,7 @@ export function Playground() {
               void change(false);
             }}
           >
-            Остановить и отключить · Alt + Shift + Esc
+            Остановить и отключить · Ctrl + Shift + F12
           </button>
           <p className="text-emerald-300">● {state.url}</p>
           <p>

@@ -87,6 +87,10 @@ export class Scheduler {
     if (this.status === 'playing') this.restartFrom(this.loopStartFor(beat), now + 0.01);
   }
 
+  trackAnalyser(trackId: string) {
+    return this.chains.get(trackId)?.getVisualAnalyser();
+  }
+
   getTrackPeak(trackId: string): number {
     return this.chains.get(trackId)?.readPeak() ?? 0;
   }

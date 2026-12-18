@@ -31,6 +31,7 @@ export function stopAll() {
 projects.subscribe((s, old) => {
   if (s.session !== old.session) {
     for (const ac of active) ac.abort();
+    room.getState().pending?.choose(false);
     room.setState(fresh(), true);
   }
 });

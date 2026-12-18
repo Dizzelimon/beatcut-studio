@@ -19,7 +19,7 @@ export function Guard() {
   }, [pending]);
   useEffect(() => {
     function escape(e: KeyboardEvent) {
-      if (e.altKey && e.shiftKey && e.code === 'Escape') {
+      if (e.ctrlKey && e.shiftKey && e.code === 'F12') {
         e.preventDefault();
         stopAll();
         void window.bcut.studio?.configure(false, 'observer');
