@@ -121,6 +121,7 @@ export interface WindowsUpdate {
 }
 
 export interface BeatCutApi {
+  studio: import('../playground').LinkAPI;
   openRecordedSoundSource(id: string): Promise<void>;
   readRecordedSound(name: string): Promise<Uint8Array | null>;
   checkUpdate(manual: boolean): Promise<IpcResult<WindowsUpdate | null>>;

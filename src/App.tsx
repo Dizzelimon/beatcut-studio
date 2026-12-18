@@ -1,3 +1,4 @@
+import { installPlayground } from './playground/run';
 import { ComposerHost } from './components/AutoComposer/AutoComposerModal';
 import { useEffect, useRef, useState } from 'react';
 import { Upload } from 'lucide-react';
@@ -48,6 +49,7 @@ export default function App() {
 
   useEffect(() => {
     initAudioRuntime();
+    const disconnect = installPlayground();
     const removeShortcuts = installShortcuts();
     const removeCloseProtection = installCloseProtection();
     const removeAutosave = installProjectAutosave();
@@ -57,6 +59,7 @@ export default function App() {
     window.addEventListener('error', onError);
     window.addEventListener('unhandledrejection', onError);
     return () => {
+      disconnect();
       removeShortcuts();
       removeCloseProtection();
       removeAutosave();

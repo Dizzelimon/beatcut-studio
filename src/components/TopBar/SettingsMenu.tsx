@@ -1,3 +1,5 @@
+import { Playground } from '../../playground/Panel';
+import { Bot } from 'lucide-react';
 import { AREA_LABELS, PANEL_IDS, PANEL_NAMES, createWorkspace, placePanel, type PanelArea, type WorkspacePreset } from '@shared/workspaceLayout';
 import { useEffect, useRef, useState } from 'react';
 import { Layout, Palette, PanelsTopLeft, RotateCcw, Settings, Sliders, Volume2, X } from 'lucide-react';
@@ -13,7 +15,7 @@ import {
 } from '@store/useUIStore';
 
 const SELECT = 'rounded-lg border border-line bg-bg px-2.5 py-1.5 text-xs text-ink';
-type SettingsTab = 'appearance' | 'editor' | 'audio' | 'workspace';
+type SettingsTab = 'playground' | 'appearance' | 'editor' | 'audio' | 'workspace';
 
 export function SettingsMenu() {
   const ui = useUIStore();
@@ -63,6 +65,7 @@ export function SettingsMenu() {
 
         <div className="mb-4 flex gap-1.5 rounded-xl bg-bg p-1">
           {[
+            { id: 'playground' as const, label: 'ИИ и MCP', icon: <Bot size={14} /> },
             { id: 'appearance' as const, label: 'Интерфейс и тема', icon: <Palette size={14} /> },
             { id: 'editor' as const, label: 'Таймлайн и помощь', icon: <Layout size={14} /> },
             { id: 'audio' as const, label: 'Звук и экспорт', icon: <Volume2 size={14} /> },
@@ -82,6 +85,7 @@ export function SettingsMenu() {
           ))}
         </div>
 
+        {tab === 'playground' && <Playground />}
         {tab === 'appearance' && (
           <div className="grid gap-3.5 text-xs">
             <div className="grid grid-cols-2 gap-3">
