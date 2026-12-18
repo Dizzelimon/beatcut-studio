@@ -75,6 +75,8 @@ export interface ExportAudioResult {
 }
 
 export interface VideoExportSegment {
+  pulseSeconds?: number;
+  phaseSeconds?: number;
   filePath: string;
   startSeconds: number;
   durationSeconds: number;
@@ -95,6 +97,7 @@ export interface ExportVideoOptions {
 }
 
 export interface VisualizerBackgroundVideo {
+  timeline?: { segments: VideoExportSegment[]; duration: number };
   path: string;
   fit: 'cover' | 'contain';
   dim: number;

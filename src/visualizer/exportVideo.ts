@@ -1,3 +1,4 @@
+import { videoSegments } from './timeline';
 import { encodeWav16, renderProjectToBuffer } from '@audio/WavExporter';
 import { VISUAL_EXPORT_MAX_SECONDS, visualDimensions, type VisualizerScene } from '@shared/visualizer';
 import type { Project } from '@shared/types/project';
@@ -15,7 +16,7 @@ export interface VisualizerExportProgress {
   totalFrames: number;
 }
 
-function resolveBackgroundVideo(project: Project, scene: VisualizerScene, rangeStartSec: number): VisualizerBackgroundVideo | undefined {
+function resolveBackgroundVideo(project: Project, scene: VisualizerScene, rangeStartSec: number, duration: number): VisualizerBackgroundVideo | undefined {
   const mode = scene.backgroundMode ?? 'color';
   if (mode === 'video' && scene.backgroundVideoPath) {
     return {
@@ -28,27 +29,12 @@ function resolveBackgroundVideo(project: Project, scene: VisualizerScene, rangeS
     };
   }
   if (mode === 'timeline') {
-    const assetsById = new Map(project.assets.map((a) => [a.id, a]));
-    for (let t = project.tracks.length - 1; t >= 0; t--) {
-      const track = project.tracks[t];
-      if (track.muted) continue;
-      const sorted = [...track.clips].sort((a, b) => a.startBeat - b.startBeat);
-      for (const clip of sorted) {
-        if (clip.video?.enabled === false) continue;
-        const asset = assetsById.get(clip.assetId);
-        if (asset?.sourceKind === 'video' && asset.originalPath) {
-          const offset = Math.max(0, clip.offsetSeconds + Math.max(0, rangeStartSec - clip.startBeat * 60 / project.bpm));
-          return {
-            path: asset.originalPath,
-            fit: scene.backgroundVideoFit ?? clip.video?.fit ?? 'cover',
-            dim: scene.backgroundVideoDim ?? 0,
-            blur: scene.backgroundVideoBlur ?? 0,
-            loop: scene.backgroundVideoLoop ?? true,
-            startOffsetSeconds: offset,
-          };
-        }
-      }
-    }
+    const segments = videoSegments(project, rangeStartSec, duration);
+    if (segments.length) return {
+      path: segments[0].filePath, fit: scene.backgroundVideoFit ?? 'cover',
+      dim: scene.backgroundVideoDim ?? 0, blur: scene.backgroundVideoBlur ?? 0,
+      loop: false, timeline: { segments, duration },
+    };
   }
   return undefined;
 }
@@ -99,7 +85,7 @@ export async function exportVisualizerVideo(
       stems.set(track.id, offlineVisualSignal(stem));
     }
     const frames = Math.min(options.fps * VISUAL_EXPORT_MAX_SECONDS, Math.ceil(audio.duration * options.fps));
-    const backgroundVideo = resolveBackgroundVideo(project, scene, rangeStartSec);
+    const backgroundVideo = resolveBackgroundVideo(project, scene, rangeStartSec, audio.duration);
     const transparent = Boolean(backgroundVideo);
 
     // Use rawvideo RGBA pipe for both opaque and transparent overlays — eliminates slow PNG/JPEG compression!

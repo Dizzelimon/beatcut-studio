@@ -1,7 +1,8 @@
+import { videoSegments } from '../visualizer/timeline';
 import { AudioEngine } from '@audio/AudioEngine';
 import { encodeWav16, ExportError, renderProjectToBuffer, renderProjectToWav } from '@audio/WavExporter';
 import type { Project } from '@shared/types/project';
-import type { GeneratedAudio, ProjectOpenResult, VideoExportSegment } from '@shared/types/ipc';
+import type { GeneratedAudio, ProjectOpenResult } from '@shared/types/ipc';
 import { useProjectStore } from '@store/useProjectStore';
 import { useTransportStore } from '@store/useTransportStore';
 import { toast, useUIStore } from '@store/useUIStore';
@@ -242,41 +243,19 @@ export function exportProjectAudio(
   );
 }
 
-export async function exportProjectVideoMp4(): Promise<void> {
+export async function exportProjectVideoMp4(): Promise<boolean> {
   const ui = useUIStore.getState();
-  if (ui.exporting || transitionInProgress) return;
+  if (ui.exporting || transitionInProgress) return false;
   const { project } = useProjectStore.getState();
   ui.setExporting(true);
   try {
     const audioBuf = await renderProjectToBuffer(project, {
       sampleRate: ui.exportSampleRate,
       normalize: ui.exportNormalize,
+      tailSeconds: 0,
     });
     const audioWav = encodeWav16(audioBuf);
-    const spb = 60 / project.bpm;
-    const assetsById = new Map(project.assets.map((a) => [a.id, a]));
-    const segments: VideoExportSegment[] = [];
-
-    for (const track of project.tracks) {
-      if (track.muted) continue;
-      for (const clip of track.clips) {
-        const asset = assetsById.get(clip.assetId);
-        if (!asset || asset.sourceKind !== 'video' || !asset.originalPath) continue;
-        if (clip.video?.enabled === false) continue;
-        segments.push({
-          filePath: asset.originalPath,
-          startSeconds: clip.startBeat * spb,
-          durationSeconds: clip.durationBeats * spb,
-          offsetSeconds: clip.offsetSeconds,
-          playbackRate: clip.playbackRate,
-          filter: clip.video?.filter ?? 'none',
-          fit: clip.video?.fit ?? 'contain',
-          opacity: clip.video?.opacity ?? 1,
-          zoom: clip.video?.zoom ?? 1,
-        });
-      }
-    }
-
+    const segments = videoSegments(project, 0, audioBuf.duration);
     const res = await window.bcut.exportMp4({
       audioWav,
       suggestedName: project.name || 'beatcut-video',
@@ -286,11 +265,13 @@ export async function exportProjectVideoMp4(): Promise<void> {
     });
     if (!res.ok) {
       if (res.error.code !== 'CANCELLED') toast.error(res.error.message);
-      return;
+      return false;
     }
     toast.success('Готово! Видео MP4 сохранено с твоим треком.');
+    return true;
   } catch (err) {
     toast.error(err instanceof ExportError ? err.message : 'Ошибка при экспорте видео MP4.');
+    return false;
   } finally {
     ui.setExporting(false);
   }
