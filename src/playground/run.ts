@@ -2,6 +2,8 @@ import { useProjectStore as projects } from '@store/useProjectStore';
 import { useUIStore } from '@store/useUIStore';
 import { useTransportStore } from '@store/useTransportStore';
 import { checkTool, type Request, type Reply } from '../shared/playground';
+import { team, transaction, cooperate, play } from './session';
+import { lookup, required } from './editor';
 let rev = 1;
 projects.subscribe((s, old) => {
   if (s.project !== old.project) rev++;
@@ -9,9 +11,25 @@ projects.subscribe((s, old) => {
 export const revision = () => rev;
 export async function execute(r: Request, signal: AbortSignal): Promise<unknown> {
   const { name, args } = r;
-  checkTool(name, args, r.mode);
+  const tool = checkTool(name, args, r.mode);
   signal.throwIfAborted();
   const { project: p } = projects.getState();
+  if (tool.access === 'edit') return transaction(r, signal, revision);
+  if (name === 'team') return team();
+  if (name === 'collaborate') return cooperate(r);
+  if (name === 'playback') return play(r);
+  if (name === 'inspect') {
+    if (args.clipId) {
+      const c = lookup(p, args.clipId).clip,
+        n = Number(args.offset ?? 0);
+      return { ...c, midiData: c.midiData && { ...c.midiData, notes: c.midiData.notes.slice(n, n + 256) } };
+    }
+    const { clips, ...track } = required(
+      p.tracks.find((t) => t.id === args.trackId),
+      'trackId',
+    );
+    return { ...track, count: clips.length };
+  }
   if (name === 'project')
     return {
       revision: rev,

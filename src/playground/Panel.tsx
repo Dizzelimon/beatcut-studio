@@ -1,5 +1,7 @@
 import { useState, useEffect } from 'react';
 import { clients, type LinkState } from '../shared/playground';
+import { History } from './Guard';
+import { stopAll } from './session';
 export function Playground() {
   const [state, set] = useState<LinkState>({ running: false, url: '', seen: {}, mode: 'observer' }),
     [note, say] = useState('');
@@ -41,6 +43,40 @@ export function Playground() {
       </p>
       {state.running && (
         <>
+          <div className="flex gap-1">
+            {(
+              [
+                ['observer', 'Наблюдатель'],
+                ['assist', 'С подтверждением'],
+                ['auto', 'Автономно'],
+              ] as const
+            ).map(([v, l]) => (
+              <button
+                key={v}
+                className={'flex-1 py-2 rounded-lg ' + (state.mode === v ? 'bg-accent text-white' : 'bg-bg')}
+                aria-pressed={state.mode === v}
+                onClick={() => void change(true, false, v)}
+              >
+                {l}
+              </button>
+            ))}
+          </div>
+          <p>
+            {state.mode === 'observer'
+              ? 'Только чтение. После смены режима обнови список инструментов в клиенте.'
+              : state.mode === 'assist'
+                ? 'Перед правкой можно прослушать результат и принять или отклонить его.'
+                : 'Оба клиента могут менять текущий проект. Доступ к экспорту требует подтверждения.'}
+          </p>
+          <button
+            className="text-rose-300 font-bold"
+            onClick={() => {
+              stopAll();
+              void change(false);
+            }}
+          >
+            Остановить и отключить · Alt + Shift + Esc
+          </button>
           <p className="text-emerald-300">● {state.url}</p>
           <p>
             Подключение запишет настройки MCP в конфигурацию клиента. Прежний файл сохранится рядом с ним как .bak.
@@ -83,6 +119,7 @@ export function Playground() {
           </button>
         </>
       )}
+      <History />
       <p role="status" className="break-words text-amber-200">
         {note}
       </p>

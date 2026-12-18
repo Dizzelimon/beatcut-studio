@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { execute, revision } from '../src/playground/run';
+import { room } from '../src/playground/session';
+import { useProjectStore as store } from '../src/store/useProjectStore';
+import { BeatCutServer, makeKeys } from '../electron/playground/server';
+import type { Request } from '../src/shared/playground';
+const call = (
+  name: string,
+  args: Request['args'],
+  mode: Request['mode'] = 'auto',
+  client: Request['client'] = 'Codex',
+  ac = new AbortController(),
+) => execute({ name, args, client, mode, id: '1' }, ac.signal);
+test('Isolated drafts require a fresh revision, respect locks and can be rejected or cancelled', async () => {
+  const p = store.getState().project,
+    trackId = p.tracks[0].id,
+    args = { trackId, volume: 0.22, revision: revision() };
+  await assert.rejects(call('track', args, 'observer'));
+  await assert.rejects(call('track', { ...args, volume: NaN }));
+  await assert.rejects(call('track', { ...args, revision: 804 }));
+  const task = call('track', args, 'assist');
+  await new Promise((r) => setImmediate(r));
+  assert.equal(store.getState().project, p);
+  room.getState().pending!.choose(false);
+  await assert.rejects(task);
+  const ac = new AbortController(),
+    cancel = call('track', args, 'assist', 'Antigravity', ac);
+  await new Promise((r) => setImmediate(r));
+  ac.abort();
+  await assert.rejects(cancel);
+  assert.equal(store.getState().project, p);
+  await call('collaborate', { action: 'reserve', trackId });
+  await assert.rejects(call('track', args, 'auto', 'Antigravity'), /защищена/);
+  await call('track', args);
+  assert.equal(store.getState().project.tracks[0].volume, 0.22);
+  await assert.rejects(call('track', args));
+  await call('restore', { revision: revision() });
+  assert.equal(store.getState().project, p);
+  await call('collaborate', { action: 'release', trackId });
+  store.getState().updateTrack(trackId, { locked: true });
+  await assert.rejects(call('track', { ...args, revision: revision() }), /защищена/);
+  store.getState().undo();
+});
+test('Two clients through HTTP can hand off tasks and cannot overwrite a manual edit', async (t) => {
+  const keys = makeKeys(),
+    srv = new BeatCutServer(keys, async (r, s) => {
+      try {
+        return { ok: true, data: await execute(r, s) };
+      } catch (e) {
+        return { ok: false, error: String(e) };
+      }
+    });
+  t.after(() => srv.stop());
+  const { url } = await srv.listen('auto', 0);
+  const send = async (client: keyof typeof keys, name: string, args: object) => {
+    const result = await (
+      await fetch(url, {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + keys[client],
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', method: 'tools/call', id: 1, params: { name, arguments: args } }),
+      })
+    ).json();
+    if (result.error || result.result.isError) throw Error('Rejected');
+    return JSON.parse(result.result.content[0].text);
+  };
+  const edit = await send('Codex', 'new_track', { type: 'melody', revision: revision() });
+  const trackId = edit.result.trackId;
+  await send('Codex', 'collaborate', { action: 'task', text: 'pan' });
+  const task = (await send('Antigravity', 'team', {})).board[0];
+  await send('Antigravity', 'track', { revision: edit.revision, trackId, pan: 0.62 });
+  assert.equal(store.getState().project.tracks.at(-1)?.pan, 0.62);
+  await send('Antigravity', 'collaborate', { action: 'done', id: task.id });
+  assert.equal((await send('Codex', 'team', {})).board[0].done, true);
+  const stale = revision();
+  store.getState().setProjectName('Manual');
+  await assert.rejects(send('Codex', 'song_settings', { revision: stale, name: 'Lost' }));
+  assert.equal(store.getState().project.name, 'Manual');
+});
