@@ -64,7 +64,10 @@ export function WelcomePanel() {
           </div>
         )}
 
-        <h1 className="text-3xl font-bold tracking-tight">Что соберём?</h1>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-3xl font-bold tracking-tight">Что соберём?</h1>
+          <button onClick={()=>window.dispatchEvent(new Event('beatcut:desk'))} className="flex items-center gap-2 rounded-xl bg-panel2 border border-accent/40 px-4 py-2 text-sm text-ink hover:border-accent"><Sparkles size={16} className="text-accent"/> AI Playground <kbd className="text-xs text-mute">Ctrl + K</kbd></button>
+        </div>
 
         {!hideAutoBanner && (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-accent/50 bg-gradient-to-r from-accent/15 via-panel to-emerald-500/10 p-4">

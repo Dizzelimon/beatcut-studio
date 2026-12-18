@@ -3,6 +3,7 @@ import { IPC, type BeatCutApi } from '../src/shared/types/ipc';
 
 const api: BeatCutApi = {
   studio: {
+    model: (input) => ipcRenderer.invoke('studio:local', input),
     state: () => ipcRenderer.invoke('studio:link', 'state'),
     configure: (enabled, mode, rotate) => ipcRenderer.invoke('studio:link', 'configure', enabled, mode, rotate),
     config: (client, install) => ipcRenderer.invoke('studio:link', 'config', install, null, false, client),
@@ -56,3 +57,4 @@ const api: BeatCutApi = {
 };
 
 contextBridge.exposeInMainWorld('bcut', api);
+

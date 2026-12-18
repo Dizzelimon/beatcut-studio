@@ -17,6 +17,12 @@ export interface LinkState {
   error?: string;
 }
 export interface LinkAPI {
+  model(input: {
+    host: 'Ollama' | 'LM Studio';
+    model?: string;
+    prompt?: string;
+    context?: string;
+  }): Promise<{ models?: string[]; name?: string; args?: Record<string, unknown> }>;
   state(): Promise<LinkState>;
   configure(enable: boolean, mode: Access, rotate?: boolean): Promise<LinkState>;
   config(client: Client, install: boolean): Promise<string>;

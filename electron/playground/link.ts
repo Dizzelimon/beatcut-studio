@@ -74,6 +74,10 @@ export function attachStudio(win: BrowserWindow, valid: (contents: Electron.WebC
     if (valid(ev.sender) && ev.senderFrame === win.webContents.mainFrame) pending.get(id)?.(r);
   };
   ipcMain.on('studio:reply', response);
+  ipcMain.handle('studio:local', async (e, input) => {
+    if (!valid(e.sender) || e.senderFrame !== win.webContents.mainFrame) throw Error('Нет доступа');
+    return (await import('./models')).localModel(input);
+  });
   ipcMain.handle(
     'studio:link',
     async (e, action: string, enable: boolean, mode: Access, rotate: boolean, client: Client) => {
@@ -123,6 +127,7 @@ export function attachStudio(win: BrowserWindow, valid: (contents: Electron.WebC
   win.once('closed', () => {
     server?.stop();
     ipcMain.removeHandler('studio:link');
+    ipcMain.removeHandler('studio:local');
     ipcMain.off('studio:reply', response);
   });
 }
