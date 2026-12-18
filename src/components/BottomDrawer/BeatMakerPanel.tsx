@@ -1,3 +1,4 @@
+import { openComposer } from '@store/composer';
 import { useState } from 'react';
 import { ArrowUpRight, Copy, Play, Plus, RefreshCw, Sparkles, Trash2, Volume2, VolumeX } from 'lucide-react';
 import { AudioEngine } from '@audio/AudioEngine';
@@ -150,6 +151,9 @@ export function BeatMakerPanel() {
     <div className="flex h-full flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
+          <button type="button" title="Сочинить музыку под выбранный ритм" className="shrink-0 rounded-lg bg-accent/20 px-2 py-1 text-xs font-bold text-violet-300 disabled:opacity-40"
+            disabled={!pattern?.lanes.some(l => !l.muted && l.steps.some(s => s.active))}
+            onClick={() => openComposer({kind: 'beat', pattern: structuredClone(pattern)})}>Трек из бита</button>
           {/* Переключатель паттернов FL Studio style */}
           <div className="flex items-center gap-1 rounded-lg bg-bg p-0.5">
             {project.beatPatterns.map((pat, idx) => (

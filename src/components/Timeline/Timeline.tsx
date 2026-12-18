@@ -1,3 +1,4 @@
+import { SongSections } from "./SongSections";
 import { insertRecordedSound, RECORDED_SOUND_DRAG } from '../../services/recordedSoundService';
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import {
@@ -693,8 +694,8 @@ export function Timeline() {
   const totalClipsCount = project.tracks.reduce((sum, t) => sum + t.clips.length, 0);
 
   return (
-    <div className="flex h-full flex-col bg-bg">
-      <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-line bg-panel/70 px-3">
+    <div className="bc-editor flex h-full min-w-0 flex-col bg-bg">
+      <div className="bc-tools flex h-11 shrink-0 items-center justify-between gap-2 border-b border-line bg-panel/70 px-3">
         <div className="flex items-center gap-1.5">
           <IconButton
             tip="Выбор и перетаскивание клипов (V)"
@@ -852,6 +853,7 @@ export function Timeline() {
         </div>
       </div>
 
+      <SongSections scrollTo={beat => { if (scrollRef.current) scrollRef.current.scrollLeft = Math.max(0,beat * zoom - 12); }} />
       <div ref={scrollRef} className="relative flex-1 overflow-auto">
         <div style={{ width: HEADER_WIDTH + timelineWidth, minHeight: '100%' }} className="relative">
           {/* Линейка тактов */}

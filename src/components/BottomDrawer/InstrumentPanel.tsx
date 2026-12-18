@@ -1,10 +1,9 @@
+import { openComposer } from '@store/composer';
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { AudioLines, Download, Keyboard, Lock, Paintbrush, Play, Plus, Redo2, Square, Undo2, Upload } from 'lucide-react';
 import { AudioEngine } from '@audio/AudioEngine';
 import { exportMidiFile, parseMidiFile } from '@audio/MidiFileIO';
 import { webMidiController, type MidiDeviceInfo } from '@audio/WebMidiController';
-import { accompanyMelodyAsync, assembleProjectFromSong } from '@audio/autocomposer/engine';
-import { defaultCompositionConfig } from '@audio/autocomposer/types';
 import {
   INSTRUMENT_PRESETS,
   MAX_INSTRUMENT_BARS,
@@ -100,7 +99,6 @@ export function InstrumentPanel({ active }: { active: boolean }) {
   const [ghostNotesOn, setGhostNotesOn] = useState(true);
   const [loopStartBar, setLoopStartBar] = useState(1);
   const [loopEndBar, setLoopEndBar] = useState(4);
-  const [accompanyBusy, setAccompanyBusy] = useState(false);
   const midiInputRef = useRef<HTMLInputElement | null>(null);
   const qwertyEnabled = useUIStore((s) => s.instrumentKeyboard);
   const setQwertyEnabled = useUIStore((s) => s.setInstrumentKeyboard);
@@ -708,45 +706,10 @@ export function InstrumentPanel({ active }: { active: boolean }) {
     toast.success('Применён перебор аккордов (Strum)');
   };
 
-  const aiContinueMelody = (): void => {
-    if (!sequence.notes.length) return;
-    const maxEnd = sequence.notes.reduce((m, n) => Math.max(m, n.startStep + n.lengthSteps), 0);
-    const nextBars = Math.min(MAX_INSTRUMENT_BARS, Math.max(sequence.bars, Math.ceil((maxEnd + 16) / 16)));
-    const sourcePhrase = sequence.notes.slice(-8);
-    const phraseStart = sourcePhrase[0]?.startStep ?? 0;
-    const added: InstrumentNote[] = sourcePhrase.map((n, idx) => {
-      const rel = n.startStep - phraseStart;
-      const startStep = Math.min(nextBars * 16 - 1, maxEnd + rel);
-      const shift = idx === sourcePhrase.length - 1 ? 0 : (idx % 2 === 0 ? 2 : -1);
-      const midi = clamp(n.midi + shift, 36, 84);
-      return { midi, startStep, lengthSteps: Math.min(n.lengthSteps, nextBars * 16 - startStep), velocity: n.velocity };
-    });
-    setSequence({ ...sequence, bars: nextBars, notes: [...sequence.notes, ...added] });
-    setViewStartBar(Math.max(0, Math.floor(maxEnd / 16)));
-    toast.success('Мелодия продолжена с сохранением мотива!');
-  };
-
-  const aiAccompanyMelody = async (): Promise<void> => {
-    if (!sequence.notes.length || accompanyBusy) return;
-    setAccompanyBusy(true);
-    try {
-      const cfg = defaultCompositionConfig({
-        title: `${sequence.name || 'Мелодия'} (Сопровождение)`,
-        bpm: project.bpm,
-        genre: 'melodic_dubstep',
-        mode: 'balanced',
-      });
-      const { song, detectedScales } = await accompanyMelodyAsync(sequence.notes, cfg);
-      const assembled = await assembleProjectFromSong(song);
-      useProjectStore.getState().loadProject(assembled, null, true);
-      const top = detectedScales[0];
-      toast.success(`Сопровождение создано! Определена тональность: ${top.root} ${top.mode} (${Math.round(top.confidence * 100)}%)`);
-    } catch {
-      toast.error('Не удалось создать сопровождение.');
-    } finally {
-      setAccompanyBusy(false);
-    }
-  };
+  const compose = (extend: boolean): void => openComposer({
+    kind: 'melody', sequence: structuredClone(sequence), extend,
+    accept: (notes, bars) => { setSequence({...sequence, notes, bars}); setActiveNote(null); },
+  });
 
   const editNote = (changes: Partial<InstrumentNote>): void => {
     if (!selectedNote) return;
@@ -895,6 +858,13 @@ export function InstrumentPanel({ active }: { active: boolean }) {
             <label>Октава <select className={CONTROL} value={octave} onChange={(e) => setOctave(Number(e.target.value))}>
               {[0, 1, 2, 3, 4, 5, 6, 7].map((oct) => <option key={oct}>{oct}</option>)}
             </select></label>
+            {selectedNote && <>
+              <label>Слайд к <select className={CONTROL} value={selectedNote.slideTo ?? ''} onChange={(e) => editNote({ slideTo: e.target.value === '' ? undefined : Number(e.target.value), slideMs: selectedNote.slideMs ?? 115 })}>
+                <option value="">Выкл</option>
+                {Array.from({ length: 97 }, (_, i) => <option key={i} value={i + 12}>{midiToNoteName(i + 12)}</option>)}
+              </select></label>
+              {selectedNote.slideTo !== undefined && <label>Переход <input className="w-16 accent-accent" type="range" min={10} max={700} step={5} value={selectedNote.slideMs ?? 115} onChange={e => editNote({slideMs: Number(e.target.value)})} /> {selectedNote.slideMs ?? 115} мс</label>}
+            </>}
             <label>Длина <select className={CONTROL} value={selectedNote?.lengthSteps ?? noteLength} onChange={(e) => {
               const length = Number(e.target.value);
               if (selectedNote) editNote({ lengthSteps: Math.min(length, steps - selectedNote.startStep) });
@@ -945,9 +915,9 @@ export function InstrumentPanel({ active }: { active: boolean }) {
             <button type="button" className={BUTTON} disabled={!sequence.notes.length} onClick={legatoNotes} title="Продлить ноты до следующей">Legato</button>
             <button type="button" className={BUTTON} disabled={!sequence.notes.length} onClick={strumChords} title="Перебор аккордов">Strum</button>
             <button type="button" className={BUTTON + (ghostNotesOn ? ' text-accent' : '')} onClick={() => setGhostNotesOn((v) => !v)} title="Полупрозрачные ноты других дорожек">Ghost</button>
-            <button type="button" className={BUTTON} disabled={!sequence.notes.length} onClick={aiContinueMelody} title="Продолжить текущую мелодию с сохранением мотива">AI +Фраза</button>
-            <button type="button" className={BUTTON + ' bg-accent/20 text-accent'} disabled={!sequence.notes.length || accompanyBusy} onClick={() => void aiAccompanyMelody()} title="Автоматически создать аккорды, бас и ударные под твою мелодию">
-              {accompanyBusy ? 'Создаю…' : 'AI Сопровождение'}
+            <button type="button" className={BUTTON} disabled={!sequence.notes.length} onClick={() => compose(true)} title="Продолжить текущую мелодию с сохранением мотива">Продолжить</button>
+            <button type="button" className={BUTTON + ' bg-accent/20 text-accent'} disabled={!sequence.notes.length} onClick={() => compose(false)} title="Автоматически создать аккорды, бас и ударные под твою мелодию">
+              Сопровождение
             </button>
             <button className={BUTTON} onClick={() => { commitNotes([]); setActiveNote(null); }}>Очистить</button>
           </div>

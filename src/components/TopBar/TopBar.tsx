@@ -44,7 +44,7 @@ import { QuickStart } from './QuickStart';
 import { SettingsMenu } from './SettingsMenu';
 
 const VisualizerStudio = lazy(() => import('../Visualizer/VisualizerStudio'));
-import { AutoComposerModal } from '../AutoComposer/AutoComposerModal';
+import { openComposer } from '@store/composer';
 
 function formatBarBeat(positionBeat: number, beatsPerBar: number): string {
   const safe = Math.max(0, positionBeat);
@@ -65,7 +65,6 @@ function TransportPosition({ beatsPerBar }: { beatsPerBar: number }) {
 
 export function TopBar() {
   const [visualizer, setVisualizer] = useState(false);
-  const [composerOpen, setComposerOpen] = useState(false);
   const { update, check, dismiss } = useWindowsUpdate();
   const project = useProjectStore((s) => s.project);
   const dirty = useProjectStore((s) => s.dirty);
@@ -113,7 +112,7 @@ export function TopBar() {
     <>
     {visualizer && <Suspense fallback={null}><VisualizerStudio close={() => setVisualizer(false)} /></Suspense>}
     {update && <UpdateBanner update={update} onDismiss={dismiss} />}
-    <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-line bg-panel px-2 xl:px-3">
+    <header className="bc-desktop-bar flex h-14 shrink-0 items-center justify-between gap-2 border-b border-line bg-panel px-2 xl:px-3">
       <div className="flex shrink-0 items-center gap-1.5">
         <div className="flex shrink-0 items-center gap-2 pr-0.5">
           <button
@@ -165,7 +164,7 @@ export function TopBar() {
         </div>
       </div>
 
-      <div className="flex min-w-0 items-center gap-1.5 xl:gap-2">
+      <div className="flex shrink-0 items-center gap-1.5 xl:gap-2">
         <div className="flex items-center gap-1 rounded-xl bg-bg p-1">
           <IconButton
             tip={status === 'playing' ? 'Пауза (Пробел)' : 'Играть (Пробел)'}
@@ -225,6 +224,7 @@ export function TopBar() {
             }}
             className="max-w-[120px] rounded bg-panel2 px-2 py-1 text-xs font-medium text-ink xl:max-w-[170px]"
           >
+            {!MOOD_PRESETS.some(m => m.root + ':' + m.mode === scaleKey) && <option value={scaleKey}>{project.musicalScale.label}</option>}
             {MOOD_PRESETS.map((m) => (
               <option key={`${m.root}:${m.mode}`} value={`${m.root}:${m.mode}`}>
                 {m.label}
@@ -242,6 +242,15 @@ export function TopBar() {
           <Film size={15} />
         </IconButton>
         <PeakMeter />
+            <button
+          type="button"
+          aria-label="AutoComposer" title="BeatCut AutoComposer — автоматически сочинить трек, вариацию или сопровождение"
+          onClick={() => openComposer()}
+          className="flex h-8 items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/15 px-2.5 text-xs font-bold text-accent hover:bg-accent/25"
+        >
+          <Wand2 size={14} />
+          <span className="hidden xl:inline">AutoComposer</span>
+        </button>
         <details
           ref={exportMenu}
           className="relative"
@@ -303,16 +312,12 @@ export function TopBar() {
             >
               Экспорт видео MP4 (со звуком)
             </button>
+            <button type="button" className="rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-emerald-300 hover:bg-line" disabled={exporting}
+              title="Мягкое сжатие и выравнивание громкости до −14 LUFS с ограничением пиков"
+              onClick={() => { if (exportMenu.current) exportMenu.current.open = false; void exportProjectAudio(useUIStore.getState().preferredExport, false, true); }}>
+              Мягкий мастер · {useUIStore.getState().preferredExport.toUpperCase()}
+            </button>
             <button
-          type="button"
-          title="BeatCut AutoComposer — автоматически сочинить трек, вариацию или сопровождение"
-          onClick={() => setComposerOpen(true)}
-          className="flex h-8 items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/15 px-2.5 text-xs font-bold text-accent hover:bg-accent/25"
-        >
-          <Wand2 size={14} />
-          <span className="hidden xl:inline">AutoComposer</span>
-        </button>
-        <button
               type="button"
               disabled={exporting}
               onClick={() => {

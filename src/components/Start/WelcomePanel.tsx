@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ArrowRight, Drum, FolderOpen, Grid3x3, Mic, Piano, Plus, Sparkles, Upload, Wand2, Zap } from 'lucide-react';
-import { AutoComposerModal } from '../AutoComposer/AutoComposerModal';
+import { openComposer } from '@store/composer';
 import { createNewProject, openProjectFromDisk } from '../../services/projectService';
 import { useUIStore } from '@store/useUIStore';
 import { discardRecovery, restoreRecovery } from '../../services/projectService';
@@ -49,8 +49,6 @@ const MODES = [
 export function WelcomePanel() {
   const recoveryName = useUIStore((state) => state.recoveryName);
   const [busyTemplate, setBusyTemplate] = useState<string | null>(null);
-  const [composerOpen, setComposerOpen] = useState(false);
-  const [composerQuick, setComposerQuick] = useState(false);
   const [hideAutoBanner, setHideAutoBanner] = useState(() => {
     try { return localStorage.getItem('beatcut.hideAutoStart') === '1'; } catch { return false; }
   });
@@ -75,27 +73,27 @@ export function WelcomePanel() {
               <div>
                 <div className="flex items-center gap-2">
                   <span className="text-base font-extrabold text-ink">Создать трек автоматически</span>
-                  <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-bold text-white">AutoComposer 4.0</span>
+                  <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-bold text-white">AutoComposer 3.0</span>
                 </div>
                 <p className="mt-0.5 text-xs text-mute">
-                  Алгоритмический композитор: 41 жанр, 22 настроения, оригинальные мелодии, бас, ударные, переходы и полностью редактируемый проект.
+                  Начни с жанра, своего ритма или записи. Сравни три версии, выбери лучшие партии и продолжи на дорожках.
                 </p>
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => { setComposerQuick(false); setComposerOpen(true); }}
+                onClick={() => { openComposer(); }}
                 className="flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-extrabold text-white hover:brightness-110"
               >
-                <Wand2 size={14} /> Открыть мастер
+                <Wand2 size={14} /> Создать трек
               </button>
               <button
                 type="button"
-                onClick={() => { setComposerQuick(true); setComposerOpen(true); }}
+                onClick={() => { openComposer({kind:'example'}); }}
                 className="flex items-center gap-1.5 rounded-xl bg-emerald-500/20 px-3 py-2 text-xs font-bold text-emerald-300 hover:bg-emerald-500/30"
               >
-                <Zap size={14} /> Быстрая генерация
+                <Zap size={14} /> По примеру
               </button>
               <button
                 type="button"
@@ -189,7 +187,6 @@ export function WelcomePanel() {
           </button>
         </div>
       </div>
-      <AutoComposerModal open={composerOpen} initialQuick={composerQuick} onClose={() => setComposerOpen(false)} />
     </section>
   );
 }

@@ -20,7 +20,7 @@ export function BeginnerChecklist() {
   const hasClips = project.tracks.some((t) => t.clips.length > 0);
   const hasFxOrEq = project.tracks.some((t) => t.effects.length > 0 || t.eq?.enabled || t.compressor?.enabled);
   const hasEnjoykinOrMelody = project.tracks.some((t) =>
-    t.clips.some((c) => c.enjoykinData?.autoTuneEnabled || project.assets.find((a) => a.id === c.assetId)?.instrument),
+    t.clips.some((c) => (t.type === 'melody' && !!c.midiData) || c.enjoykinData?.autoTuneEnabled || project.assets.find((a) => a.id === c.assetId)?.instrument),
   );
 
   const steps = [

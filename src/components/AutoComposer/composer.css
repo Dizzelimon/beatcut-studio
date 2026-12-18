@@ -1,0 +1,512 @@
+.ac3 {
+  --ac-border: #33333f;
+  --ac-text: #f2f1f8;
+  --ac-muted: #acaabe;
+  --ac-accent: #ac97ff;
+  width: min(1130px, 96vw);
+  height: min(836px, 94vh);
+  margin: auto;
+  padding: 0;
+  max-height: 96vh;
+  max-width: 98vw;
+  border-radius: 19px;
+  border: 1px solid #444351;
+  background: #16161d;
+  color: var(--ac-text);
+  font-size: 13px;
+  box-shadow: 0 28px 90px #000b;
+  overflow: hidden;
+  color-scheme: dark;
+  line-height: 1.45;
+}
+.ac3::backdrop {
+  background: #08080ec7;
+  backdrop-filter: blur(5px);
+}
+.ac3[open],
+.ac3 main,
+.ac3 aside {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.ac3 header,
+.ac3 footer,
+.ac3 .row,
+.ac3 .toggle,
+.ac3 .bar-count {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ac3 header {
+  background: #1d1d25;
+  border-bottom: 1px solid var(--ac-border);
+  padding: 13px 20px;
+  gap: 12px;
+}
+.ac3 header strong {
+  font-size: 18px;
+  letter-spacing: -0.4px;
+}
+.ac3 header small {
+  font-size: 13px;
+  color: var(--ac-accent);
+  margin-left: 3px;
+}
+.ac3 .ac-logo {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: linear-gradient(125deg, #a388ff, #6036ee);
+}
+.ac3 .grow {
+  flex: 1;
+}
+.ac3 .ac-grid {
+  display: grid;
+  grid-template-columns: clamp(305px, 29vw, 350px) minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+.ac3 aside {
+  background: #1b1b22;
+  border-right: 1px solid var(--ac-border);
+}
+.ac3 .scroll {
+  overflow: auto;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  padding: 20px;
+  scrollbar-width: thin;
+  scrollbar-color: #454555 transparent;
+}
+.ac3 .scroll > * + *,
+.ac3 details[open] > * + * {
+  margin-top: 12px;
+}
+.ac3 .row {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ac3 .wide {
+  width: 100%;
+  margin-top: 9px;
+}
+.ac3 button,
+.ac3 input:not([type='checkbox'], [type='range'], [type='file']),
+.ac3 select,
+.ac3 textarea {
+  border: 1px solid #373742;
+  border-radius: 8px;
+  background: #272731;
+  padding: 7px 10px;
+  font: inherit;
+  color: var(--ac-text);
+  min-width: 0;
+}
+.ac3 button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background 0.12s,
+    border-color 0.12s;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.ac3 button:hover:enabled {
+  background: #363642;
+  border-color: #575568;
+}
+.ac3 button:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+.ac3 button:focus-visible,
+.ac3 input:focus,
+.ac3 textarea:focus,
+.ac3 select:focus {
+  outline: 2px solid #a48aff;
+  outline-offset: 1px;
+}
+.ac3 button[aria-pressed='true'] {
+  color: #e1d9ff;
+  border-color: #8267ee;
+  background: #3a2f60;
+}
+.ac3 .primary {
+  background: #7957ed;
+  color: white;
+  border-color: #8868ff;
+  padding: 10px 14px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.ac3 .primary:hover:enabled {
+  background: #8867ff;
+  border-color: #b5a3ff;
+}
+.ac3 .red {
+  background: #992e45;
+}
+.ac3 .subtle {
+  background: transparent;
+  color: var(--ac-muted);
+}
+.ac3 .pair,
+.ac3 .ideas {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.ac3 .main-fields {
+  grid-template-columns: minmax(0, 1.56fr) minmax(0, 1fr);
+}
+.ac3 label {
+  font-size: 12px;
+  color: #ceceda;
+  font-weight: 500;
+  min-width: 0;
+}
+.ac3 label > select,
+.ac3 label > input:not([type='range'], [type='checkbox']) {
+  width: 100%;
+  margin-top: 4px;
+  display: block;
+}
+.ac3 input,
+.ac3 select,
+.ac3 textarea {
+  width: 100%;
+  accent-color: #9271ff;
+}
+.ac3 input[type='checkbox'] {
+  width: 14px;
+  height: 14px;
+  cursor: pointer;
+  flex: none;
+}
+.ac3 .toggle {
+  cursor: pointer;
+  gap: 7px;
+}
+.ac3 .row select {
+  flex: 1;
+  font-size: 12px;
+}
+.ac3 .bar-count input[type='number'] {
+  width: 74px;
+  margin-top: 0;
+}
+.ac3 .chips {
+  gap: 4px;
+}
+.ac3 .chips button,
+.ac3 .edit button {
+  padding: 5px 8px;
+  font-size: 11.5px;
+}
+.ac3 .slider {
+  display: grid;
+  grid-template-columns: 129px 1fr 23px;
+  align-items: center;
+  gap: 7px;
+}
+.ac3 .slider output {
+  text-align: right;
+  font-size: 11px;
+  color: var(--ac-accent);
+  font-variant-numeric: tabular-nums;
+}
+.ac3 details {
+  border-top: 1px solid var(--ac-border);
+  padding-top: 10px;
+}
+.ac3 summary {
+  font-weight: 600;
+  cursor: pointer;
+  color: #d9d7e8;
+}
+.ac3 summary::marker {
+  color: #a088ff;
+}
+.ac3 details.source {
+  border-top: none;
+  padding-top: 0;
+}
+.ac3 details.source summary {
+  color: #bbaaff;
+}
+.ac3 details.source .pair button {
+  padding-inline: 3px;
+}
+.ac3 .mini-steps {
+  display: grid;
+  grid-template-columns: repeat(16, 1fr);
+  gap: 3px;
+}
+.ac3 .mini-steps button {
+  height: 26px;
+  padding: 0;
+  border-radius: 3px;
+}
+.ac3 .mini-steps button[aria-pressed='true'] {
+  background: #8c6aff;
+}
+.ac3 p,
+.ac3 .note,
+.ac3 .meta span {
+  color: var(--ac-muted);
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.ac3 .note {
+  flex: 1;
+  min-width: 120px;
+}
+.ac3 .prompt {
+  background: #131319;
+  border: 1px solid var(--ac-border);
+  padding: 9px;
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.ac3 .prompt textarea {
+  background: none;
+  border: none;
+  padding: 0 2px;
+  resize: vertical;
+  font-size: 12px;
+  min-height: 40px;
+}
+.ac3 .prompt textarea:focus {
+  outline: none;
+}
+.ac3 .prompt:focus-within {
+  border-color: #987aff;
+}
+.ac3 .prompt button {
+  font-size: 11px;
+  padding: 5px 10px;
+  color: #cabaff;
+}
+.ac3 .generate,
+.ac3 footer {
+  padding: 14px 18px;
+  border-top: 1px solid var(--ac-border);
+  background: #1b1b23;
+}
+.ac3 .generate button {
+  margin: 0;
+  height: 40px;
+}
+.ac3 .empty {
+  max-width: 660px;
+  margin: clamp(10px, 6vh, 60px) auto 0;
+  padding-inline: 12px;
+}
+.ac3 .accent {
+  font-weight: 700;
+  color: #ad98ff;
+  letter-spacing: 1.5px;
+}
+.ac3 h1 {
+  font-size: clamp(24px, 2.4vw, 36px);
+  font-weight: 800;
+  letter-spacing: -0.9px;
+  line-height: 1.2;
+  margin: 8px 0;
+}
+.ac3 h2 {
+  font-size: 18px;
+  font-weight: 700;
+  margin: 18px 0 6px;
+}
+.ac3 .empty p {
+  font-size: 14px;
+  max-width: 540px;
+}
+.ac3 .ideas {
+  gap: 12px;
+  margin: 22px 0;
+}
+.ac3 .ideas button {
+  position: relative;
+  align-items: flex-start;
+  flex-direction: column;
+  padding: 17px 19px;
+  gap: 2px;
+  background: linear-gradient(130deg, color-mix(in srgb, var(--tone) 23%, #191921), #20202b);
+  border: 1px solid color-mix(in srgb, var(--tone) 30%, #272731);
+  border-radius: 14px;
+  text-align: left;
+  overflow: hidden;
+}
+.ac3 .ideas button:hover:enabled {
+  border-color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 23%, #191921);
+}
+.ac3 .ideas b {
+  font-size: 16px;
+}
+.ac3 .ideas small {
+  font-size: 12px;
+  font-weight: 500;
+  color: #c4c2d1;
+}
+.ac3 .ideas svg {
+  position: absolute;
+  bottom: 20px;
+  right: 15px;
+  color: var(--tone);
+}
+.ac3 .wave {
+  height: clamp(38px, 6vh, 59px);
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin: 1px 0 10px;
+}
+.ac3 .wave i {
+  flex: 1;
+  background: var(--tone);
+  border-radius: 9px;
+}
+.ac3 .takes button b {
+  font-size: 14px;
+  color: #c0aeff;
+}
+.ac3 .takes button[aria-pressed='true'] b {
+  color: #fff;
+}
+.ac3 .meta b {
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.ac3 .meta {
+  gap: 12px;
+}
+.ac3 .listen button {
+  padding: 7px 10px;
+}
+.ac3 .sections {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  padding-bottom: 3px;
+  scrollbar-width: thin;
+}
+.ac3 .sections button {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-width: 80px;
+  flex-shrink: 0;
+  flex-basis: 0;
+  padding: 16px 3px 6px;
+  flex-direction: column;
+  gap: 1px;
+  background: #21212c;
+  border-color: transparent;
+}
+.ac3 .sections button[aria-pressed='true'] {
+  border-color: var(--tone);
+  background: #292936;
+}
+.ac3 .sections i {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: -1;
+  background: color-mix(in srgb, var(--tone) 24%, transparent);
+  border-top: 2px solid var(--tone);
+  opacity: 0.72;
+}
+.ac3 .sections b {
+  font-size: 11px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ac3 .sections small {
+  color: #c3bfd5;
+}
+.ac3 .card {
+  padding: 14px;
+  border: 1px solid var(--ac-border);
+  background: #1e1e27;
+  border-radius: 12px;
+}
+.ac3 .card > * + * {
+  margin-top: 10px;
+}
+.ac3 .parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.ac3 .parts > div {
+  display: flex;
+}
+.ac3 .parts button {
+  padding: 7px 6px;
+}
+.ac3 .parts button:first-child {
+  border-radius: 8px 0 0 8px;
+}
+.ac3 .parts button + button {
+  border-radius: 0 8px 8px 0;
+  color: #b29cfe;
+}
+.ac3 .history button {
+  white-space: normal;
+}
+.ac3 [role='alert'],
+.ac3 [role='status'] {
+  background: #352138;
+  color: #ffc1cd;
+  padding: 9px 15px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.ac3 [role='status'] {
+  background: #2e2650;
+  color: #d7caff;
+}
+@media (max-width: 1150px), (max-height: 760px) {
+  .ac3 .scroll {
+    padding: 14px;
+  }
+  .ac3 .scroll > * + * {
+    margin-top: 9px;
+  }
+  .ac3 .empty {
+    margin-top: 10px;
+  }
+  .ac3 .ideas {
+    margin: 13px 0;
+  }
+  .ac3 .generate,
+  .ac3 footer {
+    padding: 9px 14px;
+  }
+  .ac3 .listen button,
+  .ac3 .takes button {
+    padding: 6px 8px;
+  }
+}
