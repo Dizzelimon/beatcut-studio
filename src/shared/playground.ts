@@ -100,6 +100,33 @@ function edit(name: string, description: string, props: Record<string, Schema>, 
 
 export const tools: Tool[] = [
   tool(
+    'analyze',
+    'Measure a real unnormalized render. Returns LUFS, sample peaks, stereo, phase, bands, optional spectrogram in dB, dynamics and musical repetition.',
+    'read',
+    { trackId: id, beat, beats: num(1, 32), spectrum: flag },
+  ),
+  tool('analyze_asset', 'Assess local recording BPM, key, groove, energy and spectrum.', 'read', { assetId: id }, [
+    'assetId',
+  ]),
+  tool('audio_excerpt', 'With user confirmation send up to 6 seconds of WAV to the client.', 'save', {
+    beat,
+    beats: num(1, 6),
+    trackId: id,
+  }),
+  edit(
+    'smart_mix',
+    'Audible mix measured before/after. Optional kick and bass track IDs for sidechain, vocal space, corrective EQ and level.',
+    { kickId: id, bassId: id, vocalId: id, beat, beats: num(1, 32), strength: unit, headroom: flag, clarity: flag },
+  ),
+  edit(
+    'freeze',
+    'Print a track with effects as a new WAV track, mute the original; use thaw to restore.',
+    { trackId: id },
+    ['trackId'],
+  ),
+  edit('thaw', 'Remove a freeze print and restore the original.', { trackId: id }, ['trackId']),
+
+  tool(
     'catalog',
     'List available presets, genres, sounds, project assets, pads and patterns. No file paths.',
     'read',

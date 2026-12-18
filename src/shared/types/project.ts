@@ -155,6 +155,7 @@ export interface AudioClip {
 }
 
 export interface Track {
+  frozenSource?: { id: string; muted: boolean; solo: boolean };
   id: string;
   name: string;
   type: TrackType;

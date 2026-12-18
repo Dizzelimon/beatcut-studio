@@ -66,6 +66,11 @@ export function Guard() {
         {request.client} · {request.name}
       </h2>
       <p>{changed.length ? 'Дорожки · ' + changed.join(', ') : 'Проверь действие перед подтверждением'}</p>
+      {request.name === 'audio_excerpt' && (
+        <p className="text-amber-300">
+          Агент получит до 6 секунд звука в формате WAV. Клиент может отправить его своей облачной модели.
+        </p>
+      )}
       <pre className="max-h-40 overflow-auto rounded-lg p-2 text-xs bg-bg my-3 whitespace-pre-wrap break-all">
         {JSON.stringify(request.args, null, 2).slice(0, 3200)}
       </pre>

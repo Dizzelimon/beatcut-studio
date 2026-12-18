@@ -5,6 +5,17 @@ import { exportMidiFile } from '@audio/MidiFileIO';
 import { renderProjectToWav } from '@audio/WavExporter';
 import { bundleCurrentProject, exportProjectVideoMp4 } from '../services/projectService';
 export async function writeExport(p: Project, r: Request, signal: AbortSignal) {
+  if (r.name === 'audio_excerpt') {
+    const { encodeWav16 } = await import('@audio/WavExporter');
+    const audio = await (
+      await import('./analysis')
+    ).excerpt(p, { ...r.args, beats: Math.min(Number(r.args.beats ?? 4), 6) });
+    signal.throwIfAborted();
+    const bytes = encodeWav16(audio, false);
+    let text = '';
+    for (let i = 0; i < bytes.length; i += 16000) text += String.fromCharCode(...bytes.slice(i, i + 16000));
+    return btoa(text);
+  }
   const { format, clipId, master } = r.args;
   if (format === 'midi') {
     const midi = required(lookup(p, clipId).clip.midiData, 'MIDI-клип');

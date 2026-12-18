@@ -15,6 +15,7 @@ export async function execute(r: Request, signal: AbortSignal): Promise<unknown>
   const tool = checkTool(name, args, r.mode);
   signal.throwIfAborted();
   const { project: p } = projects.getState();
+  if (name === 'analyze' || name === 'analyze_asset') return (await import('./analysis')).analyze(p, r, signal);
   if (name === 'catalog') return catalog(p, args);
   if (tool.access === 'save') {
     if (room.getState().busy) throw Error('Студия занята');

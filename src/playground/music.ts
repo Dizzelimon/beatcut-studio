@@ -324,6 +324,11 @@ export async function makeMusic(draft: Draft, r: Request, signal: AbortSignal) {
         evaluation: song.evaluation,
       };
     }
+    case 'freeze':
+    case 'thaw':
+      return (await import('./analysis')).freeze(draft, r, signal);
+    case 'smart_mix':
+      return (await import('./analysis')).mix(draft, r, signal);
     default:
       throw Error('Нет команды');
   }

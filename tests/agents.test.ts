@@ -101,3 +101,22 @@ test('MIDI edits are atomic, preserve slide intervals and reject malformed chang
   const presets = (await call('catalog', { kind: 'sounds' })) as { total: number };
   assert.equal(presets.total, 157);
 });
+test('Spectrum locates a tone and stereo analysis detects mono cancellation', async () => {
+  const { measure } = await import('../src/playground/analysis');
+  const left = Float32Array.from({ length: 44100 }, (_, i) => 0.3 * Math.sin((2 * Math.PI * 440 * i) / 44100));
+  const right = left.map((x) => -x);
+  const report = measure(
+    {
+      getChannelData: (i: number) => (i ? right : left),
+      length: left.length,
+      sampleRate: 44100,
+      numberOfChannels: 2,
+    } as AudioBuffer,
+    true,
+  );
+  assert(Math.abs(report.dominantHz - 440) < 12);
+  assert(report.bands.mid > 0.95);
+  assert(report.monoLossDb < -60);
+  assert.equal(report.correlation, -1);
+  assert.equal(report.spectrum?.length, 40);
+});

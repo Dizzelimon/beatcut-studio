@@ -135,7 +135,10 @@ export class BeatCutServer {
         ac.signal,
       );
       result({
-        content: [{ type: 'text', text: reply.ok ? JSON.stringify(reply.data) : reply.error }],
+        content:
+          name === 'audio_excerpt' && reply.ok && typeof reply.data === 'string'
+            ? [{ type: 'audio', data: reply.data, mimeType: 'audio/wav' }]
+            : [{ type: 'text', text: reply.ok ? JSON.stringify(reply.data) : reply.error }],
         isError: !reply.ok,
       });
     } catch (e) {
