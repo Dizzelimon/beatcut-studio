@@ -48,6 +48,7 @@ export interface ExportOptions {
   sampleRate: 44100 | 48000;
   tailSeconds: number;
   normalize: ExportLoudnessMode;
+  master?: boolean;
   range?: { startBeat: number; endBeat: number };
 }
 
