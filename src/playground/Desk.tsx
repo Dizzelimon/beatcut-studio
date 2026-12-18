@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AudioLines, Bot, Command, Headphones, Search, X } from 'lucide-react';
+import { Samples } from './Samples';
 import { Playground } from './Panel';
 import { useUIStore, type DrawerTab } from '@store/useUIStore';
 import { useProjectStore } from '@store/useProjectStore';
@@ -146,7 +147,11 @@ function Meter({ data }: { data: Report }) {
                   style={{
                     height: 3,
                     background:
-                      'hsl(' + (265 - 100 * Math.max(0, 1 + value / 58)) + ' 85% ' + Math.max(7, 78 + value) + '%)',
+                      'hsl(' +
+                      (265 - 100 * Math.max(0, 1 + value / 58)) +
+                      ' 85% ' +
+                      Math.max(7, 78 + value) +
+                      '%)',
                   }}
                 />
               ))}
@@ -252,8 +257,8 @@ function Sound() {
       <hr className="border-line" />
       <h2>Улучшить звучание всего проекта</h2>
       <p>
-        Сравни громкость и баланс до и после. Сведение учитывает названия дорожек, совпадения бочки и баса, запас по
-        уровню и наличие вокала.
+        Сравни громкость и баланс до и после. Сведение учитывает названия дорожек, совпадения бочки и баса, запас
+        по уровню и наличие вокала.
       </p>
       <div className="flex items-center gap-3">
         <input
@@ -309,6 +314,7 @@ export function Desk() {
     ['Подключить Codex или Antigravity · MCP', () => show(1)],
     ['Спектрограмма, LUFS, сведение, заморозка', () => show(2)],
     ['Локальная модель · Ollama и LM Studio', () => show(3)],
+    ['Папка звуков, нарезка и гранулярный синтез', () => show(4)],
     ['Создать трек · AutoComposer', () => openComposer()],
     ['Музыка по примеру', () => openComposer({ kind: 'example' })],
     ['Синтезатор и Piano Roll', () => tabTo('instrument')],
@@ -344,7 +350,7 @@ export function Desk() {
   ];
   const items = commands.filter(([label]) => label.toLowerCase().includes(filter.toLowerCase()));
   function choose(command: (typeof commands)[number]) {
-    if (commands.indexOf(command) > 2) close();
+    if (commands.indexOf(command) > 3) close();
     void command[1]();
   }
   return (
@@ -360,7 +366,7 @@ export function Desk() {
         </button>
       </header>
       <nav className="flex gap-1">
-        {['Команды', 'Агенты', 'Звучание', 'Модели'].map((l, i) => (
+        {['Команды', 'Агенты', 'Звучание', 'Модели', 'Сэмплы'].map((l, i) => (
           <button key={i} aria-pressed={tab === i} onClick={() => show(i)}>
             {i === 0 ? (
               <Command size={15} />
@@ -377,7 +383,9 @@ export function Desk() {
       </nav>
       <div className="bc-desk-area">
         {open &&
-          (tab === 1 ? (
+          (tab === 4 ? (
+            <Samples />
+          ) : tab === 1 ? (
             <Playground />
           ) : tab === 2 ? (
             <Sound />

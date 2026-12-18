@@ -105,6 +105,26 @@ function edit(name: string, description: string, props: Record<string, Schema>, 
 }
 
 export const tools: Tool[] = [
+  edit(
+    'sampler',
+    'Make new project sounds from a sample up to 30s. Slice by transients or equal grid. Optional empty Jam Pads only. Grains use a seeded stereo cloud.',
+    {
+      assetId: id,
+      action: pick('slice', 'grains', 'stretch', 'reverse'),
+      position: unit,
+      spread: unit,
+      grainMs: num(12, 400),
+      seconds: num(0.1, 12),
+      pitch: num(-12, 12),
+      ratio: num(0.25, 4),
+      grid: flag,
+      count: int(2, 16),
+      seed: int(0, 999999),
+      pads: flag,
+    },
+    ['assetId', 'action'],
+  ),
+
   tool('scene_info', 'Inspect visualizer, keyframes and layers. No file paths or image bytes.', 'read'),
   tool(
     'highlight',

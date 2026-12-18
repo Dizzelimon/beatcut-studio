@@ -216,6 +216,30 @@ export async function makeMusic(draft: Draft, r: Request, signal: AbortSignal) {
       s.updateClip(c.id, { midiData: seq });
       return { notes: seq.notes.length };
     }
+    case 'sampler': {
+      const source = asset();
+      const { transformSound } = await import('@audio/SampleLab');
+      const sounds = await transformSound(
+        buffer(p, source.id, 30),
+        r.args as unknown as import('@audio/SampleLab').LabOptions,
+      );
+      signal.throwIfAborted();
+      const pads = p.jamPads.filter((pad) => !pad.assetId);
+      if (r.args.pads && sounds.length > pads.length)
+        throw Error('Недостаточно свободных пэдов. Выбери меньше частей.');
+      return sounds.map((b, i) => {
+        const title = source.name + ' · ' + String(action) + ' ' + (i + 1);
+        const added = addSound(draft, b, title);
+        if (r.args.pads)
+          s.updateJamPad(pads[i].id, {
+            assetId: added.assetId,
+            label: title.slice(-36),
+            loopBars: Math.max(1, Math.round((b.duration * p.bpm) / 240)),
+            group: null,
+          });
+        return added;
+      });
+    }
     case 'recording': {
       const sound = required(
         RECORDED_SOUNDS.find((x) => x.id === a.soundId),
