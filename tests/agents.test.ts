@@ -144,3 +144,33 @@ test('Pro shortlist makes 20 evaluations for 3 takes in the same tempo, key and 
       [best.resolvedRoot, best.resolvedScale, best.resolvedBpm, 32],
     );
 });
+test('Two clients can branch independently, extend a take, and approve a partial merge', async () => {
+  const p = store.getState().project,
+    trackId = p.tracks[0].id,
+    second = p.tracks[1].id;
+  const v = revision();
+  const a = (await call('track', { trackId, volume: 0.22, revision: v, takeName: 'A' }, 'assist')) as {
+    takeId: string;
+  };
+  const b = (await call(
+    'track',
+    { trackId: second, volume: 0.38, revision: v, takeName: 'B', fromTakeId: a.takeId },
+    'assist',
+    'Antigravity',
+  )) as { takeId: string };
+  assert.equal(store.getState().project, p);
+  assert.equal(revision(), v);
+  assert.equal(room.getState().takes[0].project.tracks[0].volume, 0.22);
+  assert.equal(((await call('takes', {})) as unknown[]).length, 2);
+  const apply = call('apply_take', { revision: v, takeId: b.takeId, trackIds: [second] });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(store.getState().project, p);
+  room.getState().pending!.choose(true);
+  await apply;
+  assert.equal(store.getState().project.tracks[1].volume, 0.38);
+  assert.equal(store.getState().project.tracks[0], p.tracks[0]);
+  store.getState().undo();
+  assert.equal(store.getState().project, p);
+  store.getState().newProject();
+  assert.equal(room.getState().takes.length, 0);
+});

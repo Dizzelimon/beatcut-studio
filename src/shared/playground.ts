@@ -97,14 +97,42 @@ const notes = arr(
 function edit(name: string, description: string, props: Record<string, Schema>, required: string[] = []) {
   return tool(
     name,
-    description + ' Pass revision from project. previewOnly renders without applying.',
+    description +
+      ' Pass revision from project. previewOnly plays locally.' +
+      (name === 'apply_take' || name === 'restore'
+        ? ''
+        : ' Optional takeName saves a draft only. fromTakeId starts that draft from a previous take.'),
     'edit',
-    { revision: int(1, 2147483647), previewOnly: flag, ...props },
+    {
+      revision: int(1, 2147483647),
+      previewOnly: flag,
+      ...(name === 'apply_take' || name === 'restore' ? {} : { takeName: str(48), fromTakeId: id }),
+      ...props,
+    },
     ['revision', ...required],
   );
 }
 
 export const tools: Tool[] = [
+  tool(
+    'takes',
+    'List sandbox drafts with their available track IDs, or inspect a draft. Drafts are temporary.',
+    'read',
+    { takeId: id },
+  ),
+  tool(
+    'listen_take',
+    'Play a level-matched excerpt on the desktop only. Omit takeId for live project.',
+    'control',
+    { takeId: id, beat, beats: int(1, 32) },
+  ),
+  edit(
+    'apply_take',
+    'Propose one whole take or a list of tracks from it. Always needs approval. Matching track IDs are replaced.',
+    { takeId: id, trackIds: arr(id, 64) },
+    ['takeId'],
+  ),
+
   edit(
     'sampler',
     'Make new project sounds from a sample up to 30s. Slice by transients or equal grid. Optional empty Jam Pads only. Grains use a seeded stereo cloud.',

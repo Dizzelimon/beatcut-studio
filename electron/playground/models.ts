@@ -71,7 +71,8 @@ export async function localModel(input: ModelInput) {
   const content = String(json.choices?.[0]?.message?.content ?? '');
   const result = JSON.parse(content.substring(content.indexOf('{'), content.lastIndexOf('}') + 1));
   if (!choices.some((t) => t.name === result.name)) throw Error('Нет подходящей команды');
-  const args = { ...result.args, revision: 1, previewOnly: false };
+  const { takeName, fromTakeId, ...fields } = result.args ?? {};
+  const args = { ...fields, revision: 1, previewOnly: false };
   checkTool(result.name, args, 'assist');
   return { name: result.name, args };
 }

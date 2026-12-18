@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { clients, type LinkState } from '../shared/playground';
+import { Takes } from './Takes';
 import { History } from './Guard';
 import { stopAll } from './session';
 export function Playground() {
@@ -38,8 +39,8 @@ export function Playground() {
         </button>
       </div>
       <p className="text-mute">
-        Дай агентам доступ к открытой студии на этом ПК. По умолчанию подключение выключено. Каждый клиент получит
-        свой ключ.
+        Доступ действует для открытого проекта на этом ПК. При смене проекта MCP отключится. У каждого клиента свой
+        ключ.
       </p>
       {state.running && (
         <>
@@ -80,7 +81,7 @@ export function Playground() {
           <p className="text-emerald-300">● {state.url}</p>
           <p>
             Подключение запишет настройки MCP в конфигурацию клиента. Прежний файл сохранится рядом с ним как .bak.
-            Для ручной настройки нажми «Копировать».
+            В конфигурации есть личный ключ. Для ручной настройки нажми «Копировать».
           </p>
           {clients.map((c) => (
             <div key={c} className="flex gap-2 items-center bg-bg rounded-lg p-3">
@@ -119,6 +120,29 @@ export function Playground() {
           </button>
         </>
       )}
+      <Takes />
+      <details>
+        <summary className="cursor-pointer font-semibold">Два агента и управление с телефона</summary>
+        <div className="mt-2 space-y-2">
+          <p>
+            Попроси агента прочитать project и передать takeName при правке. Его вариант появится здесь отдельно.
+            Второй агент может развить его через fromTakeId. Для правок в самом проекте сначала зарезервируйте
+            разные дорожки.
+          </p>
+          <p>
+            Оставь ПК включённым. В ChatGPT на ПК открой Settings → Connections → Control this PC, отсканируй
+            QR-код телефоном и выбери этот компьютер для задачи.
+          </p>
+          <p>
+            В Antigravity открой Settings → Application → Enable Remote Control. На телефоне зайди на
+            antigravity.google.com с той же учётной записью и выбери ПК.
+          </p>
+          <p>
+            Доступ зависит от клиента и аккаунта. Подтверждение правок остаётся в BeatCut на ПК. Не открывай порт
+            MCP в интернет и не отправляй ключи в чат.
+          </p>
+        </div>
+      </details>
       <History />
       <p role="status" className="break-words text-amber-200">
         {note}

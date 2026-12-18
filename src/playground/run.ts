@@ -3,7 +3,7 @@ import { useUIStore } from '@store/useUIStore';
 import { useTransportStore } from '@store/useTransportStore';
 import { checkTool, type Request, type Reply } from '../shared/playground';
 import { catalog } from './music';
-import { approve, room, team, transaction, cooperate, play } from './session';
+import { approve, room, team, transaction, cooperate, play, findTake, listTakes, audition } from './session';
 import { lookup, required } from './editor';
 let rev = 1;
 projects.subscribe((s, old) => {
@@ -16,6 +16,23 @@ export async function execute(r: Request, signal: AbortSignal): Promise<unknown>
   signal.throwIfAborted();
   const { project: p } = projects.getState();
   if (name === 'analyze' || name === 'analyze_asset') return (await import('./analysis')).analyze(p, r, signal);
+  if (name === 'takes') return listTakes(args.takeId);
+  if (name === 'listen_take') {
+    if (room.getState().busy) throw Error('Студия занята');
+    room.setState({ busy: 'Прослушивание' });
+    try {
+      return {
+        playing: await audition(
+          args.takeId ? findTake(args.takeId).project : p,
+          signal,
+          Number(args.beat ?? 0),
+          Number(args.beats ?? 12),
+        ),
+      };
+    } finally {
+      room.setState({ busy: undefined });
+    }
+  }
   if (name === 'scene_info') return (await import('./video')).describe(p.visualizer);
   if (name === 'highlight') return (await import('./video')).highlight(p, args, signal);
   if (name === 'catalog') return catalog(p, args);

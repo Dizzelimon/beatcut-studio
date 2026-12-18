@@ -9,6 +9,10 @@ export function Guard() {
   const pending = room((s) => s.pending),
     busy = room((s) => s.busy),
     dialog = useRef<HTMLDialogElement>(null);
+  const latest = room((s) => s.takes[0]);
+  useEffect(() => {
+    if (latest) toast.info(latest.client + ' · «' + latest.name + '» готов. Сравнить — Ctrl+K → Агенты.');
+  }, [latest]);
   const [error, setError] = useState('');
   useEffect(() => {
     const el = dialog.current;
@@ -35,7 +39,10 @@ export function Guard() {
         if (s.pending !== pending) ac.abort();
       });
     try {
-      if (!(await audition(p, ac.signal))) setError('В этом варианте пока нет звука');
+      const args = pending?.request.args;
+      const start = typeof args?.beat === 'number' ? args.beat : undefined;
+      if (!(await audition(p, ac.signal, start, Math.min(32, Number(args?.beats ?? 12)))))
+        setError('В этом варианте пока нет звука');
     } catch {
       setError('Участок не удалось прослушать');
     } finally {
@@ -66,6 +73,14 @@ export function Guard() {
         {request.client} · {request.name}
       </h2>
       <p>{changed.length ? 'Дорожки · ' + changed.join(', ') : 'Проверь действие перед подтверждением'}</p>
+      {request.name === 'apply_take' && (
+        <p className="text-amber-300">
+          {request.args.trackIds
+            ? 'Заменить или добавить выбранные дорожки'
+            : 'Заменить текущую аранжировку целиком'}{' '}
+          · {after.bpm} BPM · {after.tracks.length} дорожек
+        </p>
+      )}
       {request.name === 'audio_excerpt' && (
         <p className="text-amber-300">
           Агент получит до 6 секунд звука в формате WAV. Клиент может отправить его своей облачной модели.

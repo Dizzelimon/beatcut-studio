@@ -199,8 +199,10 @@ function withProjectDefaults(project: Project): Project {
   };
 }
 
-function pruneBuffersFromState(project: Project, past: Project[], future: Project[]): void {
-  const keep = new Set<string>();
+// Short-lived drafts may refer to buffers absent from the undo stack.
+export const pinnedTakeBuffers = new Set<string>();
+export function pruneBuffersFromState(project: Project, past: Project[], future: Project[]): void {
+  const keep = new Set(pinnedTakeBuffers);
   for (const snapshot of [project, ...past, ...future]) {
     for (const asset of snapshot.assets) keep.add(asset.id);
   }
