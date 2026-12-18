@@ -2,7 +2,8 @@ import { useProjectStore as projects } from '@store/useProjectStore';
 import { useUIStore } from '@store/useUIStore';
 import { useTransportStore } from '@store/useTransportStore';
 import { checkTool, type Request, type Reply } from '../shared/playground';
-import { team, transaction, cooperate, play } from './session';
+import { catalog } from './music';
+import { approve, room, team, transaction, cooperate, play } from './session';
 import { lookup, required } from './editor';
 let rev = 1;
 projects.subscribe((s, old) => {
@@ -14,6 +15,19 @@ export async function execute(r: Request, signal: AbortSignal): Promise<unknown>
   const tool = checkTool(name, args, r.mode);
   signal.throwIfAborted();
   const { project: p } = projects.getState();
+  if (name === 'catalog') return catalog(p, args);
+  if (tool.access === 'save') {
+    if (room.getState().busy) throw Error('Студия занята');
+    room.setState({ busy: 'Экспорт' });
+    try {
+      await approve(r, p, p, signal);
+      if (projects.getState().project !== p) throw Error('Проект изменился');
+      signal.throwIfAborted();
+      return await (await import('./output')).writeExport(p, r, signal);
+    } finally {
+      room.setState({ busy: undefined });
+    }
+  }
   if (tool.access === 'edit') return transaction(r, signal, revision);
   if (name === 'team') return team();
   if (name === 'collaborate') return cooperate(r);

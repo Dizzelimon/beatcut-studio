@@ -432,9 +432,7 @@ export function scheduleMidiNoteAt(
   sample?: AudioBuffer,
   previousMidi?: number,
 ): () => void {
-  const lightPatch: InstrumentPatch = (instPatch.unison ?? 1) > 2
-    ? { ...instPatch, unison: 2 }
-    : instPatch;
+  const lightPatch = instPatch;
   const release = clamp(lightPatch.releaseMs / 1000, 0.012, 0.75);
   const start = Math.max(ctx.currentTime, whenSec);
   const endVoice = scheduleVoice(ctx, destination, note, lightPatch, start, Math.max(0.03, durationSec), release, sample, previousMidi, clamp((lightPatch.portamentoMs??0)/1000,0,.4));
@@ -578,7 +576,7 @@ function scheduleVoice(
     filter.frequency.exponentialRampToValueAtTime(baseCutoff, stop);
   }
 
-  const unisonCount = Math.round(clamp(instPatch.unison ?? 1, 1, 5));
+  const unisonCount = Math.round(clamp(instPatch.unison ?? 1, 1, 16));
   const unisonDetune = clamp(instPatch.unisonDetune ?? 12, 0, 50);
   const fmAmount = clamp(instPatch.fmAmount ?? 0, 0, 1);
   const fmRatio = clamp(instPatch.fmRatio ?? 2, 0.5, 8);

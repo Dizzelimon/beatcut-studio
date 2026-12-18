@@ -81,3 +81,23 @@ test('Two clients through HTTP can hand off tasks and cannot overwrite a manual 
   await assert.rejects(send('Codex', 'song_settings', { revision: stale, name: 'Lost' }));
   assert.equal(store.getState().project.name, 'Manual');
 });
+test('MIDI edits are atomic, preserve slide intervals and reject malformed changes', async () => {
+  const trackId = store.getState().project.tracks[0].id;
+  const write = (name: string, args: Request['args']) => call(name, { revision: revision(), ...args });
+  const notes = [{ midi: 60, velocity: 0.72, startStep: 0, lengthSteps: 4, slideTo: 62 }];
+  await write('write_midi', { trackId, notes, bars: 1 });
+  const p = store.getState().project,
+    clipId = p.tracks[0].clips.at(-1)!.id;
+  await assert.rejects(write('notes', { action: 'add', clipId, notes: [{ ...notes[0], startStep: 15 }] }));
+  assert.equal(store.getState().project, p);
+  await write('notes', { action: 'transpose', semitones: -5, clipId });
+  const seq = () => store.getState().project.tracks[0].clips.at(-1)!.midiData!;
+  assert.equal(seq().notes[0].slideTo, 57);
+  assert.equal(seq().notes[0].midi, 55);
+  await write('synth', { clipId, oscillator: { wave: 'square' }, unison: 16 });
+  assert.equal(seq().patch.unison, 16);
+  store.getState().undo();
+  assert.equal(seq().patch.oscillators[0].wave, 'triangle');
+  const presets = (await call('catalog', { kind: 'sounds' })) as { total: number };
+  assert.equal(presets.total, 157);
+});

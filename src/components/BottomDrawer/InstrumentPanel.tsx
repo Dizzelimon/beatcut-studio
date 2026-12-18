@@ -54,7 +54,7 @@ const PARAMETERS: readonly [PatchNumber, string, number, number, number, number]
 ];
 
 const PRO_DSP_PARAMETERS: readonly [PatchNumber, string, number, number, number, number][] = [
-  ['unison', 'Унисон (голоса)', 1, 5, 1, 1],
+  ['unison', 'Унисон (голоса)', 1, 16, 1, 1],
   ['unisonDetune', 'Разброс · центы', 0, 50, 1, 12],
   ['subLevel', 'Саб-генератор', 0, 1, .02, 0],
   ['noiseLevel', 'Шум / дыхание', 0, .6, .01, 0],

@@ -129,7 +129,7 @@ export async function makeEdit(draft: Draft, r: Request, signal: AbortSignal) {
     }
     default:
       signal.throwIfAborted();
-      throw Error('Нет команды');
+      return (await import('./music')).makeMusic(draft, r, signal);
   }
   return {};
 }

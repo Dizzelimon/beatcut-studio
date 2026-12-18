@@ -1,0 +1,34 @@
+import type { Request } from '../shared/playground';
+import type { Project } from '@shared/types/project';
+import { lookup, required } from './editor';
+import { exportMidiFile } from '@audio/MidiFileIO';
+import { renderProjectToWav } from '@audio/WavExporter';
+import { bundleCurrentProject, exportProjectVideoMp4 } from '../services/projectService';
+export async function writeExport(p: Project, r: Request, signal: AbortSignal) {
+  const { format, clipId, master } = r.args;
+  if (format === 'midi') {
+    const midi = required(lookup(p, clipId).clip.midiData, 'MIDI-клип');
+    const url = URL.createObjectURL(
+      new Blob([exportMidiFile(midi.notes, p.bpm, midi.name).buffer as ArrayBuffer], { type: 'audio/midi' }),
+    );
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'BeatCut.mid';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    return { requested: 'MIDI download' };
+  }
+  if (format === 'project') {
+    await bundleCurrentProject();
+    return { requested: 'Project ZIP. Check the studio notification.' };
+  }
+  if (format === 'mp4') {
+    await exportProjectVideoMp4();
+    return { requested: 'Video export. Check the studio notification.' };
+  }
+  const wav = await renderProjectToWav(p, { normalize: master ? 'lufs14' : 'peak', master: !!master });
+  signal.throwIfAborted();
+  const res = await (format === 'mp3' ? window.bcut.exportMp3 : window.bcut.exportWav)(wav, p.name);
+  if (!res.ok) throw Error(res.error.code);
+  return { saved: true, format };
+}
