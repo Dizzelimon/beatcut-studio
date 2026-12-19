@@ -64,7 +64,10 @@ export function WelcomePanel() {
           </div>
         )}
 
-        <h1 className="text-3xl font-bold tracking-tight">Что соберём?</h1>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-3xl font-bold tracking-tight">Что соберём?</h1>
+          <button onClick={()=>window.dispatchEvent(new Event('beatcut:desk'))} className="flex items-center gap-2 rounded-xl bg-panel2 border border-accent/40 px-4 py-2 text-sm text-ink hover:border-accent"><Sparkles size={16} className="text-accent"/> AI Playground <kbd className="text-xs text-mute">Ctrl + K</kbd></button>
+        </div>
 
         {!hideAutoBanner && (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-accent/50 bg-gradient-to-r from-accent/15 via-panel to-emerald-500/10 p-4">
@@ -73,7 +76,7 @@ export function WelcomePanel() {
               <div>
                 <div className="flex items-center gap-2">
                   <span className="text-base font-extrabold text-ink">Создать трек автоматически</span>
-                  <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-bold text-white">AutoComposer 3.0</span>
+                  <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-bold text-white">AutoComposer 4.0</span>
                 </div>
                 <p className="mt-0.5 text-xs text-mute">
                   Начни с жанра, своего ритма или записи. Сравни три версии, выбери лучшие партии и продолжи на дорожках.

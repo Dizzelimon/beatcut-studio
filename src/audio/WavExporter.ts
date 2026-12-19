@@ -3,7 +3,7 @@ import type { ExportLoudnessMode, ExportOptions } from '@shared/types/audio';
 import type { Project } from '@shared/types/project';
 import { AudioEngine, createMasterBus, createSendAndGroupBuses } from './AudioEngine';
 import { measureBufferLufs } from './dsp/LufsMeter';
-import { createInstrumentFxBus, portamentoFrom, scheduleMidiNoteAt } from './InstrumentEngine';
+import { createInstrumentFxBus, performanceNotes, portamentoFrom, sampleVoice, scheduleMidiNoteAt } from './InstrumentEngine';
 import { startClipVoice } from './ClipVoice';
 import { EffectChain } from './dsp/EffectChainPlaceholder';
 import { getStretchedClipBuffer, prepareStretchedProjectBuffers } from './StretchedBufferCache';
@@ -172,25 +172,27 @@ export async function renderProjectToBuffer(
         const fxBus = createInstrumentFxBus(ctx, chain.input, clip.midiData.patch);
         const stepBeats = clip.midiData.stepBeats ?? 0.25;
         const loopBeats = clip.midiData.bars * 16 * stepBeats;
+        const performance = performanceNotes(clip.midiData);
         const sample = clip.midiData.patch.sampleAssetId
           ? engine.getBuffer(clip.midiData.patch.sampleAssetId)
           : undefined;
         const maxReps = Math.ceil(clip.durationBeats / loopBeats);
         for (let rep = 0; rep < maxReps; rep++) {
           const repStart = clip.startBeat + rep * loopBeats;
-          for (const note of clip.midiData.notes) {
+          for (const note of performance) {
             const noteBeat = repStart + note.startStep * stepBeats;
             if (noteBeat < rangeStart || noteBeat >= Math.min(endBeat, clipEnd)) continue;
             const durBeats = Math.min(note.lengthSteps * stepBeats, clipEnd - noteBeat, endBeat - noteBeat);
+            const voice = sampleVoice(clip.midiData.patch, note, sample, id => engine.getBuffer(id));
             scheduleMidiNoteAt(
               ctx,
               fxBus.input,
               note,
-              clip.midiData.patch,
+              voice.patch,
               (noteBeat - rangeStart) * spb,
               Math.max(0.03, durBeats * spb),
-              note.sampleVariantId ? engine.getBuffer(note.sampleVariantId) ?? sample : sample,
-              portamentoFrom(clip.midiData.notes,note,clip.midiData.patch),
+              voice.sample,
+              portamentoFrom(performance,note,clip.midiData.patch),
             );
           }
         }

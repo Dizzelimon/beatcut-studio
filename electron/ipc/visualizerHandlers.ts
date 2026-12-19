@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { IPC, type ExportAudioResult, type IpcResult, type VisualizerExportSetup } from '../../src/shared/types/ipc';
 import { VISUAL_ASPECTS, VISUAL_EXPORT_MAX_SECONDS, visualDimensions } from '../../src/shared/visualizer';
-import { resolveFfmpegPath } from './mediaHandlers';
+import { resolveFfmpegPath, isAuthorizedMediaPath } from './mediaHandlers';
 import { detectHardwareVideoEncoder, removeRenderFiles, startVisualizerEncoder } from './visualizerEncoding';
 
 interface RenderJob {
@@ -40,6 +40,9 @@ function validSetup(options: VisualizerExportSetup): boolean {
   if (options.frameFormat !== undefined && options.frameFormat !== 'jpeg' && options.frameFormat !== 'png' && options.frameFormat !== 'rawvideo') return false;
   if (options.backgroundVideo) {
     const bg = options.backgroundVideo;
+    if (bg.timeline && (!Array.isArray(bg.timeline.segments) || !Number.isFinite(bg.timeline.duration)
+      || bg.timeline.duration < 0 || bg.timeline.duration > VISUAL_EXPORT_MAX_SECONDS + .01
+      || bg.timeline.segments.some(s => !s || typeof s.filePath !== 'string' || !isAuthorizedMediaPath(s.filePath)))) return false;
     if (typeof bg.path !== 'string' || !bg.path.trim() || (bg.fit !== 'cover' && bg.fit !== 'contain')
       || !Number.isFinite(bg.dim) || !Number.isFinite(bg.blur) || typeof bg.loop !== 'boolean') return false;
   }
@@ -110,6 +113,9 @@ export function registerVisualizerHandlers() {
       });
       if (canceled || !filePath || sender.isDestroyed()) return failure('Экспорт отменён.', 'CANCELLED');
       const target = /\.mp4$/i.test(filePath) ? filePath : filePath + '.mp4';
+      const inputs = options.backgroundVideo?.timeline?.segments.map(s => s.filePath) ?? [options.backgroundVideo?.path];
+      if (inputs.some(p => p && path.resolve(p).toLowerCase() === path.resolve(target).toLowerCase()))
+        return failure('Сохрани результат под другим именем, чтобы оставить исходник.', 'WRITE_FAILED');
       workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'beatcut-viz-'));
       const audio = path.join(workspace, 'mix.wav');
       await fs.writeFile(audio, options.wav);

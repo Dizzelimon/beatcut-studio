@@ -2,6 +2,21 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import { IPC, type BeatCutApi } from '../src/shared/types/ipc';
 
 const api: BeatCutApi = {
+  studio: {
+    model: (input) => ipcRenderer.invoke('studio:local', input),
+    state: () => ipcRenderer.invoke('studio:link', 'state'),
+    configure: (enabled, mode, rotate) => ipcRenderer.invoke('studio:link', 'configure', enabled, mode, rotate),
+    config: (client, install) => ipcRenderer.invoke('studio:link', 'config', install, null, false, client),
+    handle(run, cancel) {
+      const start = (_: Electron.IpcRendererEvent, req: import('../src/shared/playground').Request) => {
+        void run(req).then(result => ipcRenderer.send('studio:reply', req.id, result));
+      };
+      const stop = (_: Electron.IpcRendererEvent, id: string) => cancel(id);
+      ipcRenderer.on('studio:run', start);
+      ipcRenderer.on('studio:cancel', stop);
+      return () => { ipcRenderer.off('studio:run', start); ipcRenderer.off('studio:cancel', stop); };
+    },
+  },
   pickMediaFiles: (multiple) => ipcRenderer.invoke(IPC.mediaPickFiles, multiple),
   getPathForFile: (file: File) => {
     try {
@@ -42,3 +57,4 @@ const api: BeatCutApi = {
 };
 
 contextBridge.exposeInMainWorld('bcut', api);
+

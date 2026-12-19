@@ -13,6 +13,7 @@ import {
 } from '@audio/InstrumentEngine';
 import { RECORDED_SOUNDS, SOUND_CATEGORIES } from '@audio/recordedCatalog';
 import { detectSampleRoot } from '@audio/SamplePitch';
+import { InstrumentLab } from './InstrumentLab';
 import { useInstrumentVoices } from './useInstrumentVoices';
 import { encodeWav16 } from '@audio/WavExporter';
 import { getScaleNotesInRange, getScalePitchClasses, midiToNoteName, scaleDegreeToMidi } from '@audio/dsp/MusicTheory';
@@ -54,7 +55,7 @@ const PARAMETERS: readonly [PatchNumber, string, number, number, number, number]
 ];
 
 const PRO_DSP_PARAMETERS: readonly [PatchNumber, string, number, number, number, number][] = [
-  ['unison', 'Унисон (голоса)', 1, 5, 1, 1],
+  ['unison', 'Унисон (голоса)', 1, 16, 1, 1],
   ['unisonDetune', 'Разброс · центы', 0, 50, 1, 12],
   ['subLevel', 'Саб-генератор', 0, 1, .02, 0],
   ['noiseLevel', 'Шум / дыхание', 0, .6, .01, 0],
@@ -253,7 +254,7 @@ export function InstrumentPanel({ active }: { active: boolean }) {
     const unsubNotes = webMidiController.subscribe((ev) => {
       if (!active) return;
       if (ev.type === 'noteon') {
-        press(`midi-${ev.midi}`, ev.midi);
+        press(`midi-${ev.midi}`, ev.midi, ev.velocity);
       } else {
         release(`midi-${ev.midi}`);
       }
@@ -380,7 +381,7 @@ export function InstrumentPanel({ active }: { active: boolean }) {
     if (!id) {
       const oscillators = initialSequence().patch.oscillators;
       setSequence((value) => ({ ...value, patch: {
-        ...value.patch, sampleAssetId: null,
+        ...value.patch, sampleAssetId: null, zones: undefined, wavetable: undefined,
         oscillators: value.patch.oscillators.every((osc) => osc.wave === 'off') ? oscillators : value.patch.oscillators,
       } }));
       return;
@@ -394,7 +395,7 @@ export function InstrumentPanel({ active }: { active: boolean }) {
       ...value,
       name: displayName ? displayName.slice(0, 70) : value.name,
       patch: {
-        ...value.patch, sampleAssetId: id, sampleRootMidi: detected ?? 60, sampleLevel: 1, sampleLoop: false,
+        ...value.patch, sampleAssetId: id, zones: undefined, wavetable: undefined, sampleRootMidi: detected ?? 60, sampleLevel: 1, sampleLoop: false,
         oscillators: [{ ...value.patch.oscillators[0], wave: 'off' }, { ...value.patch.oscillators[1], wave: 'off' }],
         attackMs: 3, sustain: 1, releaseMs: 140, filter: 'lowpass', cutoffHz: 18000, resonance: .4, drive: 0,
         filterEnv: 0, unison: 1, subLevel: 0, noiseLevel: 0, fmAmount: 0,
@@ -422,7 +423,7 @@ export function InstrumentPanel({ active }: { active: boolean }) {
   const render = (value = sequence): Promise<AudioBuffer> => {
     const sample = value.patch.sampleAssetId ? engine.getBuffer(value.patch.sampleAssetId) : undefined;
     if (value.patch.sampleAssetId && !sample) throw new Error('Сэмпл для этого инструмента не загружен.');
-    return renderInstrument(value, project.bpm, beatsPerBar, sample);
+    return renderInstrument(value, project.bpm, beatsPerBar, sample, id => engine.getBuffer(id));
   };
 
   const auditionLoop = async (): Promise<void> => {
@@ -1072,11 +1073,13 @@ export function InstrumentPanel({ active }: { active: boolean }) {
                 onChange={(e) => changePatch({ sampleLoop: e.target.checked })} className="accent-accent" /> Повторять сэмпл в ноте</label>
             </>}
           </div>
+          <InstrumentLab patch={sequence.patch} assets={project.assets} change={changePatch}
+            keys={() => { setOctave(4); setScaleLock(false); }} />
           {sequence.patch.oscillators.map((osc, index) => (
             <OscillatorPanel key={index} index={index} osc={osc} update={(settings) => {
               const oscillators: InstrumentPatch['oscillators'] = [...sequence.patch.oscillators];
               oscillators[index] = { ...osc, ...settings };
-              changePatch({ oscillators });
+              changePatch({ oscillators, ...(index === 0 && settings.wave ? { wavetable: undefined } : {}) });
             }} />
           ))}
           <label className="grid gap-1 text-[11px] text-mute">Фильтр

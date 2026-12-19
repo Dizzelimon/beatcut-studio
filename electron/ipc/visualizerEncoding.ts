@@ -1,3 +1,4 @@
+import { timelineGraph } from './timelineEncoding';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import type { VisualizerBackgroundVideo } from '../../src/shared/types/ipc';
@@ -82,23 +83,27 @@ export function startVisualizerEncoder(
     const dimFactor = (1 - dim).toFixed(3);
     const dimFilter = dim > 0 ? `,colorchannelmixer=rr=${dimFactor}:gg=${dimFactor}:bb=${dimFactor}` : '';
 
+    const timeline = backgroundVideo.timeline;
+    const graph = timeline && timelineGraph(timeline.segments, w, h, fps, timeline.duration);
+    const videoInputs = graph?.inputs ?? 1;
     const fgFilter = frameFormat === 'rawvideo'
-      ? `[1:v]setsar=1[fg]`
-      : `[1:v]scale=${w}:${h},setsar=1,format=rgba[fg]`;
+      ? `[${videoInputs}:v]setsar=1[fg]`
+      : `[${videoInputs}:v]scale=${w}:${h},setsar=1,format=rgba[fg]`;
 
     const filterComplex = [
-      `[0:v]${fitFilter},fps=${fps},setsar=1${blurFilter}${dimFilter}[bg]`,
+      ...(graph?.filters ?? []),
+      graph ? `[${graph.label}]setsar=1${blurFilter}${dimFilter}[bg]` : `[0:v]${fitFilter},fps=${fps},setsar=1${blurFilter}${dimFilter}[bg]`,
       fgFilter,
       `[bg][fg]overlay=0:0:shortest=1:format=auto,format=yuv420p[vout]`,
     ].join(';');
 
     args = [
       '-hide_banner', '-loglevel', 'error', '-y',
-      ...bgArgs,
+      ...(graph?.args ?? bgArgs),
       ...pipeInputArgs,
       '-i', audio,
-      '-filter_complex', filterComplex,
-      '-map', '[vout]', '-map', '2:a:0',
+      '-filter_complex_threads', '2', '-filter_complex', filterComplex,
+      '-map', '[vout]', '-map', `${videoInputs + 1}:a:0`,
       ...vCodec,
       '-c:a', 'aac', '-b:a', '256k', '-shortest', '-movflags', '+faststart', output,
     ];

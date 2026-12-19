@@ -1,3 +1,4 @@
+import { videoSegments } from './timeline';
 import { encodeWav16, renderProjectToBuffer } from '@audio/WavExporter';
 import { VISUAL_EXPORT_MAX_SECONDS, visualDimensions, type VisualizerScene } from '@shared/visualizer';
 import type { Project } from '@shared/types/project';
@@ -15,7 +16,7 @@ export interface VisualizerExportProgress {
   totalFrames: number;
 }
 
-function resolveBackgroundVideo(project: Project, scene: VisualizerScene, rangeStartSec: number): VisualizerBackgroundVideo | undefined {
+function resolveBackgroundVideo(project: Project, scene: VisualizerScene, rangeStartSec: number, duration: number): VisualizerBackgroundVideo | undefined {
   const mode = scene.backgroundMode ?? 'color';
   if (mode === 'video' && scene.backgroundVideoPath) {
     return {
@@ -28,27 +29,12 @@ function resolveBackgroundVideo(project: Project, scene: VisualizerScene, rangeS
     };
   }
   if (mode === 'timeline') {
-    const assetsById = new Map(project.assets.map((a) => [a.id, a]));
-    for (let t = project.tracks.length - 1; t >= 0; t--) {
-      const track = project.tracks[t];
-      if (track.muted) continue;
-      const sorted = [...track.clips].sort((a, b) => a.startBeat - b.startBeat);
-      for (const clip of sorted) {
-        if (clip.video?.enabled === false) continue;
-        const asset = assetsById.get(clip.assetId);
-        if (asset?.sourceKind === 'video' && asset.originalPath) {
-          const offset = Math.max(0, clip.offsetSeconds + Math.max(0, rangeStartSec - clip.startBeat * 60 / project.bpm));
-          return {
-            path: asset.originalPath,
-            fit: scene.backgroundVideoFit ?? clip.video?.fit ?? 'cover',
-            dim: scene.backgroundVideoDim ?? 0,
-            blur: scene.backgroundVideoBlur ?? 0,
-            loop: scene.backgroundVideoLoop ?? true,
-            startOffsetSeconds: offset,
-          };
-        }
-      }
-    }
+    const segments = videoSegments(project, rangeStartSec, duration);
+    if (segments.length) return {
+      path: segments[0].filePath, fit: scene.backgroundVideoFit ?? 'cover',
+      dim: scene.backgroundVideoDim ?? 0, blur: scene.backgroundVideoBlur ?? 0,
+      loop: false, timeline: { segments, duration },
+    };
   }
   return undefined;
 }
@@ -83,8 +69,23 @@ export async function exportVisualizerVideo(
       range, sampleRate: ui.exportSampleRate, normalize: ui.exportNormalize, tailSeconds: 0,
     });
     signal.throwIfAborted();
+    const stems = new Map<string, ReturnType<typeof offlineVisualSignal>>();
+    const sources = new Set(scene.layers.filter(l => l.visible).map(l => l.sourceTrackId));
+    const selected = project.tracks.filter(t => sources.has(t.id));
+    if (selected.length * audio.length > 38_000_000) {
+      throw new Error('Для отдельных дорожек выдели фрагмент петлёй или выбери «Весь микс» в части слоёв.');
+    }
+    for (const track of selected) {
+      const stem = await renderProjectToBuffer({ ...project, tracks: [{ ...track, muted: false, solo: false }], masterVolume: 1 }, {
+        range: range ?? { startBeat: 0, endBeat: end },
+        sampleRate: ui.exportSampleRate, normalize: 'off', tailSeconds: 0,
+      });
+      signal.throwIfAborted();
+      if (!tracks.includes(track)) for (let ch = 0; ch < stem.numberOfChannels; ch++) stem.getChannelData(ch).fill(0);
+      stems.set(track.id, offlineVisualSignal(stem));
+    }
     const frames = Math.min(options.fps * VISUAL_EXPORT_MAX_SECONDS, Math.ceil(audio.duration * options.fps));
-    const backgroundVideo = resolveBackgroundVideo(project, scene, rangeStartSec);
+    const backgroundVideo = resolveBackgroundVideo(project, scene, rangeStartSec, audio.duration);
     const transparent = Boolean(backgroundVideo);
 
     // Use rawvideo RGBA pipe for both opaque and transparent overlays — eliminates slow PNG/JPEG compression!
@@ -120,10 +121,13 @@ export async function exportVisualizerVideo(
     for (let i = 0; i < frames; i++) {
       signal.throwIfAborted();
       const time = i / options.fps;
+      const data = analysis(time);
+      data.tracks ??= new Map();
+      for (const [id, sample] of stems) data.tracks.set(id, sample(time));
       renderer.draw(
         context,
         scene,
-        analysis(time),
+        data,
         width,
         height,
         time + rangeStartSec,

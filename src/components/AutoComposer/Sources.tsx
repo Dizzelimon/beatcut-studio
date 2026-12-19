@@ -18,7 +18,7 @@ export type SourceProps = {
   busy: (b: boolean) => void;
   stop: () => void;
 };
-type Kind = 'example' | 'hum' | 'midi' | 'sample';
+type Kind = 'groove' | 'tone' | 'form' | 'example' | 'hum' | 'midi' | 'sample';
 export function Sources({ c, patch, files, setFiles, example, busy, stop: stopPreview }: SourceProps) {
   const [info, setInfo] = useState(''),
     [error, setError] = useState(''),
@@ -78,7 +78,22 @@ export function Sources({ c, patch, files, setFiles, example, busy, stop: stopPr
       }
       const buf = await AudioEngine.instance.decode(bytes);
       if (!mounted.current) return;
-      if (kind === 'example') {
+      if (kind === 'groove' || kind === 'form' || kind === 'tone') {
+        const source = listen(buf, bpm);
+        const old = c.reference ?? source.reference;
+        const part =
+          kind === 'tone'
+            ? { air: source.reference.air, low: source.reference.low }
+            : kind === 'form'
+              ? { energy: source.reference.energy, drop: source.reference.drop }
+              : source.timing(bpm);
+        if (kind === 'groove') timing.current = source.timing;
+        patch({
+          reference: { ...old, ...part },
+          [kind === 'form' ? 'followForm' : kind === 'tone' ? 'followTone' : 'followGroove']: true,
+        });
+        setInfo({ tone: 'Окраска', form: 'Форма', groove: 'Ритм' }[kind] + ' · ' + name);
+      } else if (kind === 'example') {
         const a = listen(buf, bpm);
         timing.current = a.timing;
         patch({
@@ -240,7 +255,9 @@ export function Sources({ c, patch, files, setFiles, example, busy, stop: stopPr
                 title={'Акцент ' + (i + 1)}
                 style={{ background: 'rgba(128,101,255,' + (0.14 + 0.8 * v) + ')' }}
                 onClick={() =>
-                  patch({ reference: { ...ref, rhythm: ref.rhythm.map((n, j) => (i === j ? (n > 0.63 ? 0 : 1) : n)) } })
+                  patch({
+                    reference: { ...ref, rhythm: ref.rhythm.map((n, j) => (i === j ? (n > 0.63 ? 0 : 1) : n)) },
+                  })
                 }
               />
             ))}
@@ -258,10 +275,43 @@ export function Sources({ c, patch, files, setFiles, example, busy, stop: stopPr
               </button>
             ))}
           </div>
+          <details>
+            <summary>Влияние примера и другие записи</summary>
+            {(
+              [
+                ['grooveWeight', 'Ритм', 0.8],
+                ['formWeight', 'Момент дропа', 1],
+                ['energyWeight', 'Энергия', 0.55],
+                ['toneWeight', 'Окраска', 1],
+              ] as const
+            ).map(([id, label, initial]) => (
+              <label key={id}>
+                {label} · {Math.round((c[id] ?? initial) * 100)}%
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step=".05"
+                  value={c[id] ?? initial}
+                  onChange={(e) => patch({ [id]: +e.target.value })}
+                />
+              </label>
+            ))}
+            <p>Возьми один признак из другого файла. Темп и тональность останутся прежними.</p>
+            <div className="row">
+              <button onClick={() => choose('groove')}>Ритм</button>
+              <button onClick={() => choose('form')}>Форма</button>
+              <button onClick={() => choose('tone')}>Окраска</button>
+            </div>
+          </details>
           <p>Для трека выбрано {bpm} BPM. Если ритм вдвое медленнее или быстрее, поправь темп.</p>
           <div className="row">
-            <button disabled={bpm < 120} onClick={() => adjustTempo(bpm / 2)}>½ BPM</button>
-            <button disabled={bpm > 100} onClick={() => adjustTempo(bpm * 2)}>×2 BPM</button>
+            <button disabled={bpm < 120} onClick={() => adjustTempo(bpm / 2)}>
+              ½ BPM
+            </button>
+            <button disabled={bpm > 100} onClick={() => adjustTempo(bpm * 2)}>
+              ×2 BPM
+            </button>
             <button
               onClick={() => {
                 timing.current = undefined;

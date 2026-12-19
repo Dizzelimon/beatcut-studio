@@ -6,7 +6,7 @@ import {
 import type { InstrumentNote, InstrumentPatch } from '@shared/types/instrument';
 import type { BeatPattern } from '@shared/types/project';
 export * from '@shared/sound/composer/types';
-export const AUTOCOMPOSER_VERSION = '3.0.0';
+export const AUTOCOMPOSER_VERSION = '4.0.0';
 export interface Reference {
   energy: number[];
   rhythm: number[];
@@ -16,6 +16,11 @@ export interface Reference {
   swing: number;
 }
 export interface CompositionConfig extends Base {
+  player?: 'auto' | 'electronic' | 'guitar' | 'keys' | 'wind' | 'strings';
+  grooveWeight?: number;
+  formWeight?: number;
+  energyWeight?: number;
+  toneWeight?: number;
   memory?: number;
   loop?: boolean;
   skipIntro?: boolean;

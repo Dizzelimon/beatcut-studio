@@ -57,6 +57,7 @@ interface ProjectState {
   endEditGesture: (pointerId?: number) => void;
   batchEdits: (edit: () => void) => void;
 
+  commitDraft: (before: Project, after: Project) => void;
   newProject: () => void;
   insertArrangement: (addition: Project) => void;
   loadProject: (project: Project, filePath: string | null, recovered?: boolean) => void;
@@ -178,7 +179,10 @@ function withProjectDefaults(project: Project): Project {
       name: updateDefaultName(track.name),
       eq: track.eq ?? { ...DEFAULT_TRACK_EQ },
       compressor: track.compressor ?? { ...DEFAULT_TRACK_COMPRESSOR },
-      clips: track.clips.map((clip) => ({ ...clip, name: updateDefaultName(clip.name) })),
+      clips: track.clips.map((clip) => ({
+        ...clip, name: updateDefaultName(clip.name),
+        midiData: isInstrumentSequence(clip.midiData) ? clip.midiData : undefined,
+      })),
     })),
     assets: project.assets.map((asset) => ({
       ...asset,
@@ -195,8 +199,10 @@ function withProjectDefaults(project: Project): Project {
   };
 }
 
-function pruneBuffersFromState(project: Project, past: Project[], future: Project[]): void {
-  const keep = new Set<string>();
+// Short-lived drafts may refer to buffers absent from the undo stack.
+export const pinnedTakeBuffers = new Set<string>();
+export function pruneBuffersFromState(project: Project, past: Project[], future: Project[]): void {
+  const keep = new Set(pinnedTakeBuffers);
   for (const snapshot of [project, ...past, ...future]) {
     for (const asset of snapshot.assets) keep.add(asset.id);
   }
@@ -204,7 +210,7 @@ function pruneBuffersFromState(project: Project, past: Project[], future: Projec
   clearStretchedCacheForAssets(keep);
 }
 
-export const useProjectStore = create<ProjectState>((set, get) => {
+export const createProjectStore = (isolated = false) => create<ProjectState>((set, get) => {
   const initial = withProjectDefaults(createEmptyProject());
   let saved: Project | undefined = initial;
   let pointerId: number | undefined;
@@ -222,7 +228,7 @@ export const useProjectStore = create<ProjectState>((set, get) => {
     const next = withProjectDefaults(project);
     saved = recovered ? undefined : next;
     set((s) => ({ ...emptyHistory, session: s.session + 1, project: next, filePath, dirty: recovered }));
-    useUIStore.getState().setActiveBeatPatternIndex(0);
+    if (!isolated) useUIStore.getState().setActiveBeatPatternIndex(0);
   };
 
   const mutate = (fn: (p: Project) => Project, key?: string): void => {
@@ -241,7 +247,7 @@ export const useProjectStore = create<ProjectState>((set, get) => {
       if (next.assets !== s.project.assets) evicted = true;
       return { project: next, dirty: next !== saved, past, future: [], canUndo: true, canRedo: false };
     });
-    if (evicted) {
+    if (evicted && !isolated) {
       const state = get();
       pruneBuffersFromState(state.project, state.past, state.future);
     }
@@ -275,6 +281,11 @@ export const useProjectStore = create<ProjectState>((set, get) => {
     dirty: false,
     session: 0,
 
+    commitDraft: (before, after) => {
+      if (before !== get().project) throw Error('Проект уже изменился. Запроси свежую версию.');
+      endGesture();
+      mutate(() => after);
+    },
     newProject: () => reset(createEmptyProject(), null),
     loadProject: reset,
     insertArrangement: (addition) => mutate(project => ({
@@ -697,6 +708,8 @@ export const useProjectStore = create<ProjectState>((set, get) => {
     },
   };
 });
+
+export const useProjectStore = createProjectStore();
 
 export function findClipInProject(project: Project, clipId: string): { clip: AudioClip; track: Track } | null {
   return findClip(project, clipId);

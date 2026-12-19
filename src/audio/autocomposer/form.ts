@@ -44,7 +44,8 @@ export function buildArrangement(
   if (c.loop) plan = ['main_theme'];
   else if (bars < 12) plan = drops === 2 ? ['drop', 'second_drop'] : [drops ? 'drop' : 'main_theme'];
   else if (!drops)
-    plan = bars >= 28 ? [first, first === 'verse' ? 'main_theme' : 'verse', rest, 'climax'] : ['verse', 'main_theme'];
+    plan =
+      bars >= 28 ? [first, first === 'verse' ? 'main_theme' : 'verse', rest, 'climax'] : ['verse', 'main_theme'];
   else if (bars <= 24)
     plan = drops === 2 ? ['drop', 'breakdown', 'second_drop'] : [source ? 'verse' : 'build_up', 'drop'];
   else {
@@ -82,7 +83,11 @@ export function buildArrangement(
     drop = plan.indexOf('drop');
   if (ref && c.followForm && drop > 0 && ref.drop > 0) {
     const offset = sizes.slice(0, drop).reduce((a, b) => a + b, 0),
-      shift = clamp(Math.round((bars * ref.drop - offset) / 2) * 2, 2 - sizes[drop - 1], sizes[drop] - 2);
+      shift = clamp(
+        Math.round(((bars * ref.drop - offset) * (c.formWeight ?? 1)) / 2) * 2,
+        2 - sizes[drop - 1],
+        sizes[drop] - 2,
+      );
     sizes[drop - 1] += shift;
     sizes[drop] -= shift;
   }
@@ -95,7 +100,9 @@ export function buildArrangement(
       mellow = ['breakdown', 'interlude'].includes(type);
     let energy = levels[type] * (0.75 + c.intensity * 0.32) + rng.range(-0.035, 0.035);
     if (ref?.energy.length && c.followForm)
-      energy = energy * 0.45 + 0.55 * ref.energy[Math.floor(((startBar + sizes[i] / 2) * ref.energy.length) / bars)];
+      energy =
+        energy * (1 - (c.energyWeight ?? 0.55)) +
+        (c.energyWeight ?? 0.55) * ref.energy[Math.floor(((startBar + sizes[i] / 2) * ref.energy.length) / bars)];
     energy = clamp(c.customEnergyCurve?.[i] ?? energy, 0.12, 1);
     return {
       id: 'sec_' + i + '_' + type,

@@ -321,6 +321,7 @@ export class VisualizerRenderer {
 
     for (const layer of scene.layers) {
       if (!layer.visible || layer.opacity <= 0) continue;
+      const layerSignal = (layer.sourceTrackId && signal.tracks?.get(layer.sourceTrackId)) || signal;
       let levels = this.levels.get(layer.id);
       if (levels?.length !== layer.count) {
         levels = new Float32Array(layer.count);
@@ -330,7 +331,7 @@ export class VisualizerRenderer {
       const peaks = this.peaks.get(layer.id)!;
       let energy = 0;
       for (let i = 0; i < levels.length; i++) {
-        const raw = sampleBand(signal, layer.band, i, levels.length);
+        const raw = sampleBand(layerSignal, layer.band, i, levels.length);
         const target = clamp((raw - layer.threshold) * layer.sensitivity, 0, 1);
         const tau = target > levels[i] ? (0.008 + layer.smoothing * 0.018) : (0.045 + layer.smoothing ** 2 * 0.42);
         const response = 1 - Math.exp(-dt / tau);
@@ -358,7 +359,7 @@ export class VisualizerRenderer {
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.beginPath();
-      this.paintLayer(ctx, layer, signal, levels, peaks, size, width, height, energy, timestamp, dt, glow, options?.duration);
+      this.paintLayer(ctx, layer, layerSignal, levels, peaks, size, width, height, energy, timestamp, dt, glow, options?.duration);
       ctx.restore();
     }
 

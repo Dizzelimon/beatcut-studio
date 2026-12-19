@@ -23,6 +23,7 @@ import { detectScaleFromNotes, phraseHarmony } from './theory';
 import { buildArrangement } from './form';
 import { bassParts, generateDrums } from './groove';
 import { harmonyParts, leadParts } from './phrases';
+import { perform, shortlist } from './performance';
 import { evaluateSong } from './evaluate';
 export { evaluateSong };
 export { INTRO_PLANS, type IntroId } from '@shared/sound/composer/intro';
@@ -60,7 +61,7 @@ function sound(role: Role, g: GenreProfile, c: CompositionConfig, bpm: number, r
   if (c.sourcePatch && role === 'lead') return structuredClone(c.sourcePatch);
   const p = designPatchForRole(role === 'fx_synth' ? 'arp' : role, g, combineMoods(c.moods), bpm, rng);
   const energy = c.aggression - 0.5,
-    tone = c.reference && c.followTone ? c.reference.air - 0.5 : 0;
+    tone = c.reference && c.followTone ? (c.reference.air - 0.5) * (c.toneWeight ?? 1) : 0;
   const bright = rng.range(0.71, 1.29) * (1 + energy * 0.62 + tone * 0.52),
     bass = role.startsWith('bass');
   return {
@@ -74,7 +75,10 @@ function sound(role: Role, g: GenreProfile, c: CompositionConfig, bpm: number, r
     fmAmount: clamp((p.fmAmount ?? 0) * rng.range(0.65, 1.38), 0, 1),
     subLevel: bass
       ? clamp(
-          (p.subLevel ?? 0) * (0.62 + energy * 0.42 + (c.followTone && c.reference ? c.reference.low * 0.36 : 0)),
+          (p.subLevel ?? 0) *
+            (0.62 +
+              energy * 0.42 +
+              (c.followTone && c.reference ? c.reference.low * 0.36 * (c.toneWeight ?? 1) : 0)),
           0,
           0.62,
         )
@@ -102,7 +106,11 @@ function automation(
     if (s.type === 'intro' && describeIntro(id).filtered)
       points.push({ beat: from, value: 0.18 }, { beat: to, value: 1 });
     if (s.type === 'build_up' && !role.startsWith('bass'))
-      points.push({ beat: Math.max(0, from - 0.05), value: 1 }, { beat: from, value: 0.32 }, { beat: to, value: 1 });
+      points.push(
+        { beat: Math.max(0, from - 0.05), value: 1 },
+        { beat: from, value: 0.32 },
+        { beat: to, value: 1 },
+      );
     if (s.type === 'outro') points.push({ beat: from, value: 1 }, { beat: to, value: 0.16 });
   }
   return points.length
@@ -198,7 +206,9 @@ function candidate(c: CompositionConfig, salt: string): ComposedSong {
   const mode = c.scaleMode === 'auto' ? rng.pick([...g.preferredScales, ...matching, ...matching]) : c.scaleMode;
   const width = barWidth(c.timeSignature);
   const bars = clamp(
-    c.targetBars ? Math.round(c.targetBars) : Math.max(8, Math.round((c.durationSeconds * bpm) / (60 * width * 4)) * 4),
+    c.targetBars
+      ? Math.round(c.targetBars)
+      : Math.max(8, Math.round((c.durationSeconds * bpm) / (60 * width * 4)) * 4),
     4,
     256,
   );
@@ -250,6 +260,7 @@ function candidate(c: CompositionConfig, salt: string): ComposedSong {
   };
   for (const role of Object.keys(parts) as Role[])
     if (parts[role]?.length) song.midiTracks.push(trackFor(role, parts[role]!, song, rng.fork('patch-' + role)));
+  perform(song, g, rng.fork('player'));
   song.midiTracks = introTracks(song, introId, rng);
   song.transitions = transitions(song, rng.fork('fx'));
   return finalize(song);
@@ -260,11 +271,13 @@ export async function composeSongAsync(
   progress?: Progress,
   signal?: AbortSignal,
   fixedLead?: InstrumentNote[],
+  finalists?: ComposedSong[],
 ) {
   const c = { ...config, guide: fixedLead ?? config.guide };
   if (c.guide?.length) {
     const bars = Math.ceil(c.guide.reduce((m, n) => Math.max(m, n.startStep + n.lengthSteps), 0) / 16);
-    if (bars > 256 || (bars === 256 && c.extend)) throw Error('Для продолжения оставь место в пределах 256 тактов.');
+    if (bars > 256 || (bars === 256 && c.extend))
+      throw Error('Для продолжения оставь место в пределах 256 тактов.');
     const key = detectScaleFromNotes(c.guide)[0];
     if (c.rootNote === 'auto') c.rootNote = key.root;
     if (c.scaleMode === 'auto') c.scaleMode = key.mode;
@@ -272,7 +285,10 @@ export async function composeSongAsync(
     c.noLead = false;
   }
   if (c.sourceBeat) c.noDrums = false;
-  const count = { fast: 1, balanced: 2, creative: 3, pro: 5, experimental: 4 }[c.mode];
+  const count = { fast: 1, balanced: 2, creative: 3, pro: (c.targetBars ?? 0) > 128 ? 10 : 20, experimental: 4 }[
+    c.mode
+  ];
+  let shared = c;
   const options: ComposedSong[] = [];
   for (let i = 0; i < count; i++) {
     signal?.throwIfAborted();
@@ -282,7 +298,19 @@ export async function composeSongAsync(
     });
     await new Promise((resolve) => setTimeout(resolve, 0));
     signal?.throwIfAborted();
-    options.push(candidate(c, c.mode + ':candidate-' + i));
+    const v = candidate(
+      i && c.mode === 'pro' ? { ...shared, seed: c.seed + '-p' + i } : c,
+      c.mode + ':candidate-' + i,
+    );
+    options.push(v);
+    if (i === 0 && c.mode === 'pro')
+      shared = {
+        ...c,
+        bpm: v.resolvedBpm,
+        rootNote: v.resolvedRoot,
+        scaleMode: v.resolvedScale,
+        targetBars: v.totalBars,
+      };
   }
   options.sort((a, b) => b.evaluation.overall - a.evaluation.overall);
   const pick = new SeededRandom(c.seed + ':choice'),
@@ -292,6 +320,7 @@ export async function composeSongAsync(
         : c.mode !== 'pro' && count > 1 && pick.chance(c.creativity * (c.mode === 'creative' ? 0.68 : 0.16))
           ? 1
           : 0;
+  if (finalists) finalists.push(...shortlist(options));
   const song = options[rank];
   if (!song.midiTracks.length && !song.drumHits.length) throw Error('Все партии отключены. Включи хотя бы одну.');
   progress?.({ stage: 'Готово', percent: 100 });
@@ -304,7 +333,12 @@ export async function accompanyMelodyAsync(notes: InstrumentNote[], base: Compos
     detectedScales: detectScaleFromNotes(notes),
   };
 }
-export function accompanyBeatAsync(pattern: BeatPattern, bpm: number, base: CompositionConfig, progress?: Progress) {
+export function accompanyBeatAsync(
+  pattern: BeatPattern,
+  bpm: number,
+  base: CompositionConfig,
+  progress?: Progress,
+) {
   return composeSongAsync(
     {
       ...base,
@@ -348,7 +382,9 @@ export function regenerateSongPart(
     to = sec ? from + sec.bars * 16 : song.totalBars * 16;
   const selected = (step: number) => step >= from && step < to;
   const merge = <T>(old: T[], fresh: T[], pos: (v: T) => number) =>
-    [...old.filter((v) => !selected(pos(v))), ...fresh.filter((v) => selected(pos(v)))].sort((a, b) => pos(a) - pos(b));
+    [...old.filter((v) => !selected(pos(v))), ...fresh.filter((v) => selected(pos(v)))].sort(
+      (a, b) => pos(a) - pos(b),
+    );
   const width = barWidth(c.timeSignature),
     mood = combineMoods(c.moods);
   if (part === 'intro') {
@@ -458,6 +494,8 @@ export function expandIdea(idea: ComposedSong, locks: Lock[] = []): ComposedSong
       : [...t.notes, ...(parts[role] ?? [])];
     return { ...t, notes, automation: automation(role, next.sections, width, next.introId) };
   });
-  next.transitions = copy('transitions') ? [] : transitions(next, rng.fork('fx')).filter((e) => e.beat >= 8 * width);
+  next.transitions = copy('transitions')
+    ? []
+    : transitions(next, rng.fork('fx')).filter((e) => e.beat >= 8 * width);
   return finalize(next);
 }
