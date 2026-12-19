@@ -285,8 +285,8 @@ export function Desk() {
     [open, visible] = useState(false);
   const busy = room((s) => s.busy);
   useEffect(() => {
-    const start = () => {
-      show(0);
+    const start = (event?: Event) => {
+      show(event instanceof CustomEvent ? Number(event.detail) || 0 : 0);
       set('');
       visible(true);
       ref.current?.showModal();
@@ -317,6 +317,7 @@ export function Desk() {
     ['Локальная модель · Ollama и LM Studio', () => show(3)],
     ['Папка звуков, нарезка и гранулярный синтез', () => show(4)],
     ['История версий и резервные копии', () => show(5)],
+    ['Продюсер · чат и три варианта', () => window.dispatchEvent(new Event('beatcut:producer'))],
     ['Создать трек · AutoComposer', () => openComposer()],
     ['Музыка по примеру', () => openComposer({ kind: 'example' })],
     ['Синтезатор и Piano Roll', () => tabTo('instrument')],
@@ -385,7 +386,9 @@ export function Desk() {
       </nav>
       <div key={tab} className="bc-desk-area">
         {open &&
-          (tab === 5 ? <Versions close={close} compare={()=>show(1)} /> : tab === 4 ? (
+          (tab === 5 ? (
+            <Versions close={close} compare={() => show(1)} />
+          ) : tab === 4 ? (
             <Samples />
           ) : tab === 1 ? (
             <Playground />

@@ -43,6 +43,46 @@ export async function makeEdit(draft: Draft, r: Request, signal: AbortSignal) {
   if (trackId !== undefined) required(t, 'trackId');
   const tid = trackId as string;
   switch (r.name) {
+    case 'batch': {
+      const results: unknown[] = [];
+      for (const entry of r.args.steps as Record<string, Record<string, unknown>>[]) {
+        signal.throwIfAborted();
+        const [name, args] = Object.entries(entry)[0];
+        results.push(await makeEdit(draft, { ...r, name, args }, signal));
+      }
+      return { results };
+    }
+    case 'range_edit': {
+      const from = Number(props.from),
+        to = Number(props.to);
+      const ids = props.clipIds as string[] | undefined;
+      const amount = Number(props.amount);
+      const operation = props.operation;
+      if (to <= from || (!tid && !ids?.length)) throw Error('Выбери дорожку или клипы и укажи границы фрагмента');
+      if ((operation === 'gain' || operation === 'pitch') && !Number.isFinite(amount))
+        throw Error('Укажи величину изменения');
+      const clips = p.tracks
+        .filter((t) => !tid || t.id === tid)
+        .flatMap((t) => t.clips)
+        .filter((c) => (!ids || ids.includes(c.id)) && c.startBeat < to && c.startBeat + c.durationBeats > from);
+      if (!clips.length) throw Error('На этом участке нет выбранных клипов');
+      const modified: string[] = [];
+      for (const c of clips) {
+        let id = c.id;
+        if (c.startBeat < from) id = required(s.splitClip(id, from), 'начало фрагмента')[1];
+        if (c.startBeat + c.durationBeats > to) required(s.splitClip(id, to), 'конец фрагмента');
+        s.updateClip(
+          id,
+          operation === 'gain'
+            ? { gain: Math.min(4, c.gain * 10 ** (amount / 20)) }
+            : operation === 'pitch'
+              ? { pitchSemitones: Math.max(-24, Math.min(24, (c.pitchSemitones ?? 0) + amount)) }
+              : { muted: operation === 'mute' },
+        );
+        modified.push(id);
+      }
+      return { clipIds: modified };
+    }
     case 'song_settings':
       if (props.name) s.setProjectName(String(props.name));
       if (props.bpm) s.setBpm(Number(props.bpm));

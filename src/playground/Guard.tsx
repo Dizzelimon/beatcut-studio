@@ -86,9 +86,18 @@ export function Guard() {
           Агент получит до 6 секунд звука в формате WAV. Клиент может отправить его своей облачной модели.
         </p>
       )}
-      <pre className="max-h-40 overflow-auto rounded-lg p-2 text-xs bg-bg my-3 whitespace-pre-wrap break-all">
-        {JSON.stringify(request.args, null, 2).slice(0, 3200)}
-      </pre>
+      {request.name === 'batch' && (
+        <p>
+          Действий в одной правке · {Array.isArray(request.args.steps) ? request.args.steps.length : 0}. Отмена
+          через Ctrl+Z.
+        </p>
+      )}
+      <details className="my-3">
+        <summary className="cursor-pointer text-mute">Посмотреть параметры</summary>
+        <pre className="max-h-40 overflow-auto rounded-lg p-2 text-xs bg-bg my-3 whitespace-pre-wrap break-all">
+          {JSON.stringify(request.args, null, 2).slice(0, 3200)}
+        </pre>
+      </details>
       <p>{error}</p>
       <div className="flex gap-2 mt-4">
         {after !== before && (

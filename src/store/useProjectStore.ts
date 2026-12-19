@@ -330,8 +330,9 @@ export const createProjectStore = (isolated = false) => create<ProjectState>((se
       const value = clamp(Math.round(bpm), MIN_BPM, MAX_BPM);
       mutate((p) => {
         if (p.bpm === value) return p;
-        if (!adaptClips) return { ...p, bpm: value };
         const ratio = value / p.bpm;
+        if (!adaptClips) return { ...p, bpm: value, tracks:p.tracks.map(t=>t.clips.some(c=>c.midiData&&c.offsetSeconds)
+          ?{...t,clips:t.clips.map(c=>c.midiData?{...c,offsetSeconds:c.offsetSeconds/ratio}:c)}:t) };
         const tracks = p.tracks.map((track) => ({
           ...track,
           clips: track.clips.map((clip) => sanitizeClip({

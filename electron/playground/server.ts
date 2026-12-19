@@ -97,7 +97,7 @@ export class BeatCutServer {
       return result({
         protocolVersion: versions.includes(params?.protocolVersion ?? '') ? params?.protocolVersion : versions[0],
         capabilities: { tools: {} },
-        serverInfo: { name: 'beatcut-studio', version: '6.0.0' },
+        serverInfo: { name: 'beatcut-studio', version: '6.1.0' },
         instructions,
       });
     if (method === 'ping') return result({});

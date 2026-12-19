@@ -1,3 +1,4 @@
+import { Producer } from './playground/Producer';
 import { Desk } from './playground/Desk'
 import { Guard } from './playground/Guard'
 import { installPlayground } from './playground/run';
@@ -109,6 +110,7 @@ export default function App() {
       <ComposerHost />
       <Guard />
       <Desk />
+      <Producer />
 
       {dragging && (
         <div className="pointer-events-none fixed inset-0 z-[90] flex items-center justify-center bg-bg/80">

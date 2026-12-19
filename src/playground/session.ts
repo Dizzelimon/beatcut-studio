@@ -221,9 +221,10 @@ export function approve(request: Request, before: Project, after: Project, signa
 function protectedTracks(p: Project, next: Project, client: Client) {
   const locks = team().locks;
   for (const t of p.tracks) {
-    if(!(t.locked || (locks[t.id] && locks[t.id].client !== client))) continue;
-    const changed = next.tracks.find(x=>x.id===t.id);
-    if(changed!==t && JSON.stringify(changed)!==JSON.stringify(t)) throw Error('Дорожка защищена · ' + t.name);
+    if (!(t.locked || (locks[t.id] && locks[t.id].client !== client))) continue;
+    const changed = next.tracks.find((x) => x.id === t.id);
+    if (changed !== t && JSON.stringify(changed) !== JSON.stringify(t))
+      throw Error('Дорожка защищена · ' + t.name);
   }
 }
 export async function transaction(request: Request, signal: AbortSignal, revision: () => number) {
@@ -272,15 +273,20 @@ export async function transaction(request: Request, signal: AbortSignal, revisio
     for (const a of after.assets)
       if (!before.assets.includes(a) && a.sourceKind === 'generated' && !AudioEngine.instance.getBuffer(a.id))
         throw Error('Звук больше недоступен');
-    if(typeof window!=='undefined' && window.bcut?.versions){
-      try{
-        await saveVersion(takeName?after:before,takeName?'take':'before',takeName?String(takeName):'До правки · '+name,client);
-      }catch{
+    if (typeof window !== 'undefined' && window.bcut?.versions) {
+      try {
+        await saveVersion(
+          takeName ? after : before,
+          takeName ? 'take' : 'before',
+          takeName ? String(takeName) : 'До правки · ' + name,
+          client,
+        );
+      } catch {
         throw Error('Не удалось сохранить копию. Проверь папку версий и доступность звуков. Проект не изменён.');
       }
       ac.signal.throwIfAborted();
-      if(args.revision!==revision())throw Error('Во время записи копии проект изменился. Обнови данные.');
-      protectedTracks(before,after,client);
+      if (args.revision !== revision()) throw Error('Во время записи копии проект изменился. Обнови данные.');
+      protectedTracks(before, after, client);
     }
     if (takeName) {
       const take = {
