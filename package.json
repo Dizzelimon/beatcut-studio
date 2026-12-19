@@ -9,7 +9,8 @@
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
-    "build": "tsc --noEmit && vite build && electron-builder --config electron-builder.json --win --x64",
+    "test:electron": "vite build && node scripts/verify-windows.mjs --manual",
+    "build": "tsc --noEmit && vite build && node scripts/verify-windows.mjs && electron-builder --config electron-builder.json --win --x64",
     "build:dir": "tsc --noEmit && vite build && electron-builder --config electron-builder.json --dir --win --x64",
     "prepare:sounds": "node prepare-sounds.mjs",
     "predev": "npm run prepare:sounds",
