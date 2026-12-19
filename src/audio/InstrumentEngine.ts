@@ -431,11 +431,12 @@ export function scheduleMidiNoteAt(
   durationSec: number,
   sample?: AudioBuffer,
   previousMidi?: number,
+  clipGain=1,
 ): () => void {
   const lightPatch = instPatch;
   const release = clamp(lightPatch.releaseMs / 1000, 0.012, 0.75);
   const start = Math.max(ctx.currentTime, whenSec);
-  const endVoice = scheduleVoice(ctx, destination, note, lightPatch, start, Math.max(0.03, durationSec), release, sample, previousMidi, clamp((lightPatch.portamentoMs??0)/1000,0,.4));
+  const endVoice = scheduleVoice(ctx, destination, note, lightPatch, start, Math.max(0.03, durationSec), release, sample, previousMidi, clamp((lightPatch.portamentoMs??0)/1000,0,.4),clipGain);
   return () => {
     try { endVoice(ctx.currentTime, 0.02); } catch { /* ignore */ }
   };
@@ -577,7 +578,7 @@ function expandArpeggio(notes: InstrumentNote[], mode: NonNullable<InstrumentPat
 function scheduleVoice(
   ctx: BaseAudioContext, mix: GainNode, note: InstrumentNote, instPatch: InstrumentPatch,
   start: number, gate: number, release: number, sample?: AudioBuffer,
-  glideFromMidi?: number, portamentoSec = 0,
+  glideFromMidi?: number, portamentoSec = 0, clipGain=1,
 ): (now: number, fade: number) => number {
   const sources: AudioScheduledSourceNode[] = [];
   const env = ctx.createGain();
@@ -591,7 +592,7 @@ function scheduleVoice(
   const attack = Math.max(0.001, Math.min(gate * 0.7, clamp(instPatch.attackMs / 1000, .001, .6)));
   const decay = Math.max(0.004, Math.min(Math.max(0.004, gate - attack), clamp(instPatch.decayMs / 1000, .004, 1)));
   const safeRelease = Math.max(0.008, release);
-  const gain = clamp(note.velocity, 0, 1) * .62;
+  const gain = clamp(note.velocity, 0, 1) * .62 * clamp(clipGain,0,4);
   const sustainLevel = gain * clamp(instPatch.sustain, 0, 1);
   const stop = start + gate + safeRelease;
   function slide(param: AudioParam, base: number) {

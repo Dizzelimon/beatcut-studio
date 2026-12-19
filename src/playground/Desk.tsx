@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AudioLines, Bot, Command, Headphones, Search, X } from 'lucide-react';
+import { Sketch } from './Sketch';
+import { Versions } from './Versions';
 import { Samples } from './Samples';
 import { Playground } from './Panel';
 import { useUIStore, type DrawerTab } from '@store/useUIStore';
@@ -284,8 +286,8 @@ export function Desk() {
     [open, visible] = useState(false);
   const busy = room((s) => s.busy);
   useEffect(() => {
-    const start = () => {
-      show(0);
+    const start = (event?: Event) => {
+      show(event instanceof CustomEvent ? Number(event.detail) || 0 : 0);
       set('');
       visible(true);
       ref.current?.showModal();
@@ -315,6 +317,9 @@ export function Desk() {
     ['Спектрограмма, LUFS, сведение, заморозка', () => show(2)],
     ['Локальная модель · Ollama и LM Studio', () => show(3)],
     ['Папка звуков, нарезка и гранулярный синтез', () => show(4)],
+    ['История версий и резервные копии', () => show(5)],
+    ['Напеть мелодию или настучать бит', () => show(6)],
+    ['Продюсер · чат и три варианта', () => window.dispatchEvent(new Event('beatcut:producer'))],
     ['Создать трек · AutoComposer', () => openComposer()],
     ['Музыка по примеру', () => openComposer({ kind: 'example' })],
     ['Синтезатор и Piano Roll', () => tabTo('instrument')],
@@ -350,7 +355,7 @@ export function Desk() {
   ];
   const items = commands.filter(([label]) => label.toLowerCase().includes(filter.toLowerCase()));
   function choose(command: (typeof commands)[number]) {
-    if (commands.indexOf(command) > 3) close();
+    if (commands.indexOf(command) > 5) close();
     void command[1]();
   }
   return (
@@ -366,7 +371,7 @@ export function Desk() {
         </button>
       </header>
       <nav className="flex gap-1">
-        {['Команды', 'Агенты', 'Звучание', 'Модели', 'Сэмплы'].map((l, i) => (
+        {['Команды', 'Агенты', 'Звучание', 'Модели', 'Сэмплы', 'Версии', 'Напеть'].map((l, i) => (
           <button key={i} aria-pressed={tab === i} onClick={() => show(i)}>
             {i === 0 ? (
               <Command size={15} />
@@ -381,9 +386,13 @@ export function Desk() {
           </button>
         ))}
       </nav>
-      <div className="bc-desk-area">
+      <div key={tab} className="bc-desk-area">
         {open &&
-          (tab === 4 ? (
+          (tab === 6 ? (
+            <Sketch close={close} compare={() => show(1)} />
+          ) : tab === 5 ? (
+            <Versions close={close} compare={() => show(1)} />
+          ) : tab === 4 ? (
             <Samples />
           ) : tab === 1 ? (
             <Playground />

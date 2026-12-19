@@ -1,3 +1,4 @@
+import { messaging } from './messages';
 import { useProjectStore as projects } from '@store/useProjectStore';
 import { useUIStore } from '@store/useUIStore';
 import { useTransportStore } from '@store/useTransportStore';
@@ -16,6 +17,16 @@ export async function execute(r: Request, signal: AbortSignal): Promise<unknown>
   signal.throwIfAborted();
   const { project: p } = projects.getState();
   if (name === 'analyze' || name === 'analyze_asset') return (await import('./analysis')).analyze(p, r, signal);
+  if (name === 'producer_inbox' || name === 'producer_reply') return messaging(r, signal);
+  if (name === 'measure_take') {
+    const { analyze } = await import('./analysis');
+    const take = findTake(args.takeId);
+    const before = await analyze(p, r, signal);
+    signal.throwIfAborted();
+    const after = await analyze(take.project, r, signal);
+    if (projects.getState().project !== p) throw Error('Проект изменился во время сравнения');
+    return { before, after };
+  }
   if (name === 'takes') return listTakes(args.takeId);
   if (name === 'listen_take') {
     if (room.getState().busy) throw Error('Студия занята');

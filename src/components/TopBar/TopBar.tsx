@@ -1,7 +1,7 @@
 import { lazy, Suspense, useRef, useState } from 'react';
 import appIcon from '../../../build/icon.png';
 import {
-  AudioLines,
+  AudioLines, Bot,
   ChevronDown,
   Clock,
   Download,
@@ -333,6 +333,7 @@ export function TopBar() {
         <IconButton tip="Визуализация звука" aria-label="Визуализация звука" onClick={() => setVisualizer(true)} className="text-accent">
           <AudioLines size={17} /><span className="hidden 2xl:inline">Визуализация</span>
         </IconButton>
+        <IconButton aria-label="Продюсер" tip="Продюсер · Ctrl+Shift+P" className="text-accent" onClick={()=>window.dispatchEvent(new Event('beatcut:producer'))}><Bot size={18}/></IconButton>
         <SettingsMenu />
         <QuickStart onCheckUpdate={() => void check(true)} />
       </div>

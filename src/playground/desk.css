@@ -87,3 +87,4 @@
   outline: 2px solid #9c84fe;
   outline-offset: 1px;
 }
+.bc-desk button { gap: 6px; } .bc-desk nav { flex-wrap:wrap; } .bc-desk nav button { white-space:nowrap; }

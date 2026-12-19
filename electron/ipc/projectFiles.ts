@@ -32,6 +32,7 @@ export async function writeProjectFiles(
   previousPath: string | null,
   project: Project,
   generated: GeneratedAudio[],
+  reuseDirectory?: string,
 ): Promise<void> {
   const buffers = new Map(generated.map(({ assetId, wav }) => [assetId, wav]));
   const directory = assetsDirectory(target);
@@ -62,7 +63,16 @@ export async function writeProjectFiles(
       generatedFile = `${prefix}_${hash}.wav`;
       await fs.mkdir(directory, { recursive: true });
       const output = path.join(directory, generatedFile);
-      await fs.access(output).catch(() => writeAtomically(output, wav));
+      if (reuseDirectory) {
+        const previous = path.join(reuseDirectory, generatedFile);
+        const info = await fs.lstat(previous).catch(() => null);
+        const reusable = info?.isFile() && info.size === wav.length &&
+          createHash('sha256').update(await fs.readFile(previous)).digest('hex') === hash;
+        if (reusable) await fs.link(previous, output).catch(() => writeAtomically(output, wav));
+        else await writeAtomically(output, wav);
+      } else {
+        await fs.access(output).catch(() => writeAtomically(output, wav));
+      }
     } else if (generatedFile && previousPath && assetsDirectory(previousPath) !== directory) {
       const source = await fs.readFile(path.join(assetsDirectory(previousPath), generatedFile)).catch((error: NodeJS.ErrnoException) => {
         if (error.code === 'ENOENT') return undefined;
@@ -99,6 +109,11 @@ export async function readProjectFiles(filePath: string): Promise<ProjectOpenRes
   const parsed: unknown = JSON.parse(await fs.readFile(filePath, 'utf8'));
   if (!isValidProject(parsed)) throw new Error('Invalid project');
   const directory = assetsDirectory(filePath);
+  const scene = parsed.visualizer as (Project['visualizer'] & {bundledBackground?: string}) | undefined;
+  if (scene && typeof scene.bundledBackground==='string' && /^background[.](mp4|mov|webm|m4v|avi|mkv|ogv|mpeg|mpg)$/.test(scene.bundledBackground)) {
+    scene.backgroundVideoPath=path.join(directory,scene.bundledBackground);
+    delete scene.bundledBackground;
+  }
   const generatedPaths = parsed.assets.flatMap((asset) =>
     asset.sourceKind === 'generated' && isWavAssetFilename(asset.generatedFile)
       ? [{ assetId: asset.id, filePath: path.join(directory, asset.generatedFile) }]

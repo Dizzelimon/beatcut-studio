@@ -2,6 +2,13 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import { IPC, type BeatCutApi } from '../src/shared/types/ipc';
 
 const api: BeatCutApi = {
+  versions: {
+    list: () => ipcRenderer.invoke(IPC.versionsList),
+    folder: (reset) => ipcRenderer.invoke(IPC.versionsFolder, reset),
+    save: (...args) => ipcRenderer.invoke(IPC.versionsSave, ...args),
+    read: (id) => ipcRenderer.invoke(IPC.versionsRead, id),
+    remove: (id) => ipcRenderer.invoke(IPC.versionsDelete, id),
+  },
   studio: {
     model: (input) => ipcRenderer.invoke('studio:local', input),
     state: () => ipcRenderer.invoke('studio:link', 'state'),
@@ -31,7 +38,7 @@ const api: BeatCutApi = {
   saveProject: (project, existingPath, generated, saveAs) =>
     ipcRenderer.invoke(IPC.projectSave, project, existingPath, generated, saveAs),
   openProject: () => ipcRenderer.invoke(IPC.projectOpen),
-  bundleProject: (project, previousPath, generated) => ipcRenderer.invoke(IPC.projectBundle, project, previousPath, generated),
+  bundleProject: (project, previousPath, generated, originals) => ipcRenderer.invoke(IPC.projectBundle, project, previousPath, generated, originals),
   saveRecovery: (project, generated) => ipcRenderer.invoke(IPC.recoverySave, project, generated),
   readRecovery: () => ipcRenderer.invoke(IPC.recoveryRead),
   clearRecovery: () => ipcRenderer.invoke(IPC.recoveryClear),

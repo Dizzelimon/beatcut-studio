@@ -116,7 +116,7 @@ function edit(name: string, description: string, props: Record<string, Schema>, 
 export const tools: Tool[] = [
   tool(
     'takes',
-    'List sandbox drafts with their available track IDs, or inspect a draft. Drafts are temporary.',
+    'List sandbox drafts with their available track IDs, or inspect a draft. The current session holds up to six drafts. Archived copies are accessible in the Versions panel.',
     'read',
     { takeId: id },
   ),
@@ -153,6 +153,39 @@ export const tools: Tool[] = [
     ['assetId', 'action'],
   ),
 
+  tool(
+    'producer_inbox',
+    'Read requests addressed to this client in the BeatCut producer panel. Use revision from project before editing. waitSeconds waits for an unanswered task.',
+    'read',
+    { waitSeconds: int(0, 25), includeDone: flag },
+  ),
+  tool(
+    'producer_reply',
+    'Reply to an inbox request. Set status to working to report progress. Replying does not commit edits.',
+    'control',
+    { requestId: id, message: str(1200), status: pick('working', 'done', 'declined') },
+    ['requestId', 'message', 'status'],
+  ),
+  tool(
+    'measure_take',
+    'Compare the same section of a draft and the current mix. No samples are transmitted.',
+    'read',
+    { takeId: id, beat, beats: int(1, 32) },
+    ['takeId'],
+  ),
+  edit(
+    'range_edit',
+    'Change only the specified interval. Projects use beats, from inclusive and to exclusive. Restrict by track or clip IDs.',
+    {
+      trackId: id,
+      clipIds: arr(id, 128),
+      from: beat,
+      to: beat,
+      operation: pick('mute', 'unmute', 'gain', 'pitch'),
+      amount: num(-24, 24),
+    },
+    ['from', 'to', 'operation'],
+  ),
   tool('scene_info', 'Inspect visualizer, keyframes and layers. No file paths or image bytes.', 'read'),
   tool(
     'highlight',
@@ -473,6 +506,9 @@ export const tools: Tool[] = [
     },
     ['assetId', 'presetId'],
   ),
+  edit('voice_midi','Transcribe a monophonic project recording, up to 30 seconds. Add MIDI, drums from taps, or a full arrangement. Never starts the microphone.',{
+    assetId:id, mode:pick('melody','rhythm','arrange'),trackId:id,beat,preset:int(0,500),offset:num(0,3600),scaleLock:flag,grid:num(0,2),prompt:str(400),bars:int(4,64)
+  },['assetId','mode']),
   edit('beat', 'Replace a 16-step kit or make a new one. Arrays are velocities. Optional trackId bakes bars.', {
     patternId: id,
     name: str(),
@@ -503,6 +539,7 @@ export const tools: Tool[] = [
       naturalKit: flag,
       skipIntro: flag,
       guideClipId: id,
+      guideNotes: notes,
       patternId: id,
       referenceId: id,
       extend: flag,
@@ -515,6 +552,7 @@ export const tools: Tool[] = [
     'save',
     {
       format: pick('wav', 'mp3', 'mp4', 'visualizer', 'midi', 'project'),
+      originals: flag,
       loopOnly: flag,
       clipId: id,
       master: flag,
@@ -663,6 +701,39 @@ export const tools: Tool[] = [
   }),
   tool('transport', 'Get playback position and loop bounds.', 'read'),
 ];
+const batchNames = [
+  'track',
+  'clip',
+  'range_edit',
+  'eq',
+  'compress',
+  'route',
+  'effect',
+  'notes',
+  'write_midi',
+  'cut',
+  'put_sample',
+  'song_settings',
+  'visual_key',
+  'visual_layer',
+];
+const batchFields: Record<string, Schema> = {};
+for (const name of batchNames) {
+  const schema = tools.find((t) => t.name === name)!.inputSchema;
+  const { revision, previewOnly, takeName, fromTakeId, ...fields } = schema.properties!;
+  batchFields[name] = obj(
+    fields,
+    schema.required?.filter((k) => k !== 'revision'),
+  );
+}
+tools.push(
+  edit(
+    'batch',
+    'Apply 1 to 12 ordered edits with one approval and one undo. Each step is an object containing exactly one command, e.g. {"track":{"trackId":"...","volume":0.8}}. Use existing identifiers.',
+    { steps: arr(obj(batchFields), 12) },
+    ['steps'],
+  ),
+);
 export function validate(schema: Schema, v: unknown, key = 'arguments'): void {
   const invalid = () =>
     new Error('Проверь параметр ' + key + (schema.enum ? ' (' + schema.enum.join(', ') + ')' : ''));
@@ -697,5 +768,10 @@ export function checkTool(name: string, args: unknown, mode: Access) {
   if (!t) throw Error('Неизвестный инструмент');
   if (mode === 'observer' && t.access !== 'read') throw Error('Сейчас разрешено только наблюдение');
   validate(t.inputSchema, args);
+  if (name === 'batch') {
+    const { steps } = args as { steps: Record<string, unknown>[] };
+    if (!steps.length || steps.some((step) => Object.keys(step).length !== 1))
+      throw Error('Нужно одно действие в каждом шаге');
+  }
   return t;
 }

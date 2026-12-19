@@ -26,6 +26,11 @@ export const IPC = {
   projectSave: 'project:save',
   projectOpen: 'project:open',
   projectBundle: 'project:bundle',
+  versionsList: 'versions:list',
+  versionsFolder: 'versions:folder',
+  versionsSave: 'versions:save',
+  versionsRead: 'versions:read',
+  versionsDelete: 'versions:delete',
   recoverySave: 'recovery:save',
   recoveryRead: 'recovery:read',
   recoveryClear: 'recovery:clear',
@@ -123,7 +128,26 @@ export interface WindowsUpdate {
   filename: string;
 }
 
+export type VersionKind = 'auto' | 'before' | 'take' | 'manual';
+export interface VersionInfo {
+  id: string;
+  projectId: string;
+  projectName: string;
+  created: number;
+  name: string;
+  kind: VersionKind;
+  author: import('../playground').Client;
+  bpm: number;
+  clips: number;
+}
 export interface BeatCutApi {
+  versions: {
+    list(): Promise<{folder:string; versions:VersionInfo[]}>;
+    folder(reset: boolean): Promise<void>;
+    save(project:Project, generated:GeneratedAudio[], kind:VersionKind, name:string, author:VersionInfo['author']): Promise<VersionInfo>;
+    read(id:string): Promise<ProjectOpenResult>;
+    remove(id:string): Promise<void>;
+  };
   studio: import('../playground').LinkAPI;
   openRecordedSoundSource(id: string): Promise<void>;
   readRecordedSound(name: string): Promise<Uint8Array | null>;
@@ -136,7 +160,7 @@ export interface BeatCutApi {
   getMediaUrl(filePath: string): string;
   saveProject(project: Project, existingPath: string | null, generated: GeneratedAudio[], saveAs: boolean): Promise<IpcResult<ProjectSaveResult>>;
   openProject(): Promise<IpcResult<ProjectOpenResult>>;
-  bundleProject(project: Project, previousPath: string | null, generated: GeneratedAudio[]): Promise<IpcResult<ProjectSaveResult>>;
+  bundleProject(project: Project, previousPath: string | null, generated: GeneratedAudio[], originals?: boolean): Promise<IpcResult<ProjectSaveResult>>;
   saveRecovery(project: Project, generated: GeneratedAudio[]): Promise<boolean>;
   readRecovery(): Promise<ProjectOpenResult | null>;
   clearRecovery(): Promise<void>;

@@ -9,7 +9,7 @@ import { decodeVoiceRecording, keepVoiceRecording } from '../../services/voiceSe
 type Phase = 'ready' | 'connecting' | 'recording' | 'processing' | 'recorded';
 const MAX_TAKE_MS = 120_000;
 
-export function VoiceRecorder({ onClose }: { onClose: () => void }) {
+export function VoiceRecorder({ onClose, onClip }: { onClose: () => void; onClip?:(buffer: AudioBuffer)=>void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const meter = useRef<HTMLDivElement>(null);
   const release = useRef<(() => void) | null>(null);
@@ -171,7 +171,7 @@ export function VoiceRecorder({ onClose }: { onClose: () => void }) {
           <>
             <button type="button" className="inline-flex items-center gap-1 rounded-lg bg-panel2 px-3 py-2 text-xs hover:bg-line" onClick={() => void AudioEngine.instance.previewAudio(buffer).catch(() => toast.error('Не удалось прослушать запись.'))}><Play size={14} /> Послушать</button>
             <button type="button" className="rounded-lg bg-panel2 px-3 py-2 text-xs hover:bg-line" onClick={() => { stopAudioPreview(); setBuffer(null); setPhase('ready'); }}>Перезаписать</button>
-            <button type="button" className="rounded-lg bg-accent px-3 py-2 text-xs font-bold text-white" onClick={() => { keepVoiceRecording(buffer); onClose(); }}>Добавить голос</button>
+            <button type="button" className="rounded-lg bg-accent px-3 py-2 text-xs font-bold text-white" onClick={() => { if(onClip)onClip(buffer);else keepVoiceRecording(buffer); onClose(); }}>{onClip?'Использовать запись':'Добавить голос'}</button>
           </>
         )}
       </div>

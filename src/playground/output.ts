@@ -30,8 +30,7 @@ export async function writeExport(p: Project, r: Request, signal: AbortSignal) {
     return { requested: 'MIDI download' };
   }
   if (format === 'project') {
-    await bundleCurrentProject();
-    return { requested: 'Project ZIP. Check the studio notification.' };
+    return { saved: await bundleCurrentProject(r.args.originals===true), format };
   }
   if (format === 'visualizer') {
     const scene = required(p.visualizer, 'сцену');

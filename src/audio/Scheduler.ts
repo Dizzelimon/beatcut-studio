@@ -4,7 +4,8 @@ import type { AudioClip, Project, Track, TrackType } from '@shared/types/project
 import { AudioEngine } from './AudioEngine';
 import { startClipVoice, type ClipVoice } from './ClipVoice';
 import { EffectChain } from './dsp/EffectChainPlaceholder';
-import { createInstrumentFxBus, performanceNotes, portamentoFrom, sampleVoice, scheduleMidiNoteAt } from './InstrumentEngine';
+import {midiWindow} from './midiWindow';
+import { createInstrumentFxBus, sampleVoice, scheduleMidiNoteAt } from './InstrumentEngine';
 import {
   clipNeedsStretch,
   getStretchedClipBuffer,
@@ -301,50 +302,22 @@ export class Scheduler {
         if (clip.muted) continue;
         if (clip.midiData && chain) {
           const spb = 60 / this.bpm;
-          const stepBeats = clip.midiData.stepBeats ?? 0.25;
-          const loopBeats = clip.midiData.bars * 16 * stepBeats;
-          const performance = performanceNotes(clip.midiData);
-          const sample = clip.midiData.patch.sampleAssetId
-            ? this.engine.getBuffer(clip.midiData.patch.sampleAssetId)
-            : undefined;
-          const clipEnd = clip.startBeat + clip.durationBeats;
-          if (clipEnd > from && clip.startBeat < to) {
-            const firstRep = Math.max(0, Math.floor((from - clip.startBeat) / loopBeats));
-            const lastRep = Math.floor((Math.min(to, clipEnd) - clip.startBeat) / loopBeats);
-            for (let rep = firstRep; rep <= lastRep; rep++) {
-              const repStart = clip.startBeat + rep * loopBeats;
-              for (const note of performance) {
-                const noteBeat = repStart + note.startStep * stepBeats;
-                if (noteBeat >= from - EPS && noteBeat < to - EPS && noteBeat < clipEnd - EPS) {
-                  const durBeats = Math.min(note.lengthSteps * stepBeats, clipEnd - noteBeat);
-                  if (this.midiStoppers.size < 36) {
-                    let cachedBus = this.midiBuses.get(track.id);
-                    if (!cachedBus || cachedBus.patchRef !== clip.midiData.patch) {
-                      cachedBus?.bus.cleanup();
-                      const bus = createInstrumentFxBus(this.engine.context, chain.input, clip.midiData.patch);
-                      cachedBus = { patchRef: clip.midiData.patch, bus };
-                      this.midiBuses.set(track.id, cachedBus);
-                    }
-                    const noteTime = this.timeOfBeat(noteBeat, anchor);
-                    const noteDur = Math.max(0.03, durBeats * spb);
-                    const voice = sampleVoice(clip.midiData.patch, note, sample, id => this.engine.getBuffer(id));
-                    const stopFn = scheduleMidiNoteAt(
-                      this.engine.context,
-                      cachedBus.bus.input,
-                      note,
-                      voice.patch,
-                      noteTime,
-                      noteDur,
-                      voice.sample,
-                      portamentoFrom(performance,note,clip.midiData.patch),
-                    );
-                    this.midiStoppers.add(stopFn);
-                    const lifeMs = Math.max(80, Math.ceil(((noteTime - this.engine.context.currentTime) + noteDur + Math.min(.75, clip.midiData.patch.releaseMs / 1000) + .05) * 1000));
-                    window.setTimeout(() => this.midiStoppers.delete(stopFn), lifeMs);
-                  }
-                }
-              }
+          const patch=clip.midiData.patch;
+          const sample=patch.sampleAssetId?this.engine.getBuffer(patch.sampleAssetId):undefined;
+          for(const {note,beat,duration,previous} of midiWindow(clip,this.bpm,from,to,anchor.beat,this.loop.enabled?this.loop.endBeat:Infinity)){
+            if(this.midiStoppers.size>=36)break;
+            let cachedBus = this.midiBuses.get(track.id);
+            if(!cachedBus||cachedBus.patchRef!==patch){
+              cachedBus?.bus.cleanup();
+              cachedBus={patchRef:patch,bus:createInstrumentFxBus(this.engine.context,chain.input,patch)};
+              this.midiBuses.set(track.id,cachedBus);
             }
+            const noteTime=this.timeOfBeat(beat,anchor),noteDur=Math.max(.03,duration*spb);
+            const voice=sampleVoice(patch,note,sample,id=>this.engine.getBuffer(id));
+            const stopFn=scheduleMidiNoteAt(this.engine.context,cachedBus.bus.input,note,voice.patch,noteTime,noteDur,voice.sample,previous,clip.gain);
+            this.midiStoppers.add(stopFn);
+            const lifeMs=Math.max(80,Math.ceil(((noteTime-this.engine.context.currentTime)+noteDur+Math.min(.75,patch.releaseMs/1000)+.05)*1000));
+            window.setTimeout(()=>this.midiStoppers.delete(stopFn),lifeMs);
           }
         } else if (clip.startBeat >= from - EPS && clip.startBeat < to - EPS) {
           this.startClip(track, clip, 0, this.timeOfBeat(clip.startBeat, anchor));

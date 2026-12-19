@@ -64,7 +64,7 @@ export function Takes() {
     <div className="space-y-2 bg-bg border border-line rounded-xl p-3">
       <strong className="text-sm">Сравнение вариантов</strong>
       <p>
-        Выбери вариант агента. Слушай одну петлю или первые 12 долей. Черновики хранятся до смены проекта. Примени
+        Выбери вариант агента. Слушай одну петлю или первые 12 долей. После перезапуска ищи черновики во вкладке «Версии». Примени
         понравившийся вариант и сохрани проект.
       </p>
       <div className="flex flex-wrap gap-1">
@@ -97,7 +97,7 @@ export function Takes() {
           className="text-rose-300 ml-auto"
           disabled={!!busy}
           onClick={() => {
-            if (window.confirm('Убрать черновик «' + take.name + '» из сеанса?')) {
+            if (window.confirm('Убрать черновик «' + take.name + '» из сеанса? Копия останется в «Версиях».')) {
               stop();
               dropTake(take.id);
               mark([]);
