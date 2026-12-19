@@ -515,6 +515,7 @@ export const tools: Tool[] = [
     'save',
     {
       format: pick('wav', 'mp3', 'mp4', 'visualizer', 'midi', 'project'),
+      originals: flag,
       loopOnly: flag,
       clipId: id,
       master: flag,

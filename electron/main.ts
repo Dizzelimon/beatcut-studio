@@ -1,3 +1,4 @@
+import { registerVersions } from './ipc/versions';
 import { attachStudio } from './playground/link';
 import { app, BrowserWindow, ipcMain, Menu, net, protocol } from 'electron';
 import path from 'node:path';
@@ -126,6 +127,7 @@ if (!app.requestSingleInstanceLock()) {
     registerUpdateHandlers();
     registerRecordedSoundHandlers();
     registerProjectTransferHandlers();
+    registerVersions();
     createWindow();
 
     app.on('activate', () => {
