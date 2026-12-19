@@ -174,3 +174,25 @@ test('Two clients can branch independently, extend a take, and approve a partial
   store.getState().newProject();
   assert.equal(room.getState().takes.length, 0);
 });
+
+test('Two observer keys read the same 127 BPM project without granting write access', async (t) => {
+  const keys = makeKeys(), srv = new BeatCutServer(keys, async (r, s) => ({ ok: true, data: await execute(r, s) }));
+  t.after(() => srv.stop());
+  const { url } = await srv.listen('observer', 0);
+  const studio = store.getState();
+  studio.setBpm(127);
+  studio.updateTrack(studio.project.tracks[0].id, { name: 'MCP-CHECK-127' });
+  const before = store.getState().project;
+  for (const client of ['Codex', 'Antigravity'] as const) {
+    const ask = async (name: string, args: object = {}) => (await fetch(url, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + keys[client], 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+    })).json();
+    const check = JSON.parse((await ask('project')).result.content[0].text);
+    assert.equal(check.bpm, 127);
+    assert.equal(check.tracks[0].name, 'MCP-CHECK-127');
+    assert.equal((await ask('song_settings', { bpm: 140, revision: check.revision })).error.code, -32602);
+    assert.equal(store.getState().project, before);
+  }
+});

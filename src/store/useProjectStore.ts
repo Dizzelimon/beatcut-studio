@@ -228,7 +228,7 @@ export const createProjectStore = (isolated = false) => create<ProjectState>((se
     const next = withProjectDefaults(project);
     saved = recovered ? undefined : next;
     set((s) => ({ ...emptyHistory, session: s.session + 1, project: next, filePath, dirty: recovered }));
-    useUIStore.getState().setActiveBeatPatternIndex(0);
+    if (!isolated) useUIStore.getState().setActiveBeatPatternIndex(0);
   };
 
   const mutate = (fn: (p: Project) => Project, key?: string): void => {
