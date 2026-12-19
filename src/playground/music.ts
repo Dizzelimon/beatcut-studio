@@ -159,7 +159,7 @@ function editNotes(seq: InstrumentSequence, a: Params) {
   }
   seq.notes.sort((x, y) => x.startStep - y.startStep);
 }
-export async function makeMusic(draft: Draft, r: Request, signal: AbortSignal) {
+export async function makeMusic(draft: Draft, r: Request, signal: AbortSignal): Promise<unknown> {
   const s = draft.getState(),
     p = s.project,
     a = r.args as unknown as Params;
@@ -186,6 +186,55 @@ export async function makeMusic(draft: Draft, r: Request, signal: AbortSignal) {
     );
   const patch = (i: number) => structuredClone(required(INSTRUMENT_PRESETS[i], 'preset').patch);
   switch (r.name) {
+    case 'voice_midi': {
+      const { voiceNotes, knockPattern } = await import('@audio/VoiceSketch');
+      const clipBuffer = buffer(p, assetId, 3600);
+      const start = Number(r.args.offset ?? 0);
+      if (r.args.mode === 'rhythm') {
+        const kick = knockPattern(clipBuffer, p.bpm, start);
+        if (!kick.some(Boolean)) throw Error('Не удалось найти удары');
+        const target = tid ?? s.addTrack('beat', 'Мой ритм');
+        return await makeMusic(
+          draft,
+          { ...r, name: 'beat', args: { trackId: target, kick, beat: pos, bars: 1, name: 'Мой ритм' } },
+          signal,
+        );
+      }
+      const guideNotes = await voiceNotes(
+        clipBuffer,
+        p.bpm,
+        Number(r.args.grid ?? 0.5),
+        r.args.scaleLock === false ? undefined : p.musicalScale,
+        start,
+        signal,
+      );
+      if (!guideNotes.length) throw Error('В записи не нашлось устойчивых нот');
+      if (r.args.mode === 'arrange')
+        return await makeMusic(
+          draft,
+          {
+            ...r,
+            name: 'compose',
+            args: { guideNotes, mode: 'pro', bars: a.bars ?? 16, prompt: a.prompt, bpm: p.bpm },
+          },
+          signal,
+        );
+      return await makeMusic(
+        draft,
+        {
+          ...r,
+          name: 'write_midi',
+          args: {
+            trackId: tid ?? s.addTrack('melody', 'Напев'),
+            beat: pos,
+            name: 'Напев',
+            notes: guideNotes,
+            preset: a.preset ?? 0,
+          },
+        },
+        signal,
+      );
+    }
     case 'write_midi': {
       const notes = required(a.notes, 'notes'),
         bars = a.bars ?? Math.ceil(notes.reduce((max, n) => Math.max(max, n.startStep + n.lengthSteps), 0) / 16);
@@ -333,6 +382,11 @@ export async function makeMusic(draft: Draft, r: Request, signal: AbortSignal) {
         c.reference = ref.reference;
         c.followGroove = c.followForm = c.followTone = true;
         c.bpm = a.bpm ?? ref.bpm;
+      }
+      if (Array.isArray(r.args.guideNotes) && r.args.guideNotes.length) {
+        c.guide = r.args.guideNotes as InstrumentNote[];
+        c.skipIntro = true;
+        c.extend = c.guide.every((n) => n.startStep + n.lengthSteps <= ((a.bars ?? 16) - 8) * 16);
       }
       if (a.guideClipId) c.guide = required(lookup(p, a.guideClipId).clip.midiData, 'MIDI').notes;
       if (a.patternId)

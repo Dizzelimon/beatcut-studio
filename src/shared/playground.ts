@@ -506,6 +506,9 @@ export const tools: Tool[] = [
     },
     ['assetId', 'presetId'],
   ),
+  edit('voice_midi','Transcribe a monophonic project recording, up to 30 seconds. Add MIDI, drums from taps, or a full arrangement. Never starts the microphone.',{
+    assetId:id, mode:pick('melody','rhythm','arrange'),trackId:id,beat,preset:int(0,500),offset:num(0,3600),scaleLock:flag,grid:num(0,2),prompt:str(400),bars:int(4,64)
+  },['assetId','mode']),
   edit('beat', 'Replace a 16-step kit or make a new one. Arrays are velocities. Optional trackId bakes bars.', {
     patternId: id,
     name: str(),
@@ -536,6 +539,7 @@ export const tools: Tool[] = [
       naturalKit: flag,
       skipIntro: flag,
       guideClipId: id,
+      guideNotes: notes,
       patternId: id,
       referenceId: id,
       extend: flag,
