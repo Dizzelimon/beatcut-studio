@@ -21,6 +21,7 @@ jobs:
         working-directory: demo/Oncoming-Lights
         run: |
           set -euo pipefail
+          cat .video/chunk-0{0..6} > BeatCut-Oncoming-Lights.mp4
           for ext in mp3 mp4 zip; do
             test -s "BeatCut-Oncoming-Lights.$ext"
             grep -Eq "^[0-9a-f]{64}  BeatCut-Oncoming-Lights[.]$ext$" SHA256SUMS.txt
