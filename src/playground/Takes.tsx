@@ -24,7 +24,7 @@ export function Takes() {
   );
   const take = takes.find((t) => t.id === selected) ?? takes[0];
   if (!take) return null;
-  async function listen(p: Project) {
+  async function listen(p: Project, at?: number) {
     stop();
     abort.current = new AbortController();
     const ac = abort.current;
@@ -34,8 +34,8 @@ export function Takes() {
       const played = await audition(
         p,
         ac.signal,
-        loop.enabled ? loop.startBeat : 0,
-        loop.enabled ? Math.min(32, loop.endBeat - loop.startBeat) : 12,
+        at ?? (loop.enabled ? loop.startBeat : 0),
+        at == null && loop.enabled ? Math.min(32, loop.endBeat - loop.startBeat) : 12,
       );
       if (!ac.signal.aborted) say(played ? 'Можно переключить вариант' : 'В проекте пока нет клипов');
     } catch {
@@ -60,12 +60,13 @@ export function Takes() {
       say((e as Error).message);
     }
   }
+  const peak = take.project.sections?.find((s) => /дроп|финал темы/i.test(s.label));
   return (
     <div className="space-y-2 bg-bg border border-line rounded-xl p-3">
       <strong className="text-sm">Сравнение вариантов</strong>
       <p>
-        Выбери вариант агента. Слушай одну петлю или первые 12 долей. После перезапуска ищи черновики во вкладке «Версии». Примени
-        понравившийся вариант и сохрани проект.
+        Выбери вариант агента. Слушай одну петлю или первые 12 долей. После перезапуска ищи черновики во вкладке
+        «Версии». Примени понравившийся вариант и сохрани проект.
       </p>
       <div className="flex flex-wrap gap-1">
         {takes.map((t) => (
@@ -90,6 +91,11 @@ export function Takes() {
         <button className="bg-panel2 rounded-lg p-2" onClick={() => void listen(take.project)}>
           ▶ Вариант · {take.project.bpm} BPM
         </button>
+        {peak && (
+          <button className="bg-panel2 rounded-lg p-2" onClick={() => void listen(take.project, peak.beat)}>
+            ▶ {peak.label}
+          </button>
+        )}
         <button className="p-2" onClick={stop}>
           Стоп
         </button>
@@ -108,6 +114,12 @@ export function Takes() {
           Убрать
         </button>
       </div>
+      {take.project.visualizer && (
+        <p>
+          Сцена · {take.project.visualizer.title} · {take.project.visualizer.aspect}. Переносится вместе с
+          вариантом целиком.
+        </p>
+      )}
       <details>
         <summary className="cursor-pointer">Взять отдельные дорожки</summary>
         <p>Дорожки с тем же идентификатором будут заменены. Новые добавятся в конец.</p>

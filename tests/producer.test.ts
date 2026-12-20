@@ -137,3 +137,26 @@ test('Rollback if a pre-edit checkpoint fails or a manual change happens while s
     Reflect.deleteProperty(globalThis, 'window');
   }
 });
+test('A soundtrack draft has editable keys at musical boundaries and references only generated track ids', async () => {
+  const { focusRange, productionScene } = await import('../src/playground/production');
+  const { defaultCompositionConfig } = await import('../src/audio/autocomposer/types');
+  const { composeSongAsync } = await import('../src/audio/autocomposer/engine');
+  const song = await composeSongAsync(
+    defaultCompositionConfig({ targetBars: 32, bpm: 140, genre: 'drift_phonk', seed: 'test', mode: 'fast' }),
+  );
+  const { createEmptyProject, createClipDefaults } = await import('../src/shared/defaults');
+  const p = createEmptyProject();
+  p.tracks[0].name = 'Kick';
+  p.tracks[0].clips = [createClipDefaults('kick', 'Kick', 1, 1)];
+  const scene = productionScene(song, p, '9:16', 'Тест');
+  assert.equal(scene.aspect, '9:16');
+  assert.equal(scene.fxFlash, 0);
+  assert.ok(scene.layers.some((l) => l.type === 'text' && l.text === 'Тест'));
+  assert.ok(scene.layers.some((l) => l.sourceTrackId === p.tracks[0].id));
+  const k = scene.keyframes!;
+  assert.ok(k.length >= 2 * song.sections.length);
+  assert.ok(k.every((f, i) => f.timeSec < song.durationSeconds && (!i || f.timeSec > k[i - 1].timeSec)));
+  const { beat, beats } = focusRange(song);
+  assert.ok(beat + beats <= song.totalBeats);
+  assert.ok(k.some((f) => Math.abs(f.timeSec - (beat * 60) / 140) < 0.001));
+});

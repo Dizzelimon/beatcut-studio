@@ -1,3 +1,4 @@
+import { focusRange, productionScene } from './production';
 import { createClipDefaults, createId, clamp } from '@shared/defaults';
 import type { Project, MediaAsset, BeatPattern } from '@shared/types/project';
 import {
@@ -408,7 +409,38 @@ export async function makeMusic(draft: Draft, r: Request, signal: AbortSignal): 
       const song = await composeSongAsync(c, undefined, signal);
       const add = await assembleProjectFromSong(song, {}, signal);
       s.insertArrangement(add);
+      signal.throwIfAborted();
+      const focus = focusRange(song);
+      let balance;
+      if (props.autoMix === true) {
+        const { mix } = await import('./analysis');
+        const result = await mix(
+          draft,
+          {
+            ...r,
+            name: 'smart_mix',
+            args: { ...focus, strength: 0.64, headroom: !p.tracks.some((t) => t.clips.length) },
+          },
+          signal,
+          new Set(add.tracks.map((t) => t.id)),
+        );
+        balance = {
+          changes: result.changes,
+          beforeLufs: result.before.lufs,
+          afterLufs: result.after.lufs,
+          warnings: result.after.warnings,
+        };
+      }
+      const aspect = props.sceneAspect;
+      if (!p.visualizer && (aspect === '9:16' || aspect === '16:9' || aspect === '1:1')) {
+        s.setVisualizer(
+          productionScene(song, add, aspect, typeof props.sceneTitle === 'string' ? props.sceneTitle : undefined),
+        );
+      }
       return {
+        focus,
+        balance,
+        scene: aspect ? (p.visualizer ? 'kept' : aspect) : undefined,
         genre: c.genre,
         seed: c.seed,
         bpm: song.resolvedBpm,

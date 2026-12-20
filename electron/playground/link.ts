@@ -89,6 +89,7 @@ export function attachStudio(win: BrowserWindow, valid: (contents: Electron.WebC
         throw Error('Проверь подключение');
       changing = true;
       try {
+        if (enable && !rotate && server?.state.running) return server.switchMode(mode);
         server?.stop();
         if (rotate || (!keys && enable)) keys = loadKeys(rotate);
         if (!enable || !keys) return off();

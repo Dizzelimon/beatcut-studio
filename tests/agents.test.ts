@@ -80,6 +80,16 @@ test('Two clients through HTTP can hand off tasks and cannot overwrite a manual 
   store.getState().setProjectName('Manual');
   await assert.rejects(send('Codex', 'song_settings', { revision: stale, name: 'Lost' }));
   assert.equal(store.getState().project.name, 'Manual');
+  for(const mode of ['observer','assist','observer','auto'] as const){
+    const changed=srv.switchMode(mode);
+    assert.equal(changed.url,url);
+    assert.ok(changed.running);
+    for(const client of ['Codex','Antigravity'] as const){
+      const live=await send(client,'project',{});
+      assert.equal(live.revision,revision());
+      if(mode==='observer')await assert.rejects(send(client,'song_settings',{revision:live.revision,bpm:120}),/Rejected/);
+    }
+  }
 });
 test('MIDI edits are atomic, preserve slide intervals and reject malformed changes', async () => {
   const trackId = store.getState().project.tracks[0].id;

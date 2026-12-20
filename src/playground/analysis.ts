@@ -2,7 +2,7 @@ import type { Project, Track } from '@shared/types/project';
 import { audiblePitches, midiWindow } from '@audio/midiWindow';
 import { clamp } from '@shared/defaults';
 import { measureBufferLufs } from '@audio/dsp/LufsMeter';
-import { renderProjectToBuffer } from '@audio/WavExporter';
+import { ExportError, renderProjectToBuffer } from '@audio/WavExporter';
 import { listen } from '@audio/autocomposer/listen';
 import type { Request } from '../shared/playground';
 import { required, buffer, type Draft } from './editor';
@@ -135,7 +135,15 @@ export async function analyze(p: Project, r: Request, signal: AbortSignal) {
         a = listen(b, p.bpm);
       return { ...measure(b), bpm: a.detected ? a.bpm : null, key: a.key, groove: a.reference };
     }
-    const audio = await excerpt(p, r.args);
+    const audio = await excerpt(p, r.args).catch((err: unknown) => {
+      // A take can be the first music in an empty session. Compare against silence.
+      if (r.name !== 'measure_take' || !(err instanceof ExportError) || err.code !== 'EMPTY') throw err;
+      return new AudioBuffer({
+        sampleRate: 44100,
+        numberOfChannels: 2,
+        length: Math.ceil(((Number(r.args.beats ?? 12) * 60) / p.bpm) * 44100),
+      });
+    });
     signal.throwIfAborted();
     const start = Number(r.args.beat ?? 0),
       end = start + Number(r.args.beats ?? 12);
@@ -169,13 +177,14 @@ function onsets(t: Track, bpm: number, start: number, end: number) {
           : [],
   );
 }
-export async function mix(d: Draft, r: Request, signal: AbortSignal) {
+export async function mix(d: Draft, r: Request, signal: AbortSignal, only?: Set<string>) {
   const s = d.getState(),
     p = s.project,
     a = r.args;
-  const kick = classify(p, a.kickId, /бочк|kick/i),
-    bass = classify(p, a.bassId, /бас|bass|808/i),
-    vocal = classify(p, a.vocalId, /голос|вокал|vocal/i);
+  const target = only ? { ...p, tracks: p.tracks.filter((t) => only.has(t.id)) } : p;
+  const kick = classify(target, a.kickId, /бочк|kick/i),
+    bass = classify(target, a.bassId, /бас|bass|808/i),
+    vocal = classify(target, a.vocalId, /голос|вокал|vocal/i);
   const before = measure(await excerpt(p, a)),
     strength = Number(a.strength ?? 0.65),
     changes: string[] = [];
@@ -195,7 +204,7 @@ export async function mix(d: Draft, r: Request, signal: AbortSignal) {
   }
   const heavy = before.bands.sub + before.bands.bass > 0.63;
   if (a.clarity !== false)
-    for (const t of p.tracks) {
+    for (const t of target.tracks) {
       if (t.locked || t.muted || !t.clips.length || t === kick) continue;
       if (t === bass && heavy) {
         s.updateTrackEq(t.id, { enabled: true, lowDb: clamp((t.eq?.lowDb ?? 0) - strength * 3, -12, 12) });
@@ -209,7 +218,7 @@ export async function mix(d: Draft, r: Request, signal: AbortSignal) {
       if (t.type === 'melody' && t !== bass && t !== vocal && (heavy || vocal)) {
         s.updateTrackEq(t.id, {
           enabled: true,
-          highPassHz: heavy ? 88 : 55,
+          highPassHz: Math.max(t.eq?.highPassHz ?? 0, heavy ? 88 : 55),
           ...(vocal ? { highMidDb: clamp((t.eq?.highMidDb ?? 0) - 2 * strength, -12, 12) } : {}),
         });
         changes.push('Больше места в миксе · ' + t.name);

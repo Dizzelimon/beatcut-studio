@@ -21,6 +21,7 @@ export class BeatCutServer {
   private seen: LinkState['seen'] = {};
   private mode: LinkState['mode'] = 'observer';
   private url = '';
+  private generation = 0;
   constructor(
     private keys: Keys,
     private run: Dispatch,
@@ -39,6 +40,7 @@ export class BeatCutServer {
         res.end(obj === undefined ? undefined : JSON.stringify(obj));
       }
     };
+    const generation = this.generation;
     const origin = this.url.slice(0, -4);
     if (
       req.url !== '/mcp' ||
@@ -66,6 +68,7 @@ export class BeatCutServer {
       if (size > 262144) return send(413);
       chunks.push(b);
     }
+    if (generation !== this.generation) return send(409);
     let msg: {
       jsonrpc?: string;
       method?: string;
@@ -166,7 +169,18 @@ export class BeatCutServer {
     });
     return this.state;
   }
+  // Rebinding the same port would leave clients holding stale keep-alive sockets.
+  switchMode(mode: LinkState['mode']) {
+    if (!this.listener?.listening) throw Error('Сначала включи MCP');
+    if (this.mode !== mode) {
+      this.generation++;
+      this.mode = mode;
+      for (const ac of this.tasks.values()) ac.abort();
+    }
+    return this.state;
+  }
   stop() {
+    this.generation++;
     for (const ac of this.tasks.values()) ac.abort();
     this.listener?.close();
     this.listener?.closeAllConnections();

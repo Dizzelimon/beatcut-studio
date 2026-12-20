@@ -68,6 +68,27 @@ async function run() {
     trackId = initial.tracks[0].id;
   const tools = (await rpc(0, 'tools/list')).tools;
   assert(tools.find((t) => t.name === 'producer_inbox'));
+  const song = await edit('compose', {
+    seed: 'windows-production',
+    bars: 8,
+    mode: 'fast',
+    genre: 'drift_phonk',
+    prompt: 'диалог инструментов',
+    autoMix: true,
+    sceneAspect: '9:16',
+    sceneTitle: 'Studio',
+    takeName: 'Production',
+  });
+  assert(song.takeId && song.result.scene === '9:16' && song.result.balance.afterLufs > -69);
+  const silence = await call(1, 'measure_take', { takeId: song.takeId, ...song.result.focus });
+  assert(
+    silence.before.lufs <= -69 && silence.after.lufs > -69,
+    'Compare a generated take against an empty session',
+  );
+  assert.equal((await project()).revision, initial.revision, 'Composition must stay isolated');
+  report.push(
+    'Draft with AutoComposer, local balance, portrait scene and measured comparison against silence OK.',
+  );
   await edit('batch', { steps: [{ song_settings: { bpm: 127 } }, { track: { trackId, name: 'MCP-CHECK-127' } }] });
   await edit('write_midi', {
     trackId,
@@ -154,6 +175,8 @@ async function run() {
   report.push('Windows WAV ZIP · two isolated and aligned instruments, 7 tabs and voice MIDI grid OK.');
   const locked = await studio('configure', true, 'observer');
   assert(locked.running);
+  assert.equal(locked.url, state.url);
+  assert(locked.seen.Codex && locked.seen.Antigravity, 'Switching access must keep the active listener');
   for (const i of [0, 1]) {
     const p = await call(i, 'project');
     assert.equal(p.bpm, 127);

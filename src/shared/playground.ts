@@ -529,7 +529,7 @@ export const tools: Tool[] = [
   ),
   edit(
     'compose',
-    'Generate editable tracks. Optional MIDI guide, beat pattern or reference recording. Existing arrangements are kept.',
+    'Generate editable tracks. Optional MIDI guide, beat or reference. autoMix checks the peak section. sceneAspect creates a synced visualizer if none exists. Existing tracks are kept.',
     {
       prompt: str(800),
       genre: id,
@@ -543,6 +543,9 @@ export const tools: Tool[] = [
       dialogue: unit,
       breath: unit,
       densityWeight: unit,
+      autoMix: flag,
+      sceneAspect: pick('9:16','16:9','1:1'),
+      sceneTitle: str(40),
       patternId: id,
       referenceId: id,
       extend: flag,

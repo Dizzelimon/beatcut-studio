@@ -58,6 +58,10 @@ function Chat({ close }: { close: () => void }) {
       return '';
     }
   });
+  const [balance, balanceOn] = useState(false),
+    [aspect, visual] = useState(''),
+    [title, titleTo] = useState('');
+  const existingScene = useProjectStore((s) => !!s.project.visualizer);
   const [action, choose] = useState('compose'),
     [working, wait] = useState(false);
   const clips = useUIStore((s) => s.selectedClipIds),
@@ -115,6 +119,7 @@ function Chat({ close }: { close: () => void }) {
       if (takes.length + n > 6)
         throw Error('Освободи места для вариантов во вкладке «Агенты». Копии останутся в «Версиях».');
       replyTask(job, client, 'working', 'Готовлю отдельный вариант…');
+      const summaries: string[] = [];
       for (let i = 0; i < n; i++) {
         if (session !== useProjectStore.getState().session || rev !== revision())
           throw Error('Проект изменился. Запусти ещё раз.');
@@ -135,6 +140,8 @@ function Chat({ close }: { close: () => void }) {
           args = {
             mode: 'pro',
             bars,
+            autoMix: balance,
+            ...(aspect && !existingScene ? { sceneAspect: aspect, sceneTitle: title } : {}),
             prompt: (q + ' ' + style).trim().slice(0, 800) || 'Lo-fi hip-hop',
             seed: createId('song'),
           };
@@ -152,16 +159,40 @@ function Chat({ close }: { close: () => void }) {
         const result = (await execute(
           { client: 'Local', id: job, name, args: { ...args, takeName, revision: rev }, mode: 'assist' },
           new AbortController().signal,
-        )) as { takeId: string };
+        )) as {
+          takeId: string;
+          result?: {
+            scene?: string;
+            bpm?: number;
+            balance?: { afterLufs: number; warnings: string[] };
+            focus?: { beat: number };
+          };
+        };
         if (!result.takeId) throw Error('Вариант не создан');
+        const details = result.result;
+        if (action === 'compose' && details?.bpm) {
+          const mix = details.balance;
+          summaries.push(
+            [
+              String.fromCharCode(65 + i),
+              details.bpm + ' BPM',
+              mix ? mix.afterLufs + ' LUFS в яркой части' : '',
+              details.scene ? 'Сцена ' + details.scene : '',
+              mix?.warnings[0] ?? '',
+            ]
+              .filter(Boolean)
+              .join(' · '),
+          );
+        }
       }
       replyTask(
         job,
         client,
         'done',
-        n === 1
+        (n === 1
           ? 'Вариант готов. Сравни его с исходником.'
-          : 'Готово вариантов · ' + n + '. Выбери лучший в «Агентах».',
+          : 'Готово вариантов · ' + n + '. Выбери лучший в «Агентах».') +
+          (summaries.length ? '\n' + summaries.join('\n') : ''),
       );
       ask('');
     } catch (e) {
@@ -247,6 +278,55 @@ function Chat({ close }: { close: () => void }) {
             </button>
           </div>
         </>
+      )}
+      {client === 'Local' && action === 'compose' && (
+        <details className="bc-production">
+          <summary>
+            Сведение и видео{balance ? ' · Баланс' : ''}
+            {aspect && !existingScene ? ' · ' + aspect : ''}
+          </summary>
+          <div className="space-y-2 pt-2">
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                className="accent-accent"
+                checked={balance}
+                onChange={(e) => balanceOn(e.target.checked)}
+              />
+              Проверить и настроить баланс
+            </label>
+            {existingScene ? (
+              <p>Твоя сцена сохранится в варианте.</p>
+            ) : (
+              <>
+                <select
+                  aria-label="Визуализация"
+                  className="w-full"
+                  value={aspect}
+                  onChange={(e) => visual(e.target.value)}
+                >
+                  <option value="">Только музыка</option>
+                  <option value="9:16">Вертикальное видео · 9:16</option>
+                  <option value="16:9">Горизонтальное видео · 16:9</option>
+                  <option value="1:1">Квадратное видео · 1:1</option>
+                </select>
+                {aspect && (
+                  <>
+                    <input
+                      aria-label="Заголовок видео"
+                      className="w-full"
+                      placeholder="Название трека на экране"
+                      value={title}
+                      maxLength={40}
+                      onChange={(e) => titleTo(e.target.value)}
+                    />
+                    <p>Примени вариант целиком, затем открой «Визуализация звука» для просмотра и экспорта MP4.</p>
+                  </>
+                )}
+              </>
+            )}
+          </div>
+        </details>
       )}
       <div className="bc-thread" ref={list}>
         {!tasks.length && (
