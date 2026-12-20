@@ -99,13 +99,14 @@ export async function renderProjectToBuffer(
   for (const track of audibleTracks) {
     for (const clip of track.clips) {
       if (clip.muted) continue;
+      if (clip.startBeat + clip.durationBeats <= rangeStart || clip.startBeat >= endBeat) continue;
       if (!clip.midiData && !engine.hasBuffer(clip.assetId)) {
         throw new ExportError('MISSING_AUDIO', `Не нашёл звук для клипа «${clip.name}». Добавь файл в «Мои звуки» заново.`);
       }
     }
   }
 
-  await prepareStretchedProjectBuffers(project);
+  await prepareStretchedProjectBuffers({ ...project, tracks: audibleTracks });
 
   const sr = opts.sampleRate;
   const lengthSec = (endBeat - rangeStart) * spb + opts.tailSeconds;

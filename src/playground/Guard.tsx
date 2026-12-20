@@ -81,6 +81,15 @@ export function Guard() {
           · {after.bpm} BPM · {after.tracks.length} дорожек
         </p>
       )}
+      {request.name === 'export_file' && (
+        <p className="text-amber-300">
+          {request.args.format === 'stems'
+            ? 'WAV в ZIP · ' +
+              (request.args.groups ? 'по группам' : 'по дорожкам') +
+              (request.args.loopOnly ? ' · только петля' : ' · весь трек')
+            : 'Экспорт · ' + String(request.args.format).toUpperCase()}
+        </p>
+      )}
       {request.name === 'audio_excerpt' && (
         <p className="text-amber-300">
           Агент получит до 6 секунд звука в формате WAV. Клиент может отправить его своей облачной модели.

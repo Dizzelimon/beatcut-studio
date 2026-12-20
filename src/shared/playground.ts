@@ -551,10 +551,11 @@ export const tools: Tool[] = [
   ),
   tool(
     'export_file',
-    'Ask the user to choose a destination. WAV, MP3, MP4 timeline or visualizer, MIDI clip or project bundle.',
+    'Ask the user to choose a destination. WAV, MP3, MP4 timeline or visualizer, MIDI clip, project bundle or aligned WAV stems ZIP. Stems respect Mute/Solo. Optional groups and loopOnly.',
     'save',
     {
-      format: pick('wav', 'mp3', 'mp4', 'visualizer', 'midi', 'project'),
+      format: pick('wav', 'mp3', 'mp4', 'visualizer', 'midi', 'project', 'stems'),
+      groups: flag,
       originals: flag,
       loopOnly: flag,
       clipId: id,

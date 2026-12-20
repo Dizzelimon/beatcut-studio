@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AudioLines, Bot, Command, Cpu, FolderOpen, History, Mic, Search, X } from 'lucide-react';
+import { openStems } from '../services/stemService';
 import { Sketch } from './Sketch';
 import { Versions } from './Versions';
 import { Samples } from './Samples';
@@ -349,6 +350,7 @@ export function Desk() {
     ['Открыть проект', openProjectFromDisk],
     ['Сохранить проект', () => saveCurrentProject()],
     ['Упаковать проект в ZIP', bundleCurrentProject],
+    ['Экспорт дорожек и групп · WAV в ZIP', openStems],
     ['Экспорт WAV', () => exportProjectAudio('wav')],
     ['Экспорт MP3', () => exportProjectAudio('mp3')],
     ['Настройки и оформление', () => ui.setSettingsOpen(true)],

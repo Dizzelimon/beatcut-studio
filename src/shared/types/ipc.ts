@@ -34,6 +34,10 @@ export const IPC = {
   recoverySave: 'recovery:save',
   recoveryRead: 'recovery:read',
   recoveryClear: 'recovery:clear',
+  stemsStart: 'stems:start',
+  stemsAdd: 'stems:add',
+  stemsFinish: 'stems:finish',
+  stemsCancel: 'stems:cancel',
   exportWav: 'export:wav',
   exportMp3: 'export:mp3',
   exportMp4: 'export:mp4',
@@ -73,6 +77,17 @@ export type UnsavedChoice = 'save' | 'discard' | 'cancel';
 
 export interface ProjectSaveResult {
   filePath: string;
+}
+
+export interface StemSetup {
+  name: string;
+  count: number;
+  bpm: number;
+  startBeat: number;
+  endBeat: number;
+  mode: 'tracks' | 'groups';
+  sampleRate: 44100 | 48000;
+  tailSeconds: number;
 }
 
 export interface ExportAudioResult {
@@ -164,6 +179,12 @@ export interface BeatCutApi {
   saveRecovery(project: Project, generated: GeneratedAudio[]): Promise<boolean>;
   readRecovery(): Promise<ProjectOpenResult | null>;
   clearRecovery(): Promise<void>;
+  stems: {
+    start(options: StemSetup): Promise<IpcResult<string>>;
+    add(id: string, label: string, wav: Uint8Array): Promise<IpcResult<number>>;
+    finish(id: string): Promise<IpcResult<number>>;
+    cancel(id: string): Promise<void>;
+  };
   exportWav(bytes: Uint8Array, suggestedName: string): Promise<IpcResult<ExportAudioResult>>;
   exportMp3(bytes: Uint8Array, suggestedName: string): Promise<IpcResult<ExportAudioResult>>;
   exportMp4(options: ExportVideoOptions): Promise<IpcResult<ExportAudioResult>>;

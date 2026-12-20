@@ -18,6 +18,7 @@ import {
   type ProjectSaveResult,
 
 } from '../../src/shared/types/ipc';
+import { registerStemHandlers } from './stemHandlers';
 import { encodeMp4 } from './timelineEncoding';
 import type { Project } from '../../src/shared/types/project';
 import { readProjectFiles, writeAtomically, writeProjectFiles } from './projectFiles';
@@ -114,6 +115,7 @@ export async function ensureVideoAudioCached(originalPath: string): Promise<stri
 }
 
 export function registerMediaHandlers(): void {
+  registerStemHandlers();
   ipcMain.handle(IPC.projectConfirmUnsaved, async (event): Promise<UnsavedChoice> => {
     const options = {
       type: 'warning' as const,

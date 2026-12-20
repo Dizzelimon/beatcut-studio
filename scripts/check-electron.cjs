@@ -109,6 +109,49 @@ async function run() {
   );
   const saved = await exported;
   assert(saved.saved && fs.statSync(path.join(work, 'test.mp3')).size > 1000, 'MP3 output');
+  // Keep the first instrument as a timed reference while the second starts later.
+  await edit('write_midi', {
+    trackId: initial.tracks[1].id,
+    bars: 2,
+    notes: [{ midi: 49, velocity: 0.88, startStep: 18, lengthSteps: 4 }],
+  });
+  dialog.showSaveDialog = async () => ({ canceled: false, filePath: path.join(work, 'tracks.zip') });
+  const stems = call(1, 'export_file', { format: 'stems' }).catch((error) => ({ error: error.message }));
+  await waitFor(() =>
+    js(
+      '(()=>{const b=Array.from(document.querySelectorAll("dialog[open] button")).find(b=>b.innerText.trim()==="Подтвердить");if(!b)return false;b.click();return true})()',
+    ),
+  );
+  const ready = await stems;
+  assert(ready.saved, 'WAV stems · ' + JSON.stringify(ready));
+  const zip = require('fflate').unzipSync(fs.readFileSync(path.join(work, 'tracks.zip')));
+  const meta = JSON.parse(Buffer.from(zip['BeatCut.json']).toString('utf8'));
+  assert.equal(meta.files.length, 2);
+  const [first, second] = meta.files.map((n) => Buffer.from(zip[n]));
+  assert.equal(first.length, second.length);
+  assert.equal(first.length, 44 + 4 * Math.ceil((meta.endBeat * (60 / 127) + meta.tailSeconds) * meta.sampleRate));
+  function peakIn(buf, from, to) {
+    let peak = 0;
+    for (
+      let i = 44 + 4 * Math.floor(from * meta.sampleRate);
+      i < 44 + 4 * Math.floor(to * meta.sampleRate);
+      i += 4
+    )
+      peak = Math.max(peak, Math.abs(buf.readInt16LE(i)));
+    return peak;
+  }
+  assert(
+    peakIn(first, 0, 0.5) > 100 && peakIn(second, 0, 0.5) < 5 && peakIn(second, 2, 2.7) > 100,
+    'Aligned isolated stems',
+  );
+  await js('window.dispatchEvent(new CustomEvent("beatcut:desk",{detail:6}))');
+  await waitFor(() => js('!!document.querySelector(".bc-desk[open]")'));
+  const layout = await js(
+    '(()=>{const nav=document.querySelector(".bc-desk nav");return [nav.scrollWidth<=nav.clientWidth+1, nav.querySelectorAll("button").length,!!document.querySelector(\'.bc-desk select option[value="0.5"]:checked\')]})()',
+  );
+  assert.deepEqual([...layout], [true, 7, true]);
+  await js('document.querySelector(".bc-desk").close()');
+  report.push('Windows WAV ZIP · two isolated and aligned instruments, 7 tabs and voice MIDI grid OK.');
   const locked = await studio('configure', true, 'observer');
   assert(locked.running);
   for (const i of [0, 1]) {

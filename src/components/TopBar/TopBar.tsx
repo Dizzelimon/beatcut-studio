@@ -1,3 +1,5 @@
+import { StemDialog } from './StemDialog';
+import { openStems } from '../../services/stemService';
 import { lazy, Suspense, useRef, useState } from 'react';
 import appIcon from '../../../build/icon.png';
 import {
@@ -110,6 +112,7 @@ export function TopBar() {
 
   return (
     <>
+    <StemDialog />
     {visualizer && <Suspense fallback={null}><VisualizerStudio close={() => setVisualizer(false)} /></Suspense>}
     {update && <UpdateBanner update={update} onDismiss={dismiss} />}
     <header className="bc-desktop-bar flex h-14 shrink-0 items-center justify-between gap-2 border-b border-line bg-panel px-2 xl:px-3">
@@ -288,6 +291,10 @@ export function TopBar() {
                 Экспорт {format.toUpperCase()} (весь трек)
               </button>
             ))}
+            <button type="button" className="rounded-lg px-2.5 py-2 text-left text-xs font-semibold hover:bg-line" disabled={exporting}
+              onClick={() => { if (exportMenu.current) exportMenu.current.open = false; openStems(); }}>
+              Дорожки WAV в ZIP
+            </button>
             {loop.enabled && (
               <button
                 type="button"

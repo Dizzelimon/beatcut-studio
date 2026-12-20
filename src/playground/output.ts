@@ -17,6 +17,10 @@ export async function writeExport(p: Project, r: Request, signal: AbortSignal) {
     return btoa(text);
   }
   const { format, clipId, master } = r.args;
+  if (format === 'stems') {
+    const { exportStems } = await import('../services/stemService');
+    return { saved: await exportStems(p, r.args.groups ? 'groups' : 'tracks', !!r.args.loopOnly, signal), format };
+  }
   if (format === 'midi') {
     const midi = required(lookup(p, clipId).clip.midiData, 'MIDI-клип');
     const url = URL.createObjectURL(
@@ -30,7 +34,7 @@ export async function writeExport(p: Project, r: Request, signal: AbortSignal) {
     return { requested: 'MIDI download' };
   }
   if (format === 'project') {
-    return { saved: await bundleCurrentProject(r.args.originals===true), format };
+    return { saved: await bundleCurrentProject(r.args.originals === true), format };
   }
   if (format === 'visualizer') {
     const scene = required(p.visualizer, 'сцену');
