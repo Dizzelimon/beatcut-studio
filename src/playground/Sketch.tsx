@@ -228,7 +228,7 @@ export function Sketch({ compare, close }: { compare: () => void; close: () => v
             }}
           >
             <option value="0">Свободно</option>
-            <option value=".5">Сетка 1/32</option>
+            <option value="0.5">Сетка 1/32</option>
             <option value="1">Сетка 1/16</option>
             <option value="2">Сетка 1/8</option>
           </select>

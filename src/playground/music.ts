@@ -6,6 +6,7 @@ import {
   type InstrumentPatch,
   type InstrumentSequence,
 } from '@shared/types/instrument';
+import { guideFromClip } from '@audio/midiWindow';
 import { AudioEngine } from '@audio/AudioEngine';
 import { computePeaks } from '@audio/WaveformGenerator';
 import { INSTRUMENT_PRESETS } from '@audio/InstrumentEngine';
@@ -390,7 +391,7 @@ export async function makeMusic(draft: Draft, r: Request, signal: AbortSignal): 
         c.skipIntro = true;
         c.extend = c.guide.every((n) => n.startStep + n.lengthSteps <= ((a.bars ?? 16) - 8) * 16);
       }
-      if (a.guideClipId) c.guide = required(lookup(p, a.guideClipId).clip.midiData, 'MIDI').notes;
+      if (a.guideClipId) c.guide = guideFromClip(lookup(p, a.guideClipId).clip, p);
       if (a.patternId)
         c.sourceBeat = required(
           p.beatPatterns.find((x) => x.id === a.patternId),

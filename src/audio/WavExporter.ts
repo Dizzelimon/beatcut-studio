@@ -1,9 +1,8 @@
-import { sidechainBeats } from '@shared/sound/sidechain';
 import type { ExportLoudnessMode, ExportOptions } from '@shared/types/audio';
 import type { Project } from '@shared/types/project';
 import { AudioEngine, createMasterBus, createSendAndGroupBuses } from './AudioEngine';
 import { measureBufferLufs } from './dsp/LufsMeter';
-import {midiWindow} from './midiWindow';
+import { midiWindow, triggerBeats } from './midiWindow';
 import { createInstrumentFxBus, sampleVoice, scheduleMidiNoteAt } from './InstrumentEngine';
 import { startClipVoice } from './ClipVoice';
 import { EffectChain } from './dsp/EffectChainPlaceholder';
@@ -158,7 +157,7 @@ export async function renderProjectToBuffer(
     if (scSrc && scAmt > 0.02) {
       const srcTrack = project.tracks.find((t) => t.id === scSrc);
       if (srcTrack && !srcTrack.muted) {
-        for (const beat of sidechainBeats(srcTrack, rangeStart, endBeat)) {
+        for (const beat of triggerBeats(srcTrack, project.bpm, rangeStart, endBeat)) {
           chain.scheduleSidechainDuck((beat - rangeStart) * spb, scAmt, project.bpm);
         }
       }

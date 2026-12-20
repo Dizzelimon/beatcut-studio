@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AudioLines, Bot, Command, Headphones, Search, X } from 'lucide-react';
+import { AudioLines, Bot, Command, Cpu, FolderOpen, History, Mic, Search, X } from 'lucide-react';
 import { Sketch } from './Sketch';
 import { Versions } from './Versions';
 import { Samples } from './Samples';
@@ -379,8 +379,14 @@ export function Desk() {
               <Bot size={15} />
             ) : i === 2 ? (
               <AudioLines size={15} />
+            ) : i === 3 ? (
+              <Cpu size={15} />
+            ) : i === 4 ? (
+              <FolderOpen size={15} />
+            ) : i === 5 ? (
+              <History size={15} />
             ) : (
-              <Headphones size={15} />
+              <Mic size={15} />
             )}{' '}
             {l}
           </button>

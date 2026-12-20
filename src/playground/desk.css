@@ -1,5 +1,5 @@
 .bc-desk {
-  width: min(740px, 94vw);
+  width: min(840px, 94vw);
   max-height: 88vh;
   overflow: hidden;
   border: 1px solid #393948;
@@ -23,16 +23,19 @@
 .bc-desk nav {
   padding: 6px 21px 16px;
   border-bottom: 1px solid #343443;
+  flex-wrap: wrap;
+  flex-shrink: 0;
 }
 .bc-desk nav button {
-  flex: 1;
+  flex: 1 0 auto;
+  white-space: nowrap;
   justify-content: center;
   gap: 8px;
 }
 .bc-desk .bc-desk-area {
   overflow: auto;
   padding: 20px 21px;
-  min-height: 290px;
+  min-height: min(230px, 42vh);
 }
 .bc-desk p {
   color: #babacc;

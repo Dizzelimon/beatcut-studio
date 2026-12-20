@@ -1,10 +1,9 @@
-import { sidechainBeats } from '@shared/sound/sidechain';
 import type { LoopRegion, SchedulerHooks, TransportStatus } from '@shared/types/audio';
 import type { AudioClip, Project, Track, TrackType } from '@shared/types/project';
 import { AudioEngine } from './AudioEngine';
 import { startClipVoice, type ClipVoice } from './ClipVoice';
 import { EffectChain } from './dsp/EffectChainPlaceholder';
-import {midiWindow} from './midiWindow';
+import { midiWindow, triggerBeats } from './midiWindow';
 import { createInstrumentFxBus, sampleVoice, scheduleMidiNoteAt } from './InstrumentEngine';
 import {
   clipNeedsStretch,
@@ -340,7 +339,7 @@ export class Scheduler {
       if (!source || source.muted) continue;
       let triggers = ducks.get(sourceId);
       if (!triggers) {
-        triggers = sidechainBeats(source, from, to);
+        triggers = triggerBeats(source, this.bpm, from, to);
         ducks.set(sourceId, triggers);
       }
       for (const beat of triggers) this.chains.get(track.id)?.scheduleSidechainDuck(this.timeOfBeat(beat, anchor), amount, this.bpm);

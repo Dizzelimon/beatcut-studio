@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execute, revision } from '../src/playground/run';
 import { room } from '../src/playground/session';
 import { sendTask, inbox } from '../src/playground/messages';
-import { midiWindow } from '../src/audio/midiWindow';
+import { midiWindow, triggerBeats, guideFromClip, audiblePitches } from '../src/audio/midiWindow';
 import { useProjectStore as store } from '../src/store/useProjectStore';
 import type { Request } from '../src/shared/playground';
 
@@ -84,6 +84,25 @@ test('MIDI edits retain position, volume and transposition across splits and tem
   assert.deepEqual(played(), [60, 74, 76, 65]);
   await edit('range_edit', { trackId, from: 1, to: 3, operation: 'gain', amount: -6 });
   assert(Math.abs(current()[1].gain - 0.5012) < 0.0001);
+  const snapshot = store.getState().project;
+  assert.deepEqual(audiblePitches(snapshot, 0, 4), [60, 74, 76, 65]);
+  assert.deepEqual(
+    guideFromClip(current()[1], snapshot).map((n) => [n.midi, n.startStep]),
+    [
+      [74, 0],
+      [76, 4],
+    ],
+  );
+  const track = snapshot.tracks[0];
+  assert.deepEqual(triggerBeats(track, 93, 0, 4), [0, 1, 2, 3]);
+  assert.deepEqual(triggerBeats(track, 93, 1.3, 2.1), [2]);
+  const muted = { ...track, clips: track.clips.map((c, i) => (i === 1 ? { ...c, muted: true } : c)) };
+  assert.deepEqual(triggerBeats(muted, 93, 0, 4), [0, 3]);
+  assert.deepEqual(audiblePitches({ ...snapshot, tracks: [muted] }, 0, 4), [60, 65]);
+  assert.deepEqual(
+    audiblePitches({ ...snapshot, tracks: [muted, { ...track, id: 'solo', solo: true }] }, 0, 4),
+    [60, 74, 76, 65],
+  );
   const windows = [...midiWindow(current()[1], 93, 1.5, 1.6, 1.5)];
   assert.equal(windows[0].duration, 0.5);
   assert.equal(windows[0].beat, 1.5);

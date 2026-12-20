@@ -1,4 +1,5 @@
 import type { Project, Track } from '@shared/types/project';
+import { audiblePitches, midiWindow } from '@audio/midiWindow';
 import { clamp } from '@shared/defaults';
 import { measureBufferLufs } from '@audio/dsp/LufsMeter';
 import { renderProjectToBuffer } from '@audio/WavExporter';
@@ -138,19 +139,7 @@ export async function analyze(p: Project, r: Request, signal: AbortSignal) {
     signal.throwIfAborted();
     const start = Number(r.args.beat ?? 0),
       end = start + Number(r.args.beats ?? 12);
-    const pitch = p.tracks
-      .filter((t) => !r.args.trackId || t.id === r.args.trackId)
-      .flatMap((t) =>
-        t.clips.flatMap(
-          (c) =>
-            c.midiData?.notes
-              .filter((n) => {
-                const b = c.startBeat + n.startStep * (c.midiData?.stepBeats ?? 0.25);
-                return b >= start && b < end;
-              })
-              .map((n) => n.midi) ?? [],
-        ),
-      );
+    const pitch = audiblePitches(p, start, end, r.args.trackId);
     return {
       ...measure(audio, r.args.spectrum === true),
       notes: pitch.length,
@@ -169,11 +158,15 @@ function classify(p: Project, id: unknown, re: RegExp) {
       )
     : p.tracks.find((t) => !t.locked && !t.muted && t.clips.length && re.test(t.name));
 }
-function onsets(t: Track) {
+function onsets(t: Track, bpm: number, start: number, end: number) {
   return t.clips.flatMap((c) =>
-    c.midiData
-      ? c.midiData.notes.map((n) => c.startBeat + n.startStep * (c.midiData!.stepBeats ?? 0.25))
-      : [c.startBeat],
+    c.muted || c.gain <= 0
+      ? []
+      : c.midiData
+        ? Array.from(midiWindow(c, bpm, start, end, c.startBeat, end), (n) => n.beat)
+        : c.startBeat >= start && c.startBeat < end
+          ? [c.startBeat]
+          : [],
   );
 }
 export async function mix(d: Draft, r: Request, signal: AbortSignal) {
@@ -190,8 +183,10 @@ export async function mix(d: Draft, r: Request, signal: AbortSignal) {
   if (before.lufs <= -69) throw Error('Выбери участок со звуком');
   let overlaps = 0;
   if (kick && bass && kick !== bass) {
-    const beats = onsets(kick).slice(0, 2000),
-      low = onsets(bass).slice(0, 2000);
+    const start = Number(a.beat ?? 0),
+      end = start + Number(a.beats ?? 12);
+    const beats = onsets(kick, p.bpm, start, end).slice(0, 2000),
+      low = onsets(bass, p.bpm, start, end).slice(0, 2000);
     overlaps = beats.filter((b) => low.some((n) => Math.abs(n - b) < 0.12)).length;
     if (overlaps || (a.kickId && a.bassId)) {
       s.updateTrackRouting(bass.id, { sidechainSourceTrackId: kick.id, sidechainAmount: 0.58 * strength });

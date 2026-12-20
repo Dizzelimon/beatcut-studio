@@ -85,6 +85,7 @@ async function run() {
     measure.after.energy100ms.some((v, i) => v < measure.before.energy100ms[i] - 6),
     'The quiet passage must affect the audio',
   );
+  assert.equal(measure.after.notes, 1, 'MIDI analysis must ignore the muted region and cropped notes');
   const files = await js('window.bcut.versions.list()');
   assert(
     files.versions.some((v) => v.kind === 'take') &&
