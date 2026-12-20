@@ -28,14 +28,26 @@ export function productionScene(song: ComposedSong, generated: Project, aspect: 
   const kick = generated.tracks.find((t) => t.clips.length && /бочк|kick/i.test(t.name));
   scene.aspect = aspect;
   scene.fxFlash = 0;
+  scene.fxRgbSplit = 0;
+  scene.fxScanlines = Math.min(scene.fxScanlines ?? 0, 0.08);
+  scene.fxBassZoom = Math.min(scene.fxBassZoom ?? 0, 0.055);
   scene.fxShake = Math.min(scene.fxShake ?? 0, 0.14);
   const heading = title?.trim().slice(0, 40);
   if (heading) scene.title = heading;
   for (const layer of scene.layers) {
+    if (aspect === '9:16' && layer.type === 'bars') {
+      layer.scale = 0.98;
+      layer.count = 42;
+      layer.glow = 8;
+      layer.sensitivity = 1.05;
+    }
     if (layer.type === 'text' && heading) {
+      layer.glow = 5;
+      layer.audioScale = 0.04;
+      layer.textGlitch = false;
       layer.text = heading;
       layer.letterSpacing = 2;
-      layer.scale = Math.min(layer.scale, (aspect === '9:16' ? 7 : 12) / heading.length);
+      layer.scale = Math.min(layer.scale, (aspect === '9:16' ? 10 : 14) / heading.length);
     }
     if (layer.type === 'pulse' || layer.type === 'shockwave') layer.sourceTrackId = kick?.id ?? bass?.id;
     if (layer.type === 'bars' || layer.type === 'ring') layer.sourceTrackId = bass?.id;
@@ -49,7 +61,7 @@ export function productionScene(song: ComposedSong, generated: Project, aspect: 
       timeSec,
       zoom: 1 + amount * 0.065 + (punch ? 0.085 : 0),
       rotation: 0,
-      bloom: amount * 0.32 + (punch ? 0.19 : 0),
+      bloom: amount * 0.13 + (punch ? 0.08 : 0),
       glitch: punch && /phonk|dubstep|drill/.test(genre) ? 0.12 : 0,
       shake: punch ? 0.09 : 0,
       easing: 'easeInOut',

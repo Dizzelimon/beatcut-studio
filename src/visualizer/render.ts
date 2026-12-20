@@ -11,6 +11,7 @@ export interface VisualizerDrawOptions {
   backgroundVideo?: HTMLVideoElement | null;
   transparentOutput?: boolean;
   duration?: number;
+  progressTime?: number;
 }
 
 interface Edge { a: VisualPoint; dx: number; dy: number; length: number; end: number }
@@ -359,7 +360,8 @@ export class VisualizerRenderer {
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.beginPath();
-      this.paintLayer(ctx, layer, layerSignal, levels, peaks, size, width, height, energy, timestamp, dt, glow, options?.duration);
+      this.paintLayer(ctx, layer, layerSignal, levels, peaks, size, width, height, energy,
+        layer.type === 'progressBar' ? (options?.progressTime ?? timestamp) : timestamp, dt, glow, options?.duration);
       ctx.restore();
     }
 

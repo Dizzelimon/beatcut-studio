@@ -76,7 +76,7 @@ export function WelcomePanel() {
               <div>
                 <div className="flex items-center gap-2">
                   <span className="text-base font-extrabold text-ink">Создать трек автоматически</span>
-                  <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-bold text-white">AutoComposer 4.0</span>
+                  <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-bold text-white">AutoComposer 5.0</span>
                 </div>
                 <p className="mt-0.5 text-xs text-mute">
                   Начни с жанра, своего ритма или записи. Сравни три версии, выбери лучшие партии и продолжи на дорожках.
