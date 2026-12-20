@@ -26,7 +26,9 @@ export function parseCompositionPrompt(input: string): Partial<CompositionConfig
   if (key) {
     c.rootNote =
       NOTE_NAMES[
-        ('c d ef g a b'.indexOf(key[1] === 'h' ? 'b' : key[1]) + (key[2] === '#' ? 1 : key[2] === 'b' ? -1 : 0) + 12) %
+        ('c d ef g a b'.indexOf(key[1] === 'h' ? 'b' : key[1]) +
+          (key[2] === '#' ? 1 : key[2] === 'b' ? -1 : 0) +
+          12) %
           12
       ];
     c.scaleMode = ['минор', 'minor'].includes(key[3]) ? 'minor' : 'major';
@@ -63,6 +65,10 @@ export function parseCompositionPrompt(input: string): Partial<CompositionConfig
     c.intensity = 0.4;
   }
   if (/запомина|навязчив|catchy/.test(text)) c.memory = 0.9;
+  if (/без ответ|без диалог|no responses/.test(text)) c.dialogue = 0;
+  else if (/диалог инструмент|ответы инструмент|перекличк|call and response/.test(text)) c.dialogue = 1;
+  if (/без пауз|no break/.test(text)) c.breath = 0;
+  else if (/пауз[ауые] перед дроп|break before (the )?drop/.test(text)) c.breath = 1;
   const bars = /(\d+)\s*(?:такт|bars)/.exec(text);
   if (bars) c.targetBars = clamp(Number(bars[1]), 4, 256);
   if (/луп|loop|зацикл/.test(text)) {

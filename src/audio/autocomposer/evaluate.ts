@@ -1,3 +1,4 @@
+import { motifStats } from './dialogue';
 import { clamp } from '@shared/defaults';
 import { chordAt, chordTone, scalePitchClasses } from './theory';
 import { GENRE_PROFILES } from './profiles';
@@ -34,9 +35,14 @@ export function evaluateSong(song: ComposedSong): EvaluationReport {
   }
   const lines = Array.from(phrases.values(), (line) => line.join('.')),
     novelty = new Set(lines).size / Math.max(1, lines.length);
+  const motif = motifStats(lead);
+  const penalty = song.config.guide?.length
+    ? 0
+    : Math.min(22, motif.runs * 3 + motif.overlap * 0.65 + (motif.bars >= 8 && !motif.echoes ? 4 : 0));
   const melodyScore = lead.length
     ? score(
         97 -
+          penalty -
           85 * Math.max(0, repeated / lead.length - 0.22) -
           (96 * jumps) / lead.length -
           (lines.length > 6 ? 32 * Math.abs(novelty - 0.42) : 0),
@@ -91,9 +97,12 @@ export function evaluateSong(song: ComposedSong): EvaluationReport {
       8 * Math.max(0, impact - 2.7),
   );
   const genreMatch = score(0.48 * rhythmScore + 0.26 * arrangementScore + 0.26 * melodyScore);
+  if (motif.runs >= 2 && !song.config.guide?.length)
+    notes.push('Повторяется контур нескольких тактов. Добавь ответ или измени окончание.');
   if (outside.length)
     notes.push('Проверь такт ' + (1 + Math.floor(outside[0].startStep / 16)) + '. Есть ноты вне выбранного лада.');
-  if (lead.length && repeated / lead.length > 0.45) notes.push('Много одинаковых нот. Попробуй другую концовку фразы.');
+  if (lead.length && repeated / lead.length > 0.45)
+    notes.push('Много одинаковых нот. Попробуй другую концовку фразы.');
   if (clashes > 2) notes.push('Бас и мелодия часто расходятся на полтона. Сравни с другим басом.');
   if (impact > 3.9) notes.push('Несколько громких ударов совпадают. Проверь баланс ударных.');
   if (muted) notes.push('У части инструментов нулевая громкость.');

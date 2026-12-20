@@ -6,9 +6,10 @@ import {
 import type { InstrumentNote, InstrumentPatch } from '@shared/types/instrument';
 import type { BeatPattern } from '@shared/types/project';
 export * from '@shared/sound/composer/types';
-export const AUTOCOMPOSER_VERSION = '4.0.0';
+export const AUTOCOMPOSER_VERSION = '5.0.0';
 export interface Reference {
   energy: number[];
+  density?: number[];
   rhythm: number[];
   low: number;
   air: number;
@@ -22,6 +23,9 @@ export interface CompositionConfig extends Base {
   energyWeight?: number;
   toneWeight?: number;
   memory?: number;
+  densityWeight?: number;
+  dialogue?: number;
+  breath?: number;
   loop?: boolean;
   skipIntro?: boolean;
   drops?: number;
@@ -45,7 +49,7 @@ export interface ComposedSong extends Song {
 export type Lock = 'melody' | 'bass' | 'chords' | 'drums' | 'transitions';
 export type Part = Lock | 'intro' | 'sound_design';
 export function defaultCompositionConfig(c: Partial<CompositionConfig> = {}): CompositionConfig {
-  return { ...defaults(), title: 'Мой трек', memory: 0.72, aggression: 0.53, ...c };
+  return { ...defaults(), title: 'Мой трек', memory: 0.72, dialogue: 0.62, breath: 0.62, aggression: 0.53, ...c };
 }
 export function barWidth([n, d]: [number, number]) {
   return (n * 4) / d;

@@ -376,6 +376,8 @@ export async function makeMusic(draft: Draft, r: Request, signal: AbortSignal): 
           'genre',
         ).id;
       if (a.bars) c.targetBars = a.bars;
+      for (const k of ['dialogue', 'breath', 'densityWeight'] as const)
+        if (typeof props[k] === 'number') c[k] = Number(props[k]);
       if (a.bpm) c.bpm = a.bpm;
       if (a.referenceId) {
         const ref = listen(buffer(p, a.referenceId), p.bpm);

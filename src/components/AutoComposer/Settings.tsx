@@ -40,6 +40,8 @@ const GENRE_CATEGORIES = [
 
 const params = {
   memory: 'Возврат темы',
+  dialogue: 'Ответы инструментов',
+  breath: 'Пауза перед дропом',
   intensity: 'Энергия',
   humanization: 'Живой ритм',
   complexity: 'Сложность',
@@ -176,7 +178,9 @@ export function Settings(
             placeholder="Авто"
             value={c.targetBars ?? ''}
             onChange={(e) => patch({ targetBars: e.target.value ? +e.target.value : undefined })}
-            onBlur={() => patch({ targetBars: c.targetBars ? clamp(Math.round(c.targetBars), 4, 256) : undefined })}
+            onBlur={() =>
+              patch({ targetBars: c.targetBars ? clamp(Math.round(c.targetBars), 4, 256) : undefined })
+            }
           />
         </label>
         <select
@@ -217,6 +221,8 @@ export function Settings(
         </select>
       </label>
       {slider('memory')}
+      {slider('dialogue')}
+      {!c.loop && slider('breath')}
       {slider('intensity')}
       {slider('humanization')}
       {toggle('naturalKit', 'Живые ударные · записи CC0')}
@@ -370,7 +376,7 @@ export function Settings(
             <output>{Math.round(c.genreBlend * 100)}</output>
           </label>
         )}
-        {(Object.keys(params) as (keyof typeof params)[]).slice(3).map(slider)}
+        {(Object.keys(params) as (keyof typeof params)[]).slice(5).map(slider)}
       </details>
       <details>
         <summary>Генерация и повтор</summary>

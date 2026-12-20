@@ -46,9 +46,12 @@ export function listen(buffer: AudioBuffer, prior = 120) {
     lo = alpha(140),
     hi = alpha(4700);
   const bins: number[] = Array(16).fill(0),
+    density: number[] = Array(16).fill(0),
     prev = [0, 0, 0],
     flux: number[] = [],
     hits: { sec: number; power: number }[] = [];
+  let lastStrike = -1,
+    fast = 0;
   let low = 0,
     mid = 0,
     bassEnergy = 0,
@@ -71,7 +74,14 @@ export function listen(buffer: AudioBuffer, prior = 120) {
     total += d;
     bassEnergy += a;
     airEnergy += c;
-    bins[Math.floor((16 * i) / x.length)] += d;
+    const slot = Math.floor((16 * i) / x.length);
+    bins[slot] += d;
+    const attack = Math.sqrt((b + c * 1.5) / hop);
+    if (attack > fast * 1.7 + 0.004 && i / sr - lastStrike > 0.055) {
+      density[slot]++;
+      lastStrike = i / sr;
+    }
+    fast = fast * 0.78 + attack * 0.22;
     if (i < 48 * sr) {
       let power = 0;
       for (const [k, v] of [a, b, c].entries()) {
@@ -112,6 +122,7 @@ export function listen(buffer: AudioBuffer, prior = 120) {
     }
   const reference: Reference = {
     ...timing(bpm),
+    density: normalize(density),
     energy,
     low: clamp(bassEnergy / total, 0, 1),
     air: clamp(Math.sqrt(airEnergy / total) * 3, 0, 1),
@@ -119,7 +130,7 @@ export function listen(buffer: AudioBuffer, prior = 120) {
   };
   return { reference, bpm, timing, detected: !!detected, key: detectKeyFromBuffer(buffer) };
 }
-export {transcribeLine as transcribe} from '@audio/VoiceSketch';
+export { transcribeLine as transcribe } from '@audio/VoiceSketch';
 export function tappedBeat(times: number[], bpm: number): BeatPattern {
   const active = new Set(times.map((t) => Math.round(((t - times[0]) * bpm) / 15000) % 16));
   return {

@@ -85,7 +85,7 @@ export function Sources({ c, patch, files, setFiles, example, busy, stop: stopPr
           kind === 'tone'
             ? { air: source.reference.air, low: source.reference.low }
             : kind === 'form'
-              ? { energy: source.reference.energy, drop: source.reference.drop }
+              ? { energy: source.reference.energy, density: source.reference.density, drop: source.reference.drop }
               : source.timing(bpm);
         if (kind === 'groove') timing.current = source.timing;
         patch({
@@ -282,6 +282,7 @@ export function Sources({ c, patch, files, setFiles, example, busy, stop: stopPr
                 ['grooveWeight', 'Ритм', 0.8],
                 ['formWeight', 'Момент дропа', 1],
                 ['energyWeight', 'Энергия', 0.55],
+                ['densityWeight', 'Плотность ударов', 0.65],
                 ['toneWeight', 'Окраска', 1],
               ] as const
             ).map(([id, label, initial]) => (

@@ -390,7 +390,7 @@ function AutoComposerModal({ request }: { request: ComposerRequest }) {
           <AudioLines size={22} />
         </span>
         <strong>
-          AutoComposer <small>4.0</small>
+          AutoComposer <small>5.0</small>
         </strong>
         <span className="grow" />
         <button

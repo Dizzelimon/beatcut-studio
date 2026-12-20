@@ -1,3 +1,4 @@
+import { dialogue, phrasing } from './dialogue';
 import { NOTE_NAMES } from '@audio/dsp/MusicTheory';
 import { clamp, createId, DEFAULT_TRACK_EQ } from '@shared/defaults';
 import { designPatchForRole, generateTransitions } from '@shared/sound/composer/generators';
@@ -57,7 +58,13 @@ function profile(c: CompositionConfig) {
     c.genreBlend,
   );
 }
-function sound(role: Role, g: GenreProfile, c: CompositionConfig, bpm: number, rng: SeededRandom): InstrumentPatch {
+function sound(
+  role: Role,
+  g: GenreProfile,
+  c: CompositionConfig,
+  bpm: number,
+  rng: SeededRandom,
+): InstrumentPatch {
   if (c.sourcePatch && role === 'lead') return structuredClone(c.sourcePatch);
   const p = designPatchForRole(role === 'fx_synth' ? 'arp' : role, g, combineMoods(c.moods), bpm, rng);
   const energy = c.aggression - 0.5,
@@ -189,7 +196,8 @@ function finalize(s: ComposedSong) {
   s.midiTracks = s.midiTracks.filter((t) => allowed(s.config, t.role) && t.notes.length > 0);
   const enabled = s.config.enabledInstruments;
   if (s.config.noDrums) s.drumHits = [];
-  if (enabled.length && !enabled.includes('drums')) s.drumHits = s.drumHits.filter((h) => enabled.includes(h.role));
+  if (enabled.length && !enabled.includes('drums'))
+    s.drumHits = s.drumHits.filter((h) => enabled.includes(h.role));
   s.evaluation = evaluateSong(s);
   return s;
 }
@@ -250,17 +258,24 @@ function candidate(c: CompositionConfig, salt: string): ComposedSong {
       notes: [],
     },
   };
-  const { lead, counter } = leadParts(song, g, rng.fork('motif')),
+  const { lead } = leadParts(song, g, rng.fork('motif')),
     melody: Role = g.leadRole === 'cowbell' && !c.guide ? 'cowbell' : 'lead';
   const parts: Partial<Record<Role, InstrumentNote[]>> = {
     [melody]: lead,
     ...bassParts(song, g, rng.fork('bass'), lead),
     ...harmonyParts(song, g, rng.fork('layers')),
-    counter,
   };
   for (const role of Object.keys(parts) as Role[])
     if (parts[role]?.length) song.midiTracks.push(trackFor(role, parts[role]!, song, rng.fork('patch-' + role)));
   perform(song, g, rng.fork('player'));
+  const shape = phrasing(song, g);
+  const main = song.midiTracks.find((t) => t.role === melody);
+  if (main && allowed(c, melody)) {
+    const answers = dialogue(song, main.notes, g, rng.fork('dialogue'));
+    if (answers.length) song.midiTracks.push(trackFor('counter', answers, song, rng.fork('patch-counter')));
+  }
+  song.drumHits = shape.drums(song.drumHits);
+  song.midiTracks = song.midiTracks.map((t) => ({ ...t, notes: shape.notes(t.role, t.notes) }));
   song.midiTracks = introTracks(song, introId, rng);
   song.transitions = transitions(song, rng.fork('fx'));
   return finalize(song);
@@ -401,7 +416,11 @@ export function regenerateSongPart(
     ];
   } else if (part === 'drums') {
     if (c.sourceBeat) return song;
-    next.drumHits = merge(song.drumHits, generateDrums(song.sections, g, mood, c, rng), (h) => h.step);
+    next.drumHits = merge(
+      song.drumHits,
+      phrasing(next, g).drums(generateDrums(song.sections, g, mood, c, rng)),
+      (h) => h.step,
+    );
   } else if (part === 'transitions') {
     const events = transitions(song, rng);
     next.transitions = sec ? merge(song.transitions, events, (e) => (e.beat * 16) / width) : events;
@@ -425,10 +444,22 @@ export function regenerateSongPart(
         : part === 'chords'
           ? harmonyParts(next, g, rng)
           : leadParts(next, g, rng);
-    next.midiTracks = song.midiTracks.map((t) =>
+    const shape = phrasing(next, g);
+    if (parts.lead) parts.counter = dialogue(next, parts.lead, g, rng.fork('dialogue'));
+    const tracks = song.midiTracks.slice();
+    if (parts.counter?.length && !tracks.some((t) => t.role === 'counter'))
+      tracks.push(trackFor('counter', [], next, rng.fork('patch-counter')));
+    next.midiTracks = tracks.map((t) =>
       group(t.role) !== part
         ? t
-        : { ...t, notes: merge(t.notes, parts[t.role === 'cowbell' ? 'lead' : t.role] ?? [], (n) => n.startStep) },
+        : {
+            ...t,
+            notes: merge(
+              t.notes,
+              shape.notes(t.role, parts[t.role === 'cowbell' ? 'lead' : t.role] ?? []),
+              (n) => n.startStep,
+            ),
+          },
     );
   }
   return finalize(next);
@@ -475,23 +506,27 @@ export function expandIdea(idea: ComposedSong, locks: Lock[] = []): ComposedSong
   const tile = <T>(arr: T[], shift: (item: T, n: number) => T) =>
     Array.from({ length: 5 }, (_, i) => arr.map((item) => shift(item, i * 128))).flat();
   if (copy('chords')) next.chords = tile(idea.chords, (ch, n) => ({ ...ch, bar: ch.bar + n / 16 }));
+  const shape = phrasing(next, g);
   next.drumHits = copy('drums')
     ? tile(idea.drumHits, (h, n) => ({ ...h, step: h.step + n }))
-    : [...idea.drumHits, ...generateDrums(sections, g, m, { ...c, sourceBeat: undefined }, rng.fork('beat'))];
+    : [
+        ...idea.drumHits,
+        ...shape.drums(generateDrums(sections, g, m, { ...c, sourceBeat: undefined }, rng.fork('beat'))),
+      ];
   const [first, rest] = [lead?.notes ?? [], { ...next, sections }];
   const melodic = leadParts({ ...rest, config: { ...c, guide: first, extend: true } }, g, rng.fork('melody'));
   const parts: Partial<Record<Role, InstrumentNote[]>> = {
     ...harmonyParts(rest, g, rng.fork('harmony')),
     ...bassParts(rest, g, rng.fork('bass'), melodic.lead),
     [lead?.role ?? 'lead']: melodic.lead.filter((n) => n.startStep >= 128),
-    counter: melodic.counter,
+    counter: dialogue(rest, melodic.lead, g, rng.fork('dialogue')),
   };
   const roles = new Set([...idea.midiTracks.map((t) => t.role), ...(Object.keys(parts) as Role[])]);
   next.midiTracks = [...roles].map((role) => {
     const t = idea.midiTracks.find((t) => t.role === role) ?? trackFor(role, [], next, rng.fork(role));
     const notes = copy(group(role))
       ? tile(t.notes, (n, shift) => ({ ...n, startStep: n.startStep + shift }))
-      : [...t.notes, ...(parts[role] ?? [])];
+      : [...t.notes, ...shape.notes(role, parts[role] ?? [])];
     return { ...t, notes, automation: automation(role, next.sections, width, next.introId) };
   });
   next.transitions = copy('transitions')
