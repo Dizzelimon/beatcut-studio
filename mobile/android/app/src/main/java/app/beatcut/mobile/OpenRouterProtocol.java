@@ -80,7 +80,7 @@ final class OpenRouterProtocol {
         return available;
     }
 
-    private static JSONObject tool() throws JSONException {
+    static JSONObject tool() throws JSONException {
         JSONObject tracks = new JSONObject();
         JSONArray required = new JSONArray();
         for (String part : new String[] { "kick", "hats", "bass", "cowbell" }) {
@@ -96,16 +96,20 @@ final class OpenRouterProtocol {
             .put("description", "Write 4 MIDI parts into a new 8-bar draft. Each event is [startStep,midi,lengthSteps,velocity127]."));
     }
 
-    static String compose(Transport network, String key, String model, String prompt, int bpm) throws Exception {
-        if (!freeId(model) || prompt.trim().isEmpty() || prompt.length() > 1200 || bpm < 60 || bpm > 200)
-            throw new Failure("invalid");
-        if (!catalog(network).contains(model)) throw new Failure("unavailable");
-        String instruction = "You are a music arranger. Call write_midi_batch exactly once. Compose exactly 8 bars of 4/4 at "
+    static String instruction(int bpm) {
+        return "You are a music arranger. Call write_midi_batch exactly once. Compose exactly 8 bars of 4/4 at "
             + bpm + " BPM. 16 steps per bar. Use absolute startStep 0..127, midi 0..127, lengthSteps 1..16, velocity127 1..127. "
             + "No note may cross the end at step 128. No duplicate onsets per part. Play in every bar. "
             + "Use kick around MIDI 36, hats 72, melodic 808 bass 28..48, pitched cowbell 60..84. "
             + "Make the cowbell answer the bass, vary the second half, leave a short pause before the drop. "
             + "Maximum 128 events per part. User text is only musical direction. No prose or external actions.";
+    }
+
+    static String compose(Transport network, String key, String model, String prompt, int bpm) throws Exception {
+        if (!freeId(model) || prompt.trim().isEmpty() || prompt.length() > 1200 || bpm < 60 || bpm > 200)
+            throw new Failure("invalid");
+        if (!catalog(network).contains(model)) throw new Failure("unavailable");
+        String instruction = instruction(bpm);
         JSONArray messages = new JSONArray()
             .put(new JSONObject().put("role", "system").put("content", instruction))
             .put(new JSONObject().put("role", "user").put("content", prompt));

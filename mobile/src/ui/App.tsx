@@ -492,7 +492,7 @@ export function App() {
           <fieldset disabled={busy}><Slider label={t("Общая громкость")} value={project.masterVolume ?? 1} max={1.5}
             onValue={(value) => session.setMasterVolume(value)} /></fieldset>
           <PeakMeter />
-          <button className="secondary" onClick={() => navigate("composer")}>{t("ИИ · OpenRouter")}</button>
+          <button className="secondary" onClick={() => navigate("composer")}>{t("ИИ · Провайдеры")}</button>
           <MixReport session={session} run={run} disabled={busy || recording || !hasClips} />
           <details>
             <summary>{t("Настройки редактора")}</summary>

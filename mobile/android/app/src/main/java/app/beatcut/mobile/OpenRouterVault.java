@@ -13,11 +13,15 @@ import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 
 final class OpenRouterVault {
-    private static final String ALIAS = "beatcut.openrouter.v1";
+    private final String alias;
     private final SharedPreferences prefs;
 
     OpenRouterVault(Context context) {
-        prefs = context.getSharedPreferences(ALIAS, Context.MODE_PRIVATE);
+        this(context, "beatcut.openrouter.v1");
+    }
+    OpenRouterVault(Context context, String alias) {
+        this.alias = alias;
+        prefs = context.getSharedPreferences(alias, Context.MODE_PRIVATE);
     }
     boolean present() { return prefs.contains("ciphertext"); }
 
@@ -27,10 +31,10 @@ final class OpenRouterVault {
         return store;
     }
     void save(String value) throws Exception {
-        SecretKey secret = (SecretKey) store().getKey(ALIAS, null);
+        SecretKey secret = (SecretKey) store().getKey(alias, null);
         if (secret == null) {
             KeyGenerator gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
-            gen.init(new KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+            gen.init(new KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());
             secret = gen.generateKey();
         }
@@ -43,12 +47,12 @@ final class OpenRouterVault {
     }
     String read() throws Exception {
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.DECRYPT_MODE, store().getKey(ALIAS, null),
+        cipher.init(Cipher.DECRYPT_MODE, store().getKey(alias, null),
             new GCMParameterSpec(128, Base64.decode(prefs.getString("iv", ""), Base64.NO_WRAP)));
         return new String(cipher.doFinal(Base64.decode(prefs.getString("ciphertext", ""), Base64.NO_WRAP)), StandardCharsets.UTF_8);
     }
     void clear() throws Exception {
-        store().deleteEntry(ALIAS);
+        store().deleteEntry(alias);
         if (!prefs.edit().clear().commit()) throw new OpenRouterProtocol.Failure("vault");
     }
 }

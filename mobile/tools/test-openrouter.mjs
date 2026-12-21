@@ -11,9 +11,15 @@ import { unzipSync, strFromU8 } from 'fflate';
 const classes = await mkdtemp(join(tmpdir(), 'beatcut-router-'));
 const jar = resolve(process.env.JSON_JAR ?? 'json.jar');
 const java = (...args) => execFileSync('java', args, { encoding: 'utf8' });
+const provider = process.argv[2] ?? 'OpenRouter';
+const direct = provider !== 'OpenRouter';
+const sources = ['OpenRouterProtocol', 'KeyProvider', 'GeminiProvider'];
 java('-m', 'jdk.compiler/com.sun.tools.javac.Main', '-cp', jar, '-d', classes,
-  'android/app/src/main/java/app/beatcut/mobile/OpenRouterProtocol.java', 'tools/OpenRouterProtocolTest.java');
-const protocol = (...args) => java('-cp', [jar, classes].join(delimiter), 'app.beatcut.mobile.OpenRouterProtocolTest', ...args).trim();
+  ...sources.map(name => 'android/app/src/main/java/app/beatcut/mobile/' + name + '.java'),
+  'tools/OpenRouterProtocolTest.java', 'tools/KeyProviderTest.java');
+const protocol = (...args) => java('-cp', [jar, classes].join(delimiter),
+  ...(direct ? ['app.beatcut.mobile.KeyProviderTest', provider] : ['app.beatcut.mobile.OpenRouterProtocolTest']), ...args).trim();
+const pinned = direct ? protocol() : 'test/pinned:free';
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined });
 const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
 try {
@@ -25,7 +31,7 @@ try {
     sent.push({ model, prompt, bpm });
     return protocol(prompt, model, String(bpm));
   });
-  await page.addInitScript(() => {
+  await page.addInitScript(({ direct, provider, pinned }) => {
     const render = OfflineAudioContext.prototype.startRendering;
     OfflineAudioContext.prototype.startRendering = async function () {
       const buffer = await render.call(this);
@@ -38,13 +44,13 @@ try {
       return buffer;
     };
     const s = { connected: false, models: [], checked: 0, job: '', busy: false, notes: '', error: '', retry: 0 };
-    window.BeatCutRouter = {
+    window[direct ? 'BeatCut' + provider : 'BeatCutRouter'] = {
       status: includeNotes => JSON.stringify({ ...s, notes: includeNotes ? s.notes : '' }),
       connect(oauth) {
-        if (!oauth) throw Error('Expected OAuth');
+        if (oauth === direct) throw Error('Wrong authentication mode');
         Object.assign(s, { busy: true, job: 'login' });
         setTimeout(() => Object.assign(s, { connected: true, busy: false,
-          models: ['openrouter/free', 'bad/paid', 'test/pinned:free'], checked: Date.now() }), 100);
+          models: ['openrouter/free', 'bad/paid', pinned], checked: Date.now() }), 100);
       },
       compose(id, model, prompt, bpm) {
         if (s.busy || !s.connected) return false;
@@ -59,7 +65,7 @@ try {
       cancel() { s.busy = false; s.error = 'cancelled'; },
       disconnect() { Object.assign(s, { connected: false, error: '', models: [], notes: '', retry: 0 }); },
     };
-  });
+  }, { direct, provider, pinned });
   const url = 'http://127.0.0.1:' + server.httpServer.address().port;
   await page.route('**/*', route => route.request().url().startsWith(url + '/') ? route.continue() : route.abort());
   await page.goto(url);
@@ -79,11 +85,13 @@ try {
   await page.getByText('Проект сохранён на этом устройстве.', { exact: false }).first().waitFor();
   const original = await download('ZIP для переноса на ПК');
   await button('Продюсер').click();
-  await button('Войти в OpenRouter').click();
+  const selector = panel.getByLabel('Провайдер ИИ');
+  if (direct) await selector.selectOption(provider);
+  await button(direct ? 'Ввести свой ключ' : 'Войти в OpenRouter').click();
   await button('Первый тест').click();
-  const models = panel.getByRole('combobox', { name: 'Бесплатная модель' });
-  assert.equal(await models.locator('option').count(), 2);
-  await models.selectOption('test/pinned:free');
+  const models = panel.getByRole('combobox', { name: direct ? 'Модель с поддержкой инструментов' : 'Бесплатная модель' });
+  assert.equal(await models.locator('option').count(), direct ? 1 : 2);
+  await models.selectOption(pinned);
   const prompt = await panel.locator('textarea').inputValue();
   const send = button('Отправить и создать 8 тактов');
   assert.equal(sent.length, 0);
@@ -91,9 +99,10 @@ try {
   await page.setViewportSize({ width: 844, height: 390 });
   await page.setViewportSize({ width: 390, height: 844 });
   await button('Слушать черновик').waitFor();
-  assert.deepEqual(sent, [{ model: 'test/pinned:free', prompt, bpm: 142 }]);
+  assert.deepEqual(sent, [{ model: pinned, prompt, bpm: 142 }]);
   assert.equal(await panel.locator('.router-part').count(), 4);
   const take = await download('ZIP черновика');
+  assert.ok(take.project.name.startsWith(provider));
   assert.notEqual(take.project.id, original.project.id);
   assert.deepEqual(take.project.assets, []);
   assert.equal(take.project.bpm, 142);
@@ -118,7 +127,7 @@ try {
   assert.deepEqual(edited.project.tracks.slice(1), take.project.tracks.slice(1));
   await page.evaluate(() => { window.failNext = true; });
   await send.click();
-  await panel.getByText(/Лимит OpenRouter/).waitFor();
+  await panel.getByText(direct ? /Лимит запросов/ : /Лимит OpenRouter/).waitFor();
   assert.ok(await send.isDisabled());
   assert.equal(sent.length, 2);
   await button('Отключить').click();
@@ -133,7 +142,7 @@ try {
   assert.deepEqual((await download('ZIP черновика')).project, edited.project);
   assert.equal(sent.length, 2);
   assert.deepEqual(errors, []);
-  console.log('Mock OAuth and provider → one request across resize → 4 live MIDI tracks / 8 bars → playback, pitch edit, 429, disconnect, reload. Original project and WAVs identical.');
+  console.log(provider, 'mock authentication and provider → one request across resize → 4 live MIDI tracks / 8 bars → playback, pitch edit, 429, disconnect, reload. Original project and WAVs identical.');
 } finally {
   await browser.close();
   server.httpServer.close();

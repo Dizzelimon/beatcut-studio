@@ -24,7 +24,7 @@ public final class OpenRouterProtocolTest {
             .put(model("bad/price:free", "0.001", true)).put(model("bad/unknown:free", "", true))
             .put(model("test/pinned:free", "0.00", true)).put(model("openrouter/free", "0", true)));
     }
-    private static JSONObject completion(String fn) throws Exception {
+    static JSONObject completion(String fn) throws Exception {
         JSONObject parts = new JSONObject();
         JSONArray kick = new JSONArray(), hats = new JSONArray(), bass = new JSONArray(), cowbell = new JSONArray();
         for (int i = 0; i < 8; i++) {

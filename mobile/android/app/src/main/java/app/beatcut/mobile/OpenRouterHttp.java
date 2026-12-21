@@ -20,7 +20,16 @@ final class OpenRouterHttp implements OpenRouterProtocol.Transport {
     @Override public JSONObject send(String path, String key, JSONObject body) throws Exception {
         if (!("/auth/keys".equals(path) || "/key".equals(path) || "/models".equals(path) || "/chat/completions".equals(path)))
             throw new OpenRouterProtocol.Failure("invalid");
-        HttpsURLConnection c = (HttpsURLConnection) new URL("https://openrouter.ai/api/v1" + path).openConnection();
+        return request("https://openrouter.ai/api/v1" + path, "Authorization", key == null ? null : "Bearer " + key,
+            body, "/models".equals(path) ? 4 * 1024 * 1024 : 256 * 1024);
+    }
+
+    JSONObject post(KeyProvider provider, String key, JSONObject body) throws Exception {
+        return request(provider.url, provider.header, provider.prefix + key, body, 256 * 1024);
+    }
+
+    private JSONObject request(String url, String header, String credential, JSONObject body, int limit) throws Exception {
+        HttpsURLConnection c = (HttpsURLConnection) new URL(url).openConnection();
         active = c;
         try {
             if (cancelled) throw new OpenRouterProtocol.Failure("cancelled");
@@ -29,7 +38,7 @@ final class OpenRouterHttp implements OpenRouterProtocol.Transport {
             c.setConnectTimeout(12000);
             c.setReadTimeout(60000);
             c.setRequestProperty("Accept", "application/json");
-            if (key != null) c.setRequestProperty("Authorization", "Bearer " + key);
+            if (credential != null) c.setRequestProperty(header, credential);
             if (body != null) {
                 byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
                 c.setRequestMethod("POST");
@@ -40,7 +49,7 @@ final class OpenRouterHttp implements OpenRouterProtocol.Transport {
             }
             int status = c.getResponseCode();
             if (status != 200) throw new OpenRouterProtocol.Failure("http" + status);
-            int limit = "/models".equals(path) ? 4 * 1024 * 1024 : 256 * 1024;
+
             try (InputStream in = c.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
                 byte[] buf = new byte[8192];
                 int n;

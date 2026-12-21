@@ -1,3 +1,4 @@
+import type { Provider } from './openRouter';
 import { z } from 'zod';
 import { createClipDefaults, createEmptyProject, createTrack } from '@shared/defaults';
 import type { Project } from '@shared/types/project';
@@ -36,15 +37,16 @@ export interface RouterDraft {
   sourceId: string;
   revision: number;
   model: string;
+  provider?: Provider;
   created: number;
   edit: number;
 }
 
-export function buildDraft(args: string, bpm: number, model: string, sourceId: string, revision: number): RouterDraft {
+export function buildDraft(args: string, bpm: number, model: string, sourceId: string, revision: number, provider: Provider = 'OpenRouter'): RouterDraft {
   if (args.length > 65536 || !Number.isInteger(bpm) || bpm < 60 || bpm > 200) throw Error('format');
   const parsed = batch.safeParse(JSON.parse(args));
   if (!parsed.success) throw Error('format');
-  const project = createEmptyProject('OpenRouter · 8 × ' + bpm);
+  const project = createEmptyProject(provider + ' · 8 × ' + bpm);
   project.bpm = bpm;
   project.beatPatterns = [createDefaultBeatPattern()];
   project.jamPads = createDefaultJamPads();
@@ -65,7 +67,7 @@ export function buildDraft(args: string, bpm: number, model: string, sourceId: s
     return track;
   });
   if (bars.size !== 8 || project.id === sourceId) throw Error('format');
-  return { project, sourceId, revision, created: Date.now(), model, edit: 0 };
+  return { project, sourceId, revision, provider, created: Date.now(), model, edit: 0 };
 }
 
 export function editDraft(draft: RouterDraft, track: number, index: number, changes: Partial<InstrumentNote>) {

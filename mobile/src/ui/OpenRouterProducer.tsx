@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { renderProjectToBuffer } from '@audio/WavExporter';
 import { midiToNoteName } from '@audio/dsp/MusicTheory';
 import type { InstrumentNote } from '@shared/types/instrument';
-import { readRouter, requestDraft, type RouterStatus } from '../core/openRouter';
+import { readRouter, requestDraft, directModels, type Provider, type RouterStatus } from '../core/openRouter';
 import { editDraft, type RouterDraft } from '../core/routerDraft';
 import type { MobileSession } from '../core/session';
 import { readDrafts, saveDraft, saveFile } from '../core/storage';
@@ -28,13 +28,24 @@ const errors: Record<string, string> = {
   storage: 'Не удалось сохранить черновик. Проверь место на устройстве.',
   stale: 'Данные изменились. Открой черновик заново.',
 };
+const directErrors: Record<string, string> = {
+  tools: 'Модель не прошла проверку вызова инструмента.',
+  network: 'Нет связи с провайдером. Проверь сеть.',
+  login: 'Проверь ключ выбранного провайдера.',
+  http400: 'Проверь ключ выбранного провайдера.',
+  http403: 'Доступ запрещён. Проверь ключ, регион и бесплатный тариф.',
+  http404: errors.unavailable,
+  http429: 'Лимит запросов. Автоповтора нет. Черновики сохранены.',
+};
 const reason = (error: unknown) => error instanceof Error ? error.message : 'network';
 
 export function OpenRouterProducer({ session, visible, disabled, run }: {
   session: MobileSession; visible: boolean; disabled: boolean; run: Operation;
 }) {
   const { project, previewId } = session.getSnapshot();
-  const bridge = window.BeatCutRouter;
+  const [provider, setProvider] = useState<Provider>('OpenRouter');
+  const direct = provider !== 'OpenRouter';
+  const bridge = { OpenRouter: window.BeatCutRouter, Gemini: window.BeatCutGemini }[provider];
   const [status, setStatus] = useState<RouterStatus>();
   const [prompt, describe] = useState('');
   const [tempo, setTempo] = useState('142');
@@ -59,7 +70,7 @@ export function OpenRouterProducer({ session, visible, disabled, run }: {
 
   function refresh() {
     if (!bridge) return;
-    const state = readRouter(bridge);
+    const state = readRouter(bridge, false, provider);
     // Keep only connection metadata in React state.
     state.notes = '';
     setStatus(state);
@@ -71,7 +82,7 @@ export function OpenRouterProducer({ session, visible, disabled, run }: {
     if (!watching) return;
     const timer = window.setInterval(refresh, 500);
     return () => clearInterval(timer);
-  }, [visible, bridge, watching]);
+  }, [visible, bridge, watching, provider]);
   useEffect(() => {
     let alive = true;
     void readDrafts(project.id).then(list => {
@@ -92,7 +103,7 @@ export function OpenRouterProducer({ session, visible, disabled, run }: {
     fail('');
     const { revision } = session.getSnapshot();
     try {
-      const result = await requestDraft(bridge, model, prompt, Number(tempo), project.id, revision, controller.signal);
+      const result = await requestDraft(bridge, model, prompt, Number(tempo), project.id, revision, controller.signal, provider);
       controller.signal.throwIfAborted();
       setSaving(true);
       const list = await saveDraft(result);
@@ -117,31 +128,40 @@ export function OpenRouterProducer({ session, visible, disabled, run }: {
     finally { setSaving(false); }
   }
 
-  return <section className="panel project-panel router-producer" aria-label="OpenRouter">
-    <div className="section-heading"><h2>OpenRouter</h2><strong>{t('Только бесплатно')}</strong></div>
+  return <section className="panel project-panel router-producer" aria-label={provider}>
+    <div className="section-heading"><h2>{provider}</h2><strong>{t('Только бесплатно')}</strong></div>
+    <label>{t('Провайдер ИИ')}<select value={provider} disabled={!!busy} onChange={event => {
+      setProvider(event.target.value as Provider);
+      setStatus(undefined); choose(''); fail(''); describe('');
+    }}>
+      <option>OpenRouter</option>
+      {Object.keys(directModels).map(name => <option key={name}>{name}</option>)}
+    </select></label>
+    {direct && <p className="muted">{directModels[provider]} · {t('Проверь тариф Free в консоли. Приложение не видит тариф. На платном тарифе возможны списания. Проверка инструмента расходует один запрос.')}</p>}
     {!bridge && <p className="muted">{t('Подключение доступно в приложении Android.')}</p>}
     {bridge && <>
       <div className="toolbar">
         {!connected && <>
-          <button className="primary" disabled={blocked} onClick={() => { fail(''); bridge.connect(true); refresh(); }}>{t('Войти в OpenRouter')}</button>
-          <button className="secondary" disabled={blocked} onClick={() => { fail(''); bridge.connect(false); refresh(); }}>{t('Ввести свой ключ')}</button>
+          {!direct && <button className="primary" disabled={blocked} onClick={() => { fail(''); bridge.connect(true); refresh(); }}>{t('Войти в OpenRouter')}</button>}
+          <button className="secondary" disabled={blocked || (direct && cooldown)} onClick={() => { fail(''); bridge.connect(false); refresh(); }}>{t('Ввести свой ключ')}</button>
         </>}
         {connected && <>
-          <button className="secondary" disabled={blocked || cooldown} onClick={() => { fail(''); bridge.check(); refresh(); }}>{t('Проверить модели')}</button>
+          <button className="secondary" disabled={blocked || cooldown} onClick={() => { fail(''); bridge.check(); refresh(); }}>{t(direct ? 'Проверить инструмент' : 'Проверить модели')}</button>
           <button className="secondary" disabled={blocked} onClick={() => { fail(''); bridge.disconnect(); refresh(); }}>{t('Отключить')}</button>
         </>}
+        {direct && <button className="secondary" disabled={blocked} onClick={() => bridge.billing?.()}>{t('Тариф в консоли')}</button>}
         <button className="secondary" disabled={blocked} onClick={() => bridge.keys()}>{t('Ключи и отзыв доступа')}</button>
       </div>
-      {!connected && <p className="muted">{t('Войди через системный браузер и вставь одноразовый код в окне Android.')}</p>}
-      {connected && !status?.checked && !busy && <p>{t('Проверь модели перед отправкой.')}</p>}
+      {!direct && !connected && <p className="muted">{t('Войди через системный браузер и вставь одноразовый код в окне Android.')}</p>}
+      {connected && !status?.checked && !busy && <p>{t(direct ? 'Сначала проверь инструмент.' : 'Проверь модели перед отправкой.')}</p>}
       {connected && !!status?.checked && <>
-        <label>{t('Бесплатная модель')}<select value={model} disabled={blocked} onChange={e => choose(e.target.value)}>
+        <label>{t(direct ? 'Модель с поддержкой инструментов' : 'Бесплатная модель')}<select value={model} disabled={blocked} onChange={e => choose(e.target.value)}>
           {status.models.map(id => <option key={id}>{id}</option>)}
         </select></label>
-        <small>{t('Проверено')} · {new Date(status.checked).toLocaleString()}</small>
+        <small>{t(direct ? 'Вызов инструмента проверен' : 'Проверено')} · {new Date(status.checked).toLocaleString()}</small>
         {!model && <p>{t(errors.unavailable)}</p>}
       </>}
-      <label>{t('Задание для OpenRouter')}<textarea maxLength={1200} rows={3} value={prompt} disabled={blocked}
+      <label>{direct ? t('Задание') + ' · ' + provider : t('Задание для OpenRouter')}<textarea maxLength={1200} rows={3} value={prompt} disabled={blocked}
         onChange={e => describe(e.target.value)} placeholder={t('Дрифт-фонк, пауза перед дропом, ковбелл в ответ на бас')} /></label>
       <div className="fields">
         <label>BPM<input type="number" min={60} max={200} value={tempo} disabled={blocked} onChange={e => setTempo(e.target.value)} /></label>
@@ -159,12 +179,12 @@ export function OpenRouterProducer({ session, visible, disabled, run }: {
       </div>}
       {cooldown && <small>{t('Локальная пауза')} · {Math.ceil(status!.retry / 1000)} с</small>}
     </>}
-    {problem && <p role="alert">{t(errors[problem] ?? 'Запрос не выполнен. Попробуй другую бесплатную модель.')}</p>}
+    {problem && <p role="alert">{t((direct ? directErrors[problem] : undefined) ?? errors[problem] ?? 'Запрос не выполнен. Попробуй другую бесплатную модель.')}</p>}
     {draft && notes && note && <>
       <h3>{t('Отдельный черновик')} · 8 × 4/4 · {draft.project.bpm} BPM</h3>
       <label>{t('Последние 8 черновиков')}<select disabled={blocked} value={draft.project.id} onChange={e => pick(e.target.value)}>
         {drafts.map(item => <option key={item.project.id} value={item.project.id}>
-          {new Date(item.created).toLocaleString()} · {item.model}
+          {new Date(item.created).toLocaleString()} · {item.provider ?? 'OpenRouter'} · {item.model}
         </option>)}
       </select></label>
       <fieldset disabled={blocked}>
