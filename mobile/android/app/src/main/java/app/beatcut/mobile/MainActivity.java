@@ -48,6 +48,7 @@ public final class MainActivity extends Activity {
     private ValueCallback<Uri[]> choosingFile;
     private PermissionRequest micRequest;
     private boolean choosingMedia;
+    private boolean choosingFolder;
     private boolean videoProcessing;
     private final ExecutorService videoWorker = Executors.newSingleThreadExecutor();
     private final Map<String, File> videoResults = new ConcurrentHashMap<>();
@@ -136,20 +137,23 @@ public final class MainActivity extends Activity {
 
             @Override
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
-                if (videoProcessing) {
+                if (videoProcessing || choosingFile != null) {
                     callback.onReceiveValue(null);
                     return true;
                 }
-                if (choosingFile != null) choosingFile.onReceiveValue(null);
                 choosingFile = callback;
                 Intent open = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                 open.addCategory(Intent.CATEGORY_OPENABLE);
                 choosingMedia = false;
+                choosingFolder = false;
                 for (String type : params.getAcceptTypes()) {
                     // Only the audio picker extracts a soundtrack. Timeline import needs the original container.
+                    if (type.contains("application/x-beatcut-folder")) choosingFolder = true;
                     if (type.contains("audio/")) choosingMedia = true;
                 }
-                if (choosingMedia) {
+                if (choosingFolder) {
+                    open = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                } else if (choosingMedia) {
                     open.setType("*/*");
                     open.putExtra(Intent.EXTRA_MIME_TYPES, new String[] { "audio/*", "video/*", "application/octet-stream" });
                 } else {
@@ -250,6 +254,22 @@ public final class MainActivity extends Activity {
             }
             if (chosen == null || !"content".equals(chosen.getScheme())) {
                 callback.onReceiveValue(null);
+            } else if (choosingFolder) {
+                final Uri tree = chosen;
+                choosingFile = callback;
+                videoWorker.execute(() -> {
+                    Uri[] resultFiles;
+                    try { resultFiles = SampleFolder.collect(getContentResolver(), tree); }
+                    catch (RuntimeException failure) { resultFiles = new Uri[0]; }
+                    final Uri[] files = resultFiles;
+                    runOnUiThread(() -> {
+                        if (choosingFile != callback || isDestroyed()) return;
+                        choosingFile = null;
+                        if (files.length == 0) android.widget.Toast.makeText(MainActivity.this,
+                            "Нет доступных сэмплов до 12 МБ. Выбери другую папку.", android.widget.Toast.LENGTH_LONG).show();
+                        callback.onReceiveValue(files.length == 0 ? null : files);
+                    });
+                });
             } else if (choosingMedia && isVideo(chosen)) {
                 callback.onReceiveValue(null);
                 importVideo(chosen);

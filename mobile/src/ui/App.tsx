@@ -1,3 +1,4 @@
+import { MixReport } from './MixReport';
 import { Versions } from './Versions';
 import { StemExport } from './StemExport';
 import { LanguagePicker, t, useLanguage } from './language';
@@ -490,6 +491,7 @@ export function App() {
           <fieldset disabled={busy}><Slider label={t("Общая громкость")} value={project.masterVolume ?? 1} max={1.5}
             onValue={(value) => session.setMasterVolume(value)} /></fieldset>
           <PeakMeter />
+          <MixReport session={session} run={run} disabled={busy || recording || !hasClips} />
           <details>
             <summary>{t("Настройки редактора")}</summary>
             <fieldset disabled={busy}>

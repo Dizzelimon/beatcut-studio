@@ -145,6 +145,7 @@ export function TimelineEditor({ session, state, disabled, run, selected, setSel
   const [multiIds, setMultiIds] = useState<string[]>([]);
   const drag = useRef<{ pointerId: number; x: number; clip: AudioClip; tile: HTMLDivElement; kind: ClipGesture } | null>(null);
   const ruler = useRef<HTMLDivElement>(null);
+  const [search, setSearch] = useState('');
   const scroll = useRef<HTMLDivElement>(null);
   const inspector = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -358,6 +359,29 @@ export function TimelineEditor({ session, state, disabled, run, selected, setSel
         <TimelinePlayhead session={session} playing={mode === 'project'} cursor={cursor} zoom={zoom} />
       </div>
     </div>
+    <details>
+      <summary>Найти дорожку или клип</summary>
+      <label>Поиск на таймлайне<input type="search" value={search} onChange={e => setSearch(e.target.value)} /></label>
+      {search.trim() && project.tracks.map((track, i) => {
+        const q = search.toLowerCase().trim();
+        const match = track.name.toLowerCase().includes(q);
+        const clips = track.clips.filter(c => match || c.name.toLowerCase().includes(q));
+        if (!match && !clips.length) return null;
+        return <div key={track.id} className="toolbar">
+          <button className="secondary" onClick={() => {
+            const panel = inspector.current?.querySelectorAll<HTMLDetailsElement>('.mixer')[i];
+            if (panel) { panel.open = true; panel.scrollIntoView({ block: 'nearest' }); }
+          }}>{track.name}</button>
+          {clips.map(c => <button key={c.id} className="secondary" disabled={disabled} onClick={() => {
+            setMultiMode(false); setMultiIds([]); setSelected(c.id); session.seek(c.startBeat);
+            if (scroll.current) {
+              scroll.current.scrollLeft = Math.max(0, c.startBeat * zoom - 72);
+              scroll.current.querySelectorAll('.clip-row')[i]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+            }
+          }}>{c.name} · {(c.startBeat * 60 / project.bpm).toFixed(3)} с</button>)}
+        </div>;
+      })}
+    </details>
     <div className="toolbar">
       <button type="button" className="secondary" aria-pressed={multiMode} onClick={toggleMultiMode}>{t('Выбор нескольких')}</button>
       <button type="button" className="secondary" disabled={!allClipIds.length} onClick={handleSelectAll}>{t('Выделить всё')}</button>

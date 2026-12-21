@@ -1,3 +1,4 @@
+import { SampleFolder } from './SampleFolder';
 import { useState } from 'react';
 import { Headphones, Plus, Upload } from 'lucide-react';
 import type { MobileSession, SessionSnapshot } from '../core/session';
@@ -21,6 +22,7 @@ export function SoundLibrary({ session, state, disabled, onImport, onProject, ru
         return count ? `Добавлено звуков: ${count}.` : 'Стартовый набор уже в библиотеке.';
       })}>Загрузить стартовый набор</button>
     </div>
+    <SampleFolder session={session} disabled={disabled} run={run} added={() => setView("project")} />
     <div className="pack-switch">
       <button type="button" className="secondary" aria-pressed={view === 'packs'} onClick={() => setView('packs')}>Пакеты</button>
       <button type="button" className="secondary" aria-pressed={view === 'project'} onClick={() => setView('project')}>В проекте</button>

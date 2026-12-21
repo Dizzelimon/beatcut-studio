@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import { copyFile, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium } from 'playwright-core';
+import { preview } from 'vite';
+
+const dir = await mkdtemp(join(tmpdir(), 'beatcut-samples-'));
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined });
+const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
+try {
+  await copyFile('public/sounds/rust-kick.flac', join(dir, 'first.flac'));
+  await copyFile('public/sounds/rust-kick.flac', join(dir, 'second.flac'));
+  await copyFile('public/sounds/rust-kick-soft.flac', join(dir, 'soft.flac'));
+  const page = await browser.newPage({ isMobile: true, hasTouch: true, viewport: { width: 360, height: 740 } });
+  page.setDefaultTimeout(10000);
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  const url = 'http://127.0.0.1:' + server.httpServer.address().port;
+  await page.route('https://**/*', route => route.abort());
+  await page.goto(url);
+  const button = name => page.getByRole('button', { name, exact: true });
+  await button('Звуки').click();
+  await page.getByText('Папка сэмплов', { exact: true }).click();
+  await page.locator('input[webkitdirectory]').setInputFiles(dir);
+  await page.getByText(/Найдено: 2 · дубликатов: 1/).waitFor();
+  await page.getByLabel('Имя, BPM или нота').fill('soft');
+  assert.equal(await button('Похожие').count(), 1);
+  await button('Похожие').click();
+  assert.equal(await button('Похожие').count(), 1);
+  await button('В библиотеку').click();
+  await page.getByText('Копия добавлена в звуки проекта.').waitFor();
+  await page.locator('.sound-row button[aria-label^="Добавить"]').first().click();
+  await page.locator('.clip-tile').first().waitFor();
+  await page.getByText('Найти дорожку или клип').click();
+  await page.getByLabel('Поиск на таймлайне').fill('st');
+  const search = page.locator('details').filter({ hasText: 'Найти дорожку или клип' });
+  await page.getByLabel('Поиск на таймлайне').fill('s');
+  await search.getByRole('button', { name: /0\.000 с/ }).first().click();
+  await button('Настройки проекта').click();
+  await page.getByText('Спектр и стерео').click();
+  await button('Измерить микс').click();
+  await page.locator('meter').first().waitFor();
+  assert.equal(await page.locator('meter').count(), 5);
+  assert.deepEqual(errors, []);
+  console.log('Folder selection, FLAC deduplication, similarity, import, clip search and spectrum OK');
+} finally {
+  await browser.close();
+  server.httpServer.close();
+  await rm(dir, { recursive: true, force: true });
+}

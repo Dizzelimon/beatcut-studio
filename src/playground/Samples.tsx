@@ -1,27 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { FolderOpen, Play, Square, Plus } from 'lucide-react';
 import { AudioEngine } from '@audio/AudioEngine';
-import { detectSampleRoot } from '@audio/SamplePitch';
-import { detectBpmFromBuffer, detectKeyFromBuffer } from '@audio/dsp/AudioAnalyzer';
-import { midiToNoteName } from '@audio/dsp/MusicTheory';
+import { sampleProfile, distance, type SampleProfile } from '@audio/SampleProfile';
 import { transformSound, type LabOptions } from '@audio/SampleLab';
 import { useProjectStore } from '@store/useProjectStore';
 import { importFiles } from '../services/mediaService';
-import { spectrum } from './analysis';
 import { execute, revision } from './run';
 
-type Entry = { file: File; hash: string; duration: number; key: string; bpm: number | null; bands: number[] };
+type Entry = SampleProfile & { file: File; hash: string };
 let cache: Entry[] = [];
 const engine = () => AudioEngine.instance;
 const read = async (f: File) => engine().decode(new Uint8Array(await f.arrayBuffer()));
-function distance(a: Entry, b: Entry) {
-  const tempo = a.bpm && b.bpm ? Math.abs(a.bpm - b.bpm) / 140 : 0;
-  return (
-    Math.abs(Math.log((a.duration + 0.12) / (b.duration + 0.12))) * 0.21 +
-    tempo +
-    a.bands.reduce((n, x, i) => n + Math.abs(x - b.bands[i]), 0)
-  );
-}
 export function Samples() {
   const folder = useRef<HTMLInputElement>(null),
     task = useRef(0),
@@ -92,16 +81,7 @@ export function Samples() {
           skip++;
           continue;
         }
-        const root = b.duration < 1.6 ? detectSampleRoot(b) : null;
-        const key =
-          root !== null
-            ? midiToNoteName(Math.round(root))
-            : b.duration >= 1.6
-              ? (detectKeyFromBuffer(b)?.label ?? '')
-              : '';
-        const bpm = detectBpmFromBuffer(b);
-        const bands = Object.values(spectrum(b.getChannelData(0), b.sampleRate, 8).bands);
-        cache.push({ file: f, hash, duration: b.duration, key, bpm, bands });
+        cache.push({ file: f, hash, ...sampleProfile(b) });
         seen.add(hash);
         if (i % 4 === 0) show([...cache]);
       } catch {

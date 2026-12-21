@@ -241,3 +241,44 @@ test('two operations on one revision cannot both commit, even if an undo restore
   assert.deepEqual(comparisonRange(p, 8, 12), { startBeat: 8, endBeat: 12 });
   assert.throws(() => comparisonRange(p, 0, 256), /30/);
 });
+
+import { matching, type Sample } from '../mobile/src/core/sampleFolder';
+import { sampleProfile } from '../src/audio/SampleProfile';
+import { measure } from '../src/audio/dsp/MixAnalysis';
+import { readFileSync } from 'node:fs';
+
+test('sample index ranks spectral neighbors and filters tempo, note and type without mutating source order', () => {
+  const item = (name: string, bpm: number, bands: number[]): Sample => ({
+    file: new File([], name), hash: name, duration: 2, key: 'G#', bpm, bands, type: 'Фраза',
+  });
+  const a = item('bass.wav', 140, [1, 0]), b = item('snare.wav', 90, [0, 1]), c = item('808.wav', 142, [.99, .01]);
+  const all = [a, b, c];
+  assert.deepEqual(matching(all, '', '', a), [c, b]);
+  assert.deepEqual(matching(all, 'G# 142 bpm', 'Фраза'), [c]);
+  assert.deepEqual(matching(all, '808', 'Удар'), []);
+  assert.deepEqual(all, [a, b, c]);
+});
+
+test('same 440 Hz sample drives root detection, stereo phase and five-band mix measurements', () => {
+  const left = Float32Array.from({ length: 44100 }, (_, i) => .4 * Math.sin(i * 2 * Math.PI * 440 / 44100));
+  const right = left.map(x => -x);
+  const buffer = { length: left.length, duration: 1, numberOfChannels: 2, sampleRate: 44100,
+    getChannelData: (n: number) => n ? right : left } as AudioBuffer;
+  const report = measure(buffer);
+  assert.equal(report.correlation, -1);
+  assert.ok(report.bands.mid > .95);
+  assert.ok(Number.isFinite(report.lufs));
+  assert.ok(Math.abs(report.dominantHz - 440) < 15);
+  assert.match(sampleProfile({ ...buffer, numberOfChannels: 1 }).key, /^A/);
+});
+
+test('every bundled CC0 sample has attribution and a pinned source', () => {
+  const catalog = JSON.parse(readFileSync('src/audio/recorded-sounds.json', 'utf8'));
+  assert.ok(catalog.length > 0);
+  for (const entry of catalog) {
+    assert.equal(entry.license, 'CC0-1.0');
+    assert.ok(entry.author.trim());
+    assert.match(entry.source, /^https:\/\//);
+    assert.match(entry.sha256, /^[0-9a-f]{64}$/);
+  }
+});
