@@ -11,7 +11,7 @@ import { BEAT_PRESETS, makeCatalogPattern, type BeatGenre, type BeatPreset } fro
 import { createDefaultBeatPattern, isBeatPattern, renderBeatPatternToBuffer, stepSwingOffsetBeats, triggerLaneStep } from '@audio/BeatMakerEngine';
 import { renderStarterSample, STARTER_SAMPLES, starterSampleKey, type StarterSample } from '@audio/BuiltInSamplePack';
 import { createDefaultJamPads, JamPadsEngine, type PadRuntimeState } from '@audio/JamPadsEngine';
-import { INSTRUMENT_PRESETS, playLiveNote, renderInstrument } from '@audio/InstrumentEngine';
+import { INSTRUMENT_PRESETS, playLiveNote, renderInstrument, sampleVoice } from '@audio/InstrumentEngine';
 import { scaleDegreeToMidi } from '@audio/dsp/MusicTheory';
 import { Scheduler } from '@audio/Scheduler';
 import { encodeWav16, renderProjectToBuffer } from '@audio/WavExporter';
@@ -1305,7 +1305,7 @@ export class MobileSession {
     const { project } = this.snapshot;
     const sample = sequence.patch.sampleAssetId ? this.audio.getBuffer(sequence.patch.sampleAssetId) : undefined;
     if (sequence.patch.sampleAssetId && !sample) throw new Error('Сэмпл инструмента не найден. Выбери другой звук или импортируй исходный.');
-    return renderInstrument(sequence, project.bpm, project.timeSignature[0], sample);
+    return renderInstrument(sequence, project.bpm, (sequence.stepBeats ?? .25) * 16, sample, id => this.audio.getBuffer(id));
   }
 
   setVisualizer(visualizer: VisualizerScene, changeKey?: string): void {
@@ -1322,7 +1322,8 @@ export class MobileSession {
     if (this.snapshot.recording) return () => undefined;
     if (this.audio.context.state !== 'running') await this.audio.resume();
     const sample = patch.sampleAssetId ? this.audio.getBuffer(patch.sampleAssetId) : undefined;
-    return playLiveNote(this.audio.context, this.audio.masterInput, midi, velocity, patch, seconds, sample);
+    const voice = sampleVoice(patch, { midi, velocity }, sample, id => this.audio.getBuffer(id));
+    return playLiveNote(this.audio.context, this.audio.masterInput, midi, velocity, voice.patch, seconds, voice.sample);
   }
 
   async previewInstrument(sequence: InstrumentSequence, midi?: number): Promise<void> {
@@ -1345,6 +1346,17 @@ export class MobileSession {
     const { project, cursor } = this.snapshot;
     const target = replace ? findClip(project, replace)?.clip : undefined;
     if (replace && !target) throw new Error('Клип изменился. Выбери его заново.');
+    if (target?.midiData) {
+      if (!isInstrumentSequence(sequence) || !sequence.notes.length) throw new Error('Проверь ноты MIDI.');
+      const original = target.midiData;
+      const fullLength = original.bars * 16 * (original.stepBeats ?? .25) / target.playbackRate;
+      const full = !target.offsetSeconds && Math.abs(target.durationBeats - fullLength) < .001;
+      this.updateClip(target.id, {
+        name: sequence.name, midiData: structuredClone(sequence),
+        durationBeats: full ? sequence.bars * 16 * (sequence.stepBeats ?? .25) / target.playbackRate : target.durationBeats,
+      });
+      return target.id;
+    }
     const rendered = await this.renderSequence(sequence);
     const latest = this.snapshot.project;
     if (latest.id !== project.id || latest.bpm !== project.bpm) throw new Error('Проект или темп изменился. Повтори действие.');
@@ -1526,11 +1538,12 @@ export class MobileSession {
 
   insertLiveMidiClip(sequence: InstrumentSequence): string {
     const p = this.snapshot.project;
-    const bpb = p.timeSignature[0] || 4;
-    const durationBeats = Math.max(4, sequence.bars * bpb);
+    if (!isInstrumentSequence(sequence) || !sequence.notes.length) throw new Error('Проверь ноты MIDI.');
+    const durationBeats = sequence.bars * 16 * (sequence.stepBeats ?? .25);
+    if (this.snapshot.cursor + durationBeats > MAX_TRACK_BEATS) throw new Error('Клип выходит за пределы проекта.');
     const clip = createClipDefaults('midi-virtual', sequence.name || 'MIDI Паттерн', this.snapshot.cursor, durationBeats);
     clip.midiData = structuredClone(sequence);
-    const existing = p.tracks.find((t) => t.type === 'melody');
+    const existing = p.tracks.find((t) => t.type === 'melody' && !t.locked && !t.frozenSource);
     if (existing) {
       this.change({
         ...p,

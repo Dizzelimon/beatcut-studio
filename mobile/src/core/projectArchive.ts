@@ -16,6 +16,7 @@ const MAX_TRACK_BEATS = 1024;
 export interface ProjectBundle {
   project: Project;
   files: Map<string, Uint8Array>;
+  warnings?: string[];
 }
 
 const scalar = z.number().finite();
@@ -64,8 +65,9 @@ const clip = z.object({
   stretchMode: z.enum(['auto', 'percussive', 'melodic', 'speech', 'resample']).optional(),
 });
 const track = z.object({
-  id: key, name: z.string(), type: z.enum(['beat', 'melody', 'vocal_enjoykin', 'meme_sfx', 'jam']),
+  id: key, name: z.string(), type: z.enum(['video', 'beat', 'melody', 'vocal_enjoykin', 'meme_sfx', 'jam']),
   volume: scalar.min(0).max(2), pan: scalar.min(-1).max(1), muted: z.boolean(), solo: z.boolean(),
+  frozenSource: z.object({ id: key, muted: z.boolean(), solo: z.boolean() }).optional(),
   effects: z.array(effect).max(64),
   eq: eqSettings.optional(),
   compressor: compressorSettings.optional(),
@@ -82,7 +84,7 @@ const track = z.object({
   })).max(16).optional(),
   clips: z.array(clip).max(1024),
 });
-const step = z.object({ active: z.boolean(), velocity: scalar.min(0).max(1.5) });
+const step = z.object({ roll: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(), active: z.boolean(), velocity: scalar.min(0).max(1.5) });
 const lane = z.object({
   id: key, name: z.string(),
   kind: z.enum(['kick', 'snare', 'hihat', 'clap']).optional(),
@@ -124,7 +126,19 @@ const projectSchema = z.object({
   jamPads: z.array(pad).max(32).default([]), beatPatterns: z.array(pattern).max(64).default([]),
 });
 
-export function decodeProject(data: Uint8Array): Project {
+// Compare with the validated model. Never copy untrusted extra fields into the editor.
+function omitted(raw: unknown, checked: unknown): boolean {
+  if (raw === checked) return false;
+  if (checked === undefined) return true;
+  if (!raw || typeof raw !== 'object') return false;
+  if (!checked || typeof checked !== 'object') return true;
+  if (Array.isArray(raw)) return !Array.isArray(checked) || raw.length !== checked.length ||
+    raw.some((item, index) => omitted(item, checked[index]));
+  return Object.entries(raw).some(([field, value]) => !Object.hasOwn(checked, field) ||
+    omitted(value, (checked as Record<string, unknown>)[field]));
+}
+
+export function decodeProject(data: Uint8Array, warnings?: string[]): Project {
   if (data.byteLength > MAX_JSON_BYTES) throw new Error('Файл проекта слишком большой.');
   let parsed: unknown;
   try { parsed = JSON.parse(strFromU8(data)); }
@@ -132,6 +146,14 @@ export function decodeProject(data: Uint8Array): Project {
   const model = projectSchema.safeParse(parsed);
   if (!model.success) throw new Error('Этот проект имеет неподдерживаемый формат или параметры.');
   const project: Project = model.data;
+  if (warnings && omitted(parsed, project)) {
+    warnings.push('Часть параметров не поддерживается. Сохрани исходный файл и экспортируй копию под другим именем.');
+  }
+  const clips = project.tracks.flatMap(track => track.clips);
+  if (new Set(project.tracks.map(t => t.id)).size !== project.tracks.length ||
+      new Set(clips.map(c => c.id)).size !== clips.length) {
+    throw new Error('В проекте повторяются идентификаторы дорожек или клипов.');
+  }
   if (new Set(project.assets.map((item) => item.id)).size !== project.assets.length) {
     throw new Error('В проекте повторяются идентификаторы звуков.');
   }
@@ -154,7 +176,8 @@ function storedName(assetItem: Project['assets'][number]): string | undefined {
 }
 
 export function readBundle(bytes: Uint8Array, zip: boolean): ProjectBundle {
-  if (!zip) return { project: decodeProject(bytes), files: new Map() };
+  const warnings: string[] = [];
+  if (!zip) return { project: decodeProject(bytes, warnings), files: new Map(), warnings };
   if (bytes.byteLength > MAX_PROJECT_BYTES) throw new Error('Размер ZIP превышает 96 МБ.');
   const seen = new Set<string>();
   let expanded = 0;
@@ -164,6 +187,9 @@ export function readBundle(bytes: Uint8Array, zip: boolean): ProjectBundle {
         throw new Error('Некорректная структура ZIP.');
       }
       seen.add(name);
+      if (originalSize > (/\.bcut$/i.test(name) ? MAX_JSON_BYTES : MAX_AUDIO_BYTES)) {
+        throw new Error('Слишком большой файл внутри ZIP. Сохрани оригинал и перенеси проект частями.');
+      }
       expanded += originalSize;
       if (expanded > MAX_PROJECT_BYTES) throw new Error('Распакованный проект превышает 96 МБ.');
       return !name.endsWith('/');
@@ -173,14 +199,17 @@ export function readBundle(bytes: Uint8Array, zip: boolean): ProjectBundle {
   const paths = Object.keys(entries).filter((name) => /\.bcut$/i.test(name));
   if (paths.length !== 1) throw new Error('В ZIP должен быть один файл проекта .bcut.');
   const path = paths[0];
-  const project = decodeProject(entries[path]);
+  const project = decodeProject(entries[path], warnings);
   const folder = path.slice(0, -5) + '_assets/';
   const files = new Map<string, Uint8Array>();
   for (const item of project.assets) {
     const name = storedName(item);
     if (name && Object.hasOwn(entries, folder + name)) files.set(item.id, entries[folder + name]);
   }
-  return { project, files };
+  if (Object.keys(entries).length > files.size + 1) {
+    warnings.push('В ZIP есть дополнительные файлы. Сохрани оригинал, они не войдут в копию.');
+  }
+  return { project, files, warnings };
 }
 
 export function safeName(name: string): string {

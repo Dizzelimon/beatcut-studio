@@ -108,7 +108,7 @@ export function InstrumentPanel({
 
   const reopen = (clipId: string) => {
     const item = findClip(session.getSnapshot().project, clipId)?.clip;
-    const instrument = session.getSnapshot().project.assets.find(({ id }) => id === item?.assetId)?.instrument;
+    const instrument = item?.midiData ?? session.getSnapshot().project.assets.find(({ id }) => id === item?.assetId)?.instrument;
     if (!instrument) return;
     setSequence(structuredClone(instrument));
     if (instrument.patch.sampleAssetId || instrument.notes.some(({ midi }) => !scaleNotes.has(midi % 12))) setScaleLock(false);
@@ -352,7 +352,7 @@ export function InstrumentPanel({
           {previewId === 'instrument' ? 'Стоп' : 'Слушать мелодию'}
         </button>
         <button className="secondary" disabled={disabled || !sequence.notes.length} onClick={() => addToTrack()}><Plus size={16} /> В проект</button>
-        {selectedAsset?.instrument && <button className="secondary" disabled={disabled} onClick={() => reopen(selected)}>Открыть ноты клипа</button>}
+        {(clip?.midiData || selectedAsset?.instrument) && <button className="secondary" disabled={disabled} onClick={() => reopen(selected)}>Открыть ноты клипа</button>}
         {editing && findClip(project, editing) && <button className="secondary" disabled={disabled || !sequence.notes.length}
           onClick={() => addToTrack(editing)}>Обновить клип</button>}
         <button className="secondary" aria-label={`Экспорт мелодии ${format.toUpperCase()}`} disabled={disabled || !sequence.notes.length}
@@ -476,8 +476,7 @@ export function InstrumentPanel({
             }) });
           }}>Legato</button>
           <button type="button" className="primary" disabled={!sequence.notes.length} onClick={() => {
-            const id = session.insertLiveMidiClip(sequence);
-            onProject(id);
+            void run(async () => onProject(session.insertLiveMidiClip(sequence)));
           }}>+ Живой MIDI</button>
           <button type="button" className="secondary" disabled={!sequence.notes.length} onClick={() => void run(async () => {
             const bytes = exportMidiFile(sequence.notes, project.bpm, sequence.name || 'BeatCut');

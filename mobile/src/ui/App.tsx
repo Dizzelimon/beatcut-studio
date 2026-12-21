@@ -948,7 +948,8 @@ export function App() {
           const missing = await session.load(bundle);
           navigate('project');
           setSelected('');
-          return missing ? `Проект открыт. Недоступных звуков: ${missing}.` : `«${bundle.project.name}» открыт.`;
+          const status = missing ? `Проект открыт. Недоступных звуков: ${missing}.` : `«${bundle.project.name}» открыт.`;
+          return [status, ...bundle.warnings ?? []].join(' ');
         });
       }} />
       {busy && <div className="busy" role="status" aria-label={t("Обработка")}><Music2 size={15} /> {t("Готовлю…")}</div>}

@@ -406,19 +406,19 @@ export function TimelineEditor({ session, state, disabled, run, selected, setSel
       <div className="section-heading"><h2>{selection.clip.name}</h2><button className="secondary" onClick={() => setSelected('')}>{t('Свернуть')}</button></div>
       <fieldset disabled={disabled}>
         <div className="toolbar">
-          <button className="secondary" onClick={() => void run(async () => {
+          {!selection.clip.midiData && <><button className="secondary" onClick={() => void run(async () => {
             session.reverseClip(selection.clip.id); return 'Клип развёрнут. Исходник остался в звуках.';
           })}>Развернуть звук</button>
           <button className="secondary" onClick={() => void run(async () => {
             session.normalizeClip(selection.clip.id); return 'Громкость клипа выровнена.';
-          })}>Выровнять громкость</button>
-          {assets.get(selection.clip.assetId)?.instrument && <button className="primary"
+          })}>Выровнять громкость</button></>}
+          {(selection.clip.midiData || assets.get(selection.clip.assetId)?.instrument) && <button className="primary"
             onClick={() => onInstrument(selection.clip.id)}>Открыть ноты клипа</button>}
           {assets.get(selection.clip.assetId)?.beatPattern && onBeatPattern && <button className="primary"
             onClick={() => onBeatPattern(selection.clip.id)}>Открыть бит клипа</button>}
           <button className="secondary" onClick={() => void run(async () => { session.splitClip(selection.clip.id); })}>Разрезать у курсора</button>
           <button className="secondary" onClick={() => void run(async () => session.duplicateClip(selection.clip.id))}>Копировать рядом</button>
-          <button className="secondary" onClick={() => void run(async () => session.trimSilence(selection.clip.id))}>Убрать тишину</button>
+          {!selection.clip.midiData && <button className="secondary" onClick={() => void run(async () => session.trimSilence(selection.clip.id))}>Убрать тишину</button>}
           <button className="danger" onClick={() => session.removeClip(selection.clip.id)}>Удалить клип</button>
         </div>
         <label>Дорожка<select value={selection.track.id} onChange={(event) => session.moveClipToTrack(selection.clip.id, event.target.value)}>
@@ -426,7 +426,7 @@ export function TimelineEditor({ session, state, disabled, run, selected, setSel
         </select></label>
         <ClipSettings clip={selection.clip} bpm={project.bpm} session={session} run={run} />
       </fieldset>
-      <Enjoykin key={selected} session={session} state={state} clip={selection.clip} disabled={disabled} run={run} />
+      {!selection.clip.midiData && <Enjoykin key={selected} session={session} state={state} clip={selection.clip} disabled={disabled} run={run} />}
     </div>}
     <div className="fields">
       <label>{t('Тип дорожки')}<select value={addType} onChange={(event) => setAddType(event.target.value as TrackType)}>
