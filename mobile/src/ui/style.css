@@ -348,3 +348,10 @@ audio { width: 100%; }
 .mobile-instrument-keys .piano-black { height: 61%; z-index: 1; background: #272138; color: white; }
 .mobile-instrument-keys .instrument-keyboard button[aria-pressed="true"] { background: var(--accent); color: white; }
 .mobile-instrument-keys .instrument-keyboard button[aria-disabled="true"] { opacity: .54; }
+
+.router-producer { overflow-wrap: anywhere; }
+.router-producer textarea { width: 100%; padding: .7rem; font: inherit; background: var(--panel); color: inherit; border: 1px solid var(--line); border-radius: .7rem; }
+.router-producer strong { color: var(--accent); font-size: .8rem; }
+.router-producer .router-part { display: grid; width: 100%; grid-template-columns: 4rem minmax(0, 1fr) 2rem; align-items: center; gap: .45rem; }
+.router-part svg { width: 100%; }
+.router-producer [role="alert"] { color: #ff9999; }

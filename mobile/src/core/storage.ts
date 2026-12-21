@@ -157,3 +157,33 @@ export async function changeVersions(projectId: string, operation:
     });
   } finally { db.close(); }
 }
+
+// A generated project never enters the editor's last-project slot or its version history.
+type RouterDraft = import('./routerDraft').RouterDraft;
+export const readDrafts = async (sourceId: string) => await getEntry<RouterDraft[]>('router/' + sourceId) ?? [];
+
+export async function saveDraft(draft: RouterDraft): Promise<RouterDraft[]> {
+  const db = await openDatabase();
+  try {
+    return await new Promise<RouterDraft[]>((resolve, reject) => {
+      const key = 'router/' + draft.sourceId;
+      const tx = db.transaction(STORE, 'readwrite');
+      const store = tx.objectStore(STORE);
+      const read = store.get(key);
+      let next: RouterDraft[] = [];
+      tx.oncomplete = () => resolve(next);
+      tx.onabort = () => reject(Error('storage'));
+      read.onsuccess = () => {
+        const previous: RouterDraft[] = read.result ?? [];
+        const old = previous.find(item => item.project.id === draft.project.id);
+        if ((old?.edit ?? -1) + 1 !== draft.edit || draft.project.id === draft.sourceId) {
+          reject(Error('stale'));
+          tx.abort();
+          return;
+        }
+        next = [draft, ...previous.filter(item => item !== old)].slice(0, 8);
+        store.put(next, key);
+      };
+    });
+  } finally { db.close(); }
+}

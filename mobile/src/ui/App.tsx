@@ -1,3 +1,4 @@
+import { OpenRouterProducer } from './OpenRouterProducer';
 import { MixReport } from './MixReport';
 import { Versions } from './Versions';
 import { StemExport } from './StemExport';
@@ -491,6 +492,7 @@ export function App() {
           <fieldset disabled={busy}><Slider label={t("Общая громкость")} value={project.masterVolume ?? 1} max={1.5}
             onValue={(value) => session.setMasterVolume(value)} /></fieldset>
           <PeakMeter />
+          <button className="secondary" onClick={() => navigate("composer")}>{t("ИИ · OpenRouter")}</button>
           <MixReport session={session} run={run} disabled={busy || recording || !hasClips} />
           <details>
             <summary>{t("Настройки редактора")}</summary>
@@ -585,6 +587,9 @@ export function App() {
             {effectiveLayout === 'floating' && <button type="button" className="icon-button" aria-label={t("Закрыть плавающую панель")}
               onClick={() => setFloatingOpen(false)}>×</button>}
           </header>}
+        <div hidden={toolPage !== 'composer'}>
+          <OpenRouterProducer key={project.id} session={session} visible={toolsVisible && toolPage === 'composer'} disabled={busy || recording} run={run} />
+        </div>
         {toolPage === 'composer' && <MobileAutoComposer session={session} onOpenProject={() => setPage('project')} run={run} />}
         {toolPage === 'forge' && <MobileSoundForge session={session} run={run} />}
         {toolPage === 'beat' && (
