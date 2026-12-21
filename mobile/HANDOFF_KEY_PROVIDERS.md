@@ -5,6 +5,7 @@
 | Провайдер | Модель | Где проверить Free | Протокол |
 |---|---|---|---|
 | Gemini | gemini-3.1-flash-lite | [Проект в AI Studio](https://aistudio.google.com/projects), [условия](https://ai.google.dev/gemini-api/docs/pricing) | generateContent, ANY, одна локальная функция |
+| Groq | openai/gpt-oss-120b | [Free Plan организации](https://console.groq.com/settings/limits), [лимиты](https://console.groq.com/docs/rate-limits) | chat/completions, required, одна локальная функция |
 
 ## Ограничения
 
@@ -20,6 +21,7 @@
 npm --prefix mobile run build
 TSX_TSCONFIG_PATH=mobile/tsconfig.json node --import tsx --test tests/mobile-*.test.ts
 npm --prefix mobile run test:gemini
+npm --prefix mobile run test:groq
 ```
 
 JVM проверяет формирование запроса и обработку тестовых ответов. Chromium запускает собранное приложение с имитацией Android-моста. Проверяются поворот, звук, правка высоты, ZIP, повторное открытие, 429 и побайтное сравнение исходного проекта и WAV. Реальное подключение, хранение ключа и тариф на Android с аккаунтом не проверены.

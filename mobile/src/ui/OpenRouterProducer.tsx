@@ -45,7 +45,7 @@ export function OpenRouterProducer({ session, visible, disabled, run }: {
   const { project, previewId } = session.getSnapshot();
   const [provider, setProvider] = useState<Provider>('OpenRouter');
   const direct = provider !== 'OpenRouter';
-  const bridge = { OpenRouter: window.BeatCutRouter, Gemini: window.BeatCutGemini }[provider];
+  const bridge = { OpenRouter: window.BeatCutRouter, Gemini: window.BeatCutGemini, Groq: window.BeatCutGroq }[provider];
   const [status, setStatus] = useState<RouterStatus>();
   const [prompt, describe] = useState('');
   const [tempo, setTempo] = useState('142');

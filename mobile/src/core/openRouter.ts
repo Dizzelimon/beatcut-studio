@@ -18,10 +18,11 @@ export interface RouterBridge {
 
 export const directModels = {
   Gemini: 'gemini-3.1-flash-lite',
+  Groq: 'openai/gpt-oss-120b',
 } as const;
 export type Provider = 'OpenRouter' | keyof typeof directModels;
 declare global {
-  interface Window { BeatCutRouter?: RouterBridge; BeatCutGemini?: RouterBridge }
+  interface Window { BeatCutRouter?: RouterBridge; BeatCutGemini?: RouterBridge; BeatCutGroq?: RouterBridge }
 }
 
 export function readRouter(bridge: RouterBridge, includeNotes = false, provider: Provider = 'OpenRouter'): RouterStatus {

@@ -13,13 +13,15 @@ const jar = resolve(process.env.JSON_JAR ?? 'json.jar');
 const java = (...args) => execFileSync('java', args, { encoding: 'utf8' });
 const provider = process.argv[2] ?? 'OpenRouter';
 const direct = provider !== 'OpenRouter';
-const sources = ['OpenRouterProtocol', 'KeyProvider', 'GeminiProvider'];
+const sources = ['OpenRouterProtocol', 'KeyProvider', 'GeminiProvider', 'GroqProvider'];
 java('-m', 'jdk.compiler/com.sun.tools.javac.Main', '-cp', jar, '-d', classes,
   ...sources.map(name => 'android/app/src/main/java/app/beatcut/mobile/' + name + '.java'),
   'tools/OpenRouterProtocolTest.java', 'tools/KeyProviderTest.java');
-const protocol = (...args) => java('-cp', [jar, classes].join(delimiter),
+const protocol = (provider, ...args) => java('-cp', [jar, classes].join(delimiter),
   ...(direct ? ['app.beatcut.mobile.KeyProviderTest', provider] : ['app.beatcut.mobile.OpenRouterProtocolTest']), ...args).trim();
-const pinned = direct ? protocol() : 'test/pinned:free';
+const pinned = direct ? protocol(provider) : 'test/pinned:free';
+const profiles = { [provider]: pinned };
+if (provider === 'Groq') profiles.Gemini = protocol('Gemini');
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined });
 const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
 try {
@@ -27,11 +29,12 @@ try {
   page.setDefaultTimeout(15000);
   const errors = [], sent = [];
   page.on('pageerror', e => errors.push(e.message));
-  await page.exposeFunction('fixtureRequest', async (model, prompt, bpm) => {
+  await page.exposeFunction('fixtureRequest', async (selected, model, prompt, bpm) => {
+    assert.equal(profiles[selected], model);
     sent.push({ model, prompt, bpm });
-    return protocol(prompt, model, String(bpm));
+    return protocol(selected, prompt, model, String(bpm));
   });
-  await page.addInitScript(({ direct, provider, pinned }) => {
+  await page.addInitScript(({ direct, profiles }) => {
     const render = OfflineAudioContext.prototype.startRendering;
     OfflineAudioContext.prototype.startRendering = async function () {
       const buffer = await render.call(this);
@@ -43,29 +46,31 @@ try {
       }
       return buffer;
     };
-    const s = { connected: false, models: [], checked: 0, job: '', busy: false, notes: '', error: '', retry: 0 };
-    window[direct ? 'BeatCut' + provider : 'BeatCutRouter'] = {
-      status: includeNotes => JSON.stringify({ ...s, notes: includeNotes ? s.notes : '' }),
-      connect(oauth) {
-        if (oauth === direct) throw Error('Wrong authentication mode');
-        Object.assign(s, { busy: true, job: 'login' });
-        setTimeout(() => Object.assign(s, { connected: true, busy: false,
-          models: ['openrouter/free', 'bad/paid', pinned], checked: Date.now() }), 100);
-      },
-      compose(id, model, prompt, bpm) {
-        if (s.busy || !s.connected) return false;
-        Object.assign(s, { job: id, busy: true, error: '', notes: '' });
-        window.fixtureRequest(model, prompt, bpm).then(args => {
-          if (id !== s.job || !s.busy) return;
-          if (window.failNext) Object.assign(s, { busy: false, error: 'http429', retry: 60000 });
-          else Object.assign(s, { busy: false, notes: args });
-        });
-        return true;
-      },
-      cancel() { s.busy = false; s.error = 'cancelled'; },
-      disconnect() { Object.assign(s, { connected: false, error: '', models: [], notes: '', retry: 0 }); },
-    };
-  }, { direct, provider, pinned });
+    for (const [provider, pinned] of Object.entries(profiles)) {
+      const s = { connected: false, models: [], checked: 0, job: '', busy: false, notes: '', error: '', retry: 0 };
+      window[direct ? 'BeatCut' + provider : 'BeatCutRouter'] = {
+        status: includeNotes => JSON.stringify({ ...s, notes: includeNotes ? s.notes : '' }),
+        connect(oauth) {
+          if (oauth === direct) throw Error('Wrong authentication mode');
+          Object.assign(s, { busy: true, job: 'login' });
+          setTimeout(() => Object.assign(s, { connected: true, busy: false,
+            models: ['openrouter/free', 'bad/paid', pinned], checked: Date.now() }), 100);
+        },
+        compose(id, model, prompt, bpm) {
+          if (s.busy || !s.connected) return false;
+          Object.assign(s, { job: id, busy: true, error: '', notes: '' });
+          window.fixtureRequest(provider, model, prompt, bpm).then(args => {
+            if (id !== s.job || !s.busy) return;
+            if (window.failNext) Object.assign(s, { busy: false, error: 'http429', retry: 60000 });
+            else Object.assign(s, { busy: false, notes: args });
+          });
+          return true;
+        },
+        cancel() { s.busy = false; s.error = 'cancelled'; },
+        disconnect() { Object.assign(s, { connected: false, error: '', models: [], notes: '', retry: 0 }); },
+      };
+    }
+  }, { direct, profiles });
   const url = 'http://127.0.0.1:' + server.httpServer.address().port;
   await page.route('**/*', route => route.request().url().startsWith(url + '/') ? route.continue() : route.abort());
   await page.goto(url);
@@ -130,6 +135,26 @@ try {
   await panel.getByText(direct ? /Лимит запросов/ : /Лимит OpenRouter/).waitFor();
   assert.ok(await send.isDisabled());
   assert.equal(sent.length, 2);
+  const drafts = panel.getByLabel('Последние 8 черновиков');
+  if (provider === 'Groq') {
+    await page.evaluate(() => { window.failNext = false; });
+    await selector.selectOption('Gemini');
+    assert.equal(await panel.locator('textarea').inputValue(), '');
+    assert.ok(await send.isDisabled());
+    await button('Ввести свой ключ').click();
+    await panel.locator('textarea').fill('independent second take');
+    await send.click();
+    await drafts.locator('option').nth(1).waitFor({ state: 'attached' });
+    const another = await download('ZIP черновика');
+    assert.notEqual(another.project.id, edited.project.id);
+    assert.ok(another.project.name.startsWith('Gemini'));
+    assert.deepEqual(sent[2], { model: profiles.Gemini, prompt: 'independent second take', bpm: 142 });
+    await selector.selectOption('Groq');
+    await panel.getByText(/Лимит запросов/).waitFor();
+    assert.ok(await send.isDisabled());
+    await drafts.selectOption(edited.project.id);
+    assert.deepEqual((await download('ZIP черновика')).project, edited.project);
+  }
   await button('Отключить').click();
   await button('Проект').click();
   await page.locator('.project-title').click();
@@ -139,8 +164,9 @@ try {
   await page.locator('.clip-tile').first().waitFor();
   await button('Продюсер').click();
   await button('ZIP черновика').waitFor();
+  await drafts.selectOption(edited.project.id);
   assert.deepEqual((await download('ZIP черновика')).project, edited.project);
-  assert.equal(sent.length, 2);
+  assert.equal(sent.length, provider === 'Groq' ? 3 : 2);
   assert.deepEqual(errors, []);
   console.log(provider, 'mock authentication and provider → one request across resize → 4 live MIDI tracks / 8 bars → playback, pitch edit, 429, disconnect, reload. Original project and WAVs identical.');
 } finally {

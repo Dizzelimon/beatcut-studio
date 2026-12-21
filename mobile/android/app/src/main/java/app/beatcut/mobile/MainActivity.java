@@ -47,6 +47,7 @@ public final class MainActivity extends Activity {
     private AndroidVisualizerExport visualExporter;
     private OpenRouterBridge router;
     private KeyProviderBridge gemini;
+    private KeyProviderBridge groq;
     private ValueCallback<Uri[]> choosingFile;
     private PermissionRequest micRequest;
     private boolean choosingMedia;
@@ -94,6 +95,8 @@ public final class MainActivity extends Activity {
         webView.addJavascriptInterface(router, "BeatCutRouter");
         gemini = new KeyProviderBridge(this, new GeminiProvider());
         webView.addJavascriptInterface(gemini, "BeatCutGemini");
+        groq = new KeyProviderBridge(this, new GroqProvider());
+        webView.addJavascriptInterface(groq, "BeatCutGroq");
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
@@ -364,6 +367,7 @@ public final class MainActivity extends Activity {
     protected void onDestroy() {
         if (router != null) router.close();
         if (gemini != null) gemini.close();
+        if (groq != null) groq.close();
         if (visualExporter != null) visualExporter.cancel();
         if (choosingFile != null) choosingFile.onReceiveValue(null);
         if (exporter != null) exporter.cancelFile();
@@ -377,6 +381,7 @@ public final class MainActivity extends Activity {
             webView.removeJavascriptInterface("BeatCutVideo");
             webView.removeJavascriptInterface("BeatCutRouter");
             webView.removeJavascriptInterface("BeatCutGemini");
+            webView.removeJavascriptInterface("BeatCutGroq");
             webView.destroy();
             webView = null;
         }
