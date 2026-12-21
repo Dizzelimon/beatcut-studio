@@ -1,0 +1,720 @@
+import { useSyncExternalStore } from 'react';
+const messages = {
+  "Лимитер мастер-шины защищает от клиппинга": [
+    "Master limiter prevents clipping",
+    "El limitador evita la saturación"
+  ],
+  "Формат": [
+    "Format",
+    "Formato"
+  ],
+  "MP3 · 320 кбит/с": [
+    "MP3 · 320 kbps",
+    "MP3 · 320 kbps"
+  ],
+  "Темп BPM": [
+    "Tempo BPM",
+    "Tempo BPM"
+  ],
+  "Настройки проекта": [
+    "Project settings",
+    "Ajustes del proyecto"
+  ],
+  "Как пользоваться": [
+    "Help",
+    "Ayuda"
+  ],
+  "Быстрый старт": [
+    "Quick start",
+    "Inicio rápido"
+  ],
+  "Собери первый трек": [
+    "Make your first track",
+    "Crea tu primer tema"
+  ],
+  "Открой": [
+    "Open",
+    "Abre"
+  ],
+  "Звуки → Пакеты": [
+    "Sounds → Packs",
+    "Sonidos → Paquetes"
+  ],
+  "или добавь свой аудио- или видеофайл.": [
+    "or import audio or video.",
+    "o importa audio o vídeo."
+  ],
+  "Загрузи аранжировку в": [
+    "Load an arrangement in",
+    "Carga un arreglo en"
+  ],
+  "Битах": [
+    "Beats",
+    "Ritmos"
+  ],
+  "или готовый набор в": [
+    "or a kit in",
+    "o un kit en"
+  ],
+  "Пэдах": [
+    "Pads",
+    "Pads"
+  ],
+  "В": [
+    "In",
+    "En"
+  ],
+  "Проекте": [
+    "Project",
+    "Proyecto"
+  ],
+  "коснись клипа (долгое нажатие выделяет несколько), открой": [
+    "tap a clip (hold to select several), open",
+    "toca un clip (mantén pulsado para seleccionar varios), abre"
+  ],
+  "или накрути EQ в микшере.": [
+    "or adjust mixer EQ.",
+    "o ajusta el EQ del mezclador."
+  ],
+  "Поехали!": [
+    "Start",
+    "Empezar"
+  ],
+  "Отменить": [
+    "Undo",
+    "Deshacer"
+  ],
+  "Повторить": [
+    "Redo",
+    "Rehacer"
+  ],
+  "Натапать BPM": [
+    "Tap BPM",
+    "Marcar BPM"
+  ],
+  "Подгонять длину клипов при смене BPM": [
+    "Fit clip length to tempo changes",
+    "Ajustar duración de clips al tempo"
+  ],
+  "Основная нота": [
+    "Root note",
+    "Nota raíz"
+  ],
+  "Лад": [
+    "Mode",
+    "Modo"
+  ],
+  "Готовая тональность": [
+    "Key preset",
+    "Tonalidad predefinida"
+  ],
+  "Общая громкость": [
+    "Master volume",
+    "Volumen general"
+  ],
+  "Настройки редактора": [
+    "Editor settings",
+    "Ajustes del editor"
+  ],
+  "Шаг привязки": [
+    "Grid size",
+    "Paso de cuadrícula"
+  ],
+  "¼ доли": [
+    "¼ beat",
+    "¼ de pulso"
+  ],
+  "½ доли": [
+    "½ beat",
+    "½ pulso"
+  ],
+  "Доля": [
+    "Beat",
+    "Pulso"
+  ],
+  "Такт": [
+    "Bar",
+    "Compás"
+  ],
+  "Линейка": [
+    "Ruler",
+    "Regla"
+  ],
+  "Такты": [
+    "Bars",
+    "Compases"
+  ],
+  "Время": [
+    "Time",
+    "Tiempo"
+  ],
+  "Магнит": [
+    "Snap",
+    "Ajuste"
+  ],
+  "Привязка к клипам и курсору": [
+    "Snap to clips and playhead",
+    "Ajustar a clips y cursor"
+  ],
+  "Подсказки при запуске": [
+    "Show tips on startup",
+    "Consejos al iniciar"
+  ],
+  "Гид новичка в проекте": [
+    "Show beginner guide in project",
+    "Mostrar guía en el proyecto"
+  ],
+  "Громкость экспорта": [
+    "Export loudness",
+    "Volumen de exportación"
+  ],
+  "-14 LUFS (стриминг / TikTok / YouTube)": [
+    "−14 LUFS (TikTok, YouTube)",
+    "−14 LUFS (TikTok, YouTube)"
+  ],
+  "Пик -1 дБ (максимум без клипа)": [
+    "Peak −1 dB",
+    "Pico −1 dB"
+  ],
+  "Без нормализации": [
+    "No normalization",
+    "Sin normalizar"
+  ],
+  "Тема интерфейса": [
+    "Theme",
+    "Tema"
+  ],
+  "Студия (тёмная)": [
+    "Studio (dark)",
+    "Estudio (oscuro)"
+  ],
+  "Ночь (OLED)": [
+    "Night (OLED)",
+    "Noche (OLED)"
+  ],
+  "Светлая": [
+    "Light",
+    "Claro"
+  ],
+  "Акцентный цвет": [
+    "Accent color",
+    "Color de acento"
+  ],
+  "Панели и клавиши": [
+    "Panels and keys",
+    "Paneles y teclas"
+  ],
+  "Рабочее пространство": [
+    "Workspace",
+    "Espacio de trabajo"
+  ],
+  "Один раздел": [
+    "Single view",
+    "Vista única"
+  ],
+  "Панель слева на широком экране": [
+    "Left panel on wide screens",
+    "Panel izquierdo en pantallas anchas"
+  ],
+  "Панель справа на широком экране": [
+    "Right panel on wide screens",
+    "Panel derecho en pantallas anchas"
+  ],
+  "Плавающая панель в проекте": [
+    "Floating project panel",
+    "Panel flotante en proyecto"
+  ],
+  "Инструмент рядом с проектом": [
+    "Tool beside project",
+    "Herramienta junto al proyecto"
+  ],
+  "Озвучивать ноты при постановке": [
+    "Preview notes on placement",
+    "Escuchar notas al colocarlas"
+  ],
+  "Играть с физической клавиатуры": [
+    "Play on physical keyboard",
+    "Tocar con teclado físico"
+  ],
+  "Клавиши на экране": [
+    "On-screen keys",
+    "Teclas en pantalla"
+  ],
+  "Одна октава": [
+    "One octave",
+    "Una octava"
+  ],
+  "Две октавы": [
+    "Two octaves",
+    "Dos octavas"
+  ],
+  "Громкость клавиш": [
+    "Key volume",
+    "Volumen de teclas"
+  ],
+  "Сбросить настройки": [
+    "Reset settings",
+    "Restablecer ajustes"
+  ],
+  "Скрыть сообщение": [
+    "Dismiss",
+    "Ocultar mensaje"
+  ],
+  "Скрыть ошибку": [
+    "Dismiss error",
+    "Ocultar error"
+  ],
+  "Панель": [
+    "Panel",
+    "Panel"
+  ],
+  "Закрыть плавающую панель": [
+    "Close floating panel",
+    "Cerrar panel flotante"
+  ],
+  "Бит-машина": [
+    "Beat maker",
+    "Caja de ritmos"
+  ],
+  "Бит-паттерны": [
+    "Patterns",
+    "Patrones"
+  ],
+  "Аранжировки": [
+    "Arrangements",
+    "Arreglos"
+  ],
+  "Готовые ритмы": [
+    "Beat presets",
+    "Ritmos predefinidos"
+  ],
+  "Жанр": [
+    "Genre",
+    "Género"
+  ],
+  "Все жанры": [
+    "All genres",
+    "Todos los géneros"
+  ],
+  "Готовый бит": [
+    "Beat preset",
+    "Ritmo predefinido"
+  ],
+  "Выбери ритм": [
+    "Choose a rhythm",
+    "Elegir ritmo"
+  ],
+  "Загрузить ритм": [
+    "Load beat",
+    "Cargar ritmo"
+  ],
+  "Загрузить пак «": [
+    "Load pack «",
+    "Cargar paquete «"
+  ],
+  "+ Копия": [
+    "+ Copy",
+    "+ Copia"
+  ],
+  "Удалить": [
+    "Delete",
+    "Eliminar"
+  ],
+  "Свой звук": [
+    "Custom sound",
+    "Sonido propio"
+  ],
+  "Добавить звук": [
+    "Add sound",
+    "Añadir sonido"
+  ],
+  "Очистить шаги": [
+    "Clear steps",
+    "Borrar pasos"
+  ],
+  "Сила шагов": [
+    "Step velocity",
+    "Intensidad"
+  ],
+  "Играть бит вместе с проектом": [
+    "Play beat with project",
+    "Reproducir ritmo con proyecto"
+  ],
+  "Шаги бит-машины": [
+    "Beat steps",
+    "Pasos del ritmo"
+  ],
+  "Звук дорожки": [
+    "Track sound",
+    "Sonido de pista"
+  ],
+  "Настройки звука": [
+    "Sound settings",
+    "Ajustes de sonido"
+  ],
+  "Послушать звук": [
+    "Preview sound",
+    "Escuchar sonido"
+  ],
+  "Заполнить ½": [
+    "Fill ½",
+    "Rellenar ½"
+  ],
+  "Заполнить ¼": [
+    "Fill ¼",
+    "Rellenar ¼"
+  ],
+  "Приглушить": [
+    "Mute",
+    "Silenciar"
+  ],
+  "Убрать звук": [
+    "Remove sound",
+    "Quitar sonido"
+  ],
+  "Громкость звука": [
+    "Sound volume",
+    "Volumen del sonido"
+  ],
+  "В проект": [
+    "To project",
+    "Al proyecto"
+  ],
+  "Обновить клип бита": [
+    "Update beat clip",
+    "Actualizar clip de ritmo"
+  ],
+  "Скачать бит": [
+    "Download beat",
+    "Descargar ritmo"
+  ],
+  "Джем-пэды": [
+    "Jam pads",
+    "Pads"
+  ],
+  "Стартовые лупы": [
+    "Starter loops",
+    "Bucles iniciales"
+  ],
+  "Пэды вместе с проектом": [
+    "Play pads with project",
+    "Reproducir pads con proyecto"
+  ],
+  "Плитка запускает луп в джеме. «Послушать» проигрывает звук один раз, «Соло» зацикливает один пэд без остальных.": [
+    "Tap a pad to loop it. Preview plays once. Solo loops one pad alone.",
+    "Toca un pad para repetirlo. La vista previa suena una vez. Solo repite únicamente ese pad."
+  ],
+  "Пакеты": [
+    "Packs",
+    "Paquetes"
+  ],
+  "Звук пэда": [
+    "Pad sound",
+    "Sonido del pad"
+  ],
+  "Настройки пэда": [
+    "Pad settings",
+    "Ajustes del pad"
+  ],
+  "Длина лупа": [
+    "Loop length",
+    "Duración del bucle"
+  ],
+  "такт.": [
+    "bar(s)",
+    "compás(es)"
+  ],
+  "Играть по очереди": [
+    "Play in turn",
+    "Tocar por turnos"
+  ],
+  "Без группы": [
+    "No group",
+    "Sin grupo"
+  ],
+  "Стоп": [
+    "Stop",
+    "Parar"
+  ],
+  "Последняя запись джема": [
+    "Last jam recording",
+    "Última improvisación"
+  ],
+  "Скачать джем": [
+    "Download jam",
+    "Descargar improvisación"
+  ],
+  "Звуки": [
+    "Sounds",
+    "Sonidos"
+  ],
+  "Синтезатор": [
+    "Synthesizer",
+    "Sintetizador"
+  ],
+  "Открываю визуализацию…": [
+    "Opening visualizer…",
+    "Abriendo visualizador…"
+  ],
+  "Изменить ширину панели": [
+    "Resize panel",
+    "Ajustar ancho"
+  ],
+  "Проект": [
+    "Project",
+    "Proyecto"
+  ],
+  "Открыть плавающую панель": [
+    "Open floating panel",
+    "Abrir panel flotante"
+  ],
+  "Название": [
+    "Name",
+    "Nombre"
+  ],
+  "Недоступных звуков:": [
+    "Missing sounds:",
+    "Sonidos ausentes:"
+  ],
+  ". Для переноса с ПК используй упакованный ZIP.": [
+    ". Use a project ZIP to transfer from PC.",
+    ". Usa un ZIP del proyecto para transferir desde el PC."
+  ],
+  "Открыть проект": [
+    "Open project",
+    "Abrir proyecto"
+  ],
+  "Сохранить": [
+    "Save",
+    "Guardar"
+  ],
+  "Новый": [
+    "New",
+    "Nuevo"
+  ],
+  "Шаблон трека в 1 клик": [
+    "One-tap track template",
+    "Plantilla en un toque"
+  ],
+  "ZIP для переноса на ПК": [
+    "ZIP for PC",
+    "ZIP para PC"
+  ],
+  "Гид новичка": [
+    "Beginner guide",
+    "Guía inicial"
+  ],
+  "Гид новичка (": [
+    "Beginner guide (",
+    "Guía inicial ("
+  ],
+  "Скрыть": [
+    "Hide",
+    "Ocultar"
+  ],
+  "Экспорт звука": [
+    "Export audio",
+    "Exportar audio"
+  ],
+  "Разделы": [
+    "Sections",
+    "Secciones"
+  ],
+  "Выбрать аудио или видео": [
+    "Choose audio or video",
+    "Elegir audio o vídeo"
+  ],
+  "Выбрать файл проекта": [
+    "Choose project file",
+    "Elegir proyecto"
+  ],
+  "Обработка": [
+    "Processing",
+    "Procesando"
+  ],
+  "Готовлю…": [
+    "Preparing…",
+    "Preparando…"
+  ],
+  "Язык": [
+    "Language",
+    "Idioma"
+  ],
+  "AI Трек": [
+    "AI track",
+    "Tema IA"
+  ],
+  "Биты": [
+    "Beats",
+    "Ritmos"
+  ],
+  "Синт": [
+    "Synth",
+    "Sinte"
+  ],
+  "Звуки+": [
+    "Sounds+",
+    "Audio+"
+  ],
+  "Пэды": [
+    "Pads",
+    "Pads"
+  ],
+  "База": [
+    "Library",
+    "Banco"
+  ],
+  "Визуал": [
+    "Visuals",
+    "Vídeo"
+  ],
+  "Визуализация": [
+    "Visualizer",
+    "Visualizador"
+  ],
+  "Индиго": [
+    "Indigo",
+    "Índigo"
+  ],
+  "Синий": [
+    "Blue",
+    "Azul"
+  ],
+  "Мята": [
+    "Mint",
+    "Menta"
+  ],
+  "Оранж": [
+    "Orange",
+    "Naranja"
+  ],
+  "Неон": [
+    "Neon",
+    "Neón"
+  ],
+  "Проверяю…": [
+    "Checking…",
+    "Buscando…"
+  ],
+  "Проверить обновления": [
+    "Check for updates",
+    "Buscar actualizaciones"
+  ],
+  "Стоп превью": [
+    "Stop preview",
+    "Parar escucha"
+  ],
+  "Послушать готовый ритм": [
+    "Preview beat",
+    "Escuchar ritmo"
+  ],
+  "Остановить": [
+    "Stop",
+    "Parar"
+  ],
+  "Слушать бит": [
+    "Play beat",
+    "Escuchar ritmo"
+  ],
+  "Стоп · только пэды": [
+    "Stop pads",
+    "Parar pads"
+  ],
+  "Слушать только пэды": [
+    "Play pads only",
+    "Solo pads"
+  ],
+  "Стоп соло": [
+    "End solo",
+    "Quitar solo"
+  ],
+  "Соло": [
+    "Solo",
+    "Solo"
+  ],
+  "Слушать только джем": [
+    "Play jam only",
+    "Solo improvisación"
+  ],
+  "Слушать проект": [
+    "Play project",
+    "Reproducir proyecto"
+  ],
+  "Записать джем": [
+    "Record jam",
+    "Grabar improvisación"
+  ],
+  "Завершить запись": [
+    "Finish recording",
+    "Finalizar grabación"
+  ],
+  "1. Добавь звуки или видео": [
+    "1. Add sounds or video",
+    "1. Añade sonidos o vídeo"
+  ],
+  "2. Поставь бит или сэмпл": [
+    "2. Place a beat or sample",
+    "2. Añade un ritmo o muestra"
+  ],
+  "3. Напиши мелодию / Enjoykin": [
+    "3. Write a melody or use Enjoykin",
+    "3. Crea una melodía o usa Enjoykin"
+  ],
+  "4. Включи эффект или EQ в микшере": [
+    "4. Enable mixer effects or EQ",
+    "4. Activa efectos o EQ en el mezclador"
+  ]
+};
+
+type Language = 'ru' | 'en' | 'es';
+const key = 'beatcut.language';
+const listeners = new Set<() => void>();
+const catalog: Record<string, string[]> = messages;
+
+function readLanguage(): Language {
+  try {
+    const saved = localStorage.getItem(key);
+    if (saved === 'en' || saved === 'es') return saved;
+  } catch { /* Storage can be disabled. */ }
+  return 'ru';
+}
+
+let language = readLanguage();
+if (typeof document !== 'undefined') document.documentElement.lang = language;
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+export function useLanguage() {
+  return useSyncExternalStore(subscribe, () => language);
+}
+
+export function t(source: string): string {
+  if (language === 'ru') return source;
+  return catalog[source]?.[language === 'en' ? 0 : 1] ?? source;
+}
+
+function changeLanguage(next: string) {
+  if (next !== 'ru' && next !== 'en' && next !== 'es') return;
+  language = next;
+  document.documentElement.lang = next;
+  try { localStorage.setItem(key, next); } catch { /* Keep selection for this session. */ }
+  listeners.forEach(listener => listener());
+}
+
+export function LanguagePicker() {
+  const current = useLanguage();
+  return (
+    <label>
+      {current === 'en' ? 'Language' : `${t('Язык')} / Language`}
+      <select
+        value={current} onChange={event => changeLanguage(event.target.value)}>
+        <option value="ru">Русский</option>
+        <option value="en">English</option>
+        <option value="es">Español</option>
+      </select>
+    </label>
+  );
+}

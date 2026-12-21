@@ -570,5 +570,37 @@
   "Подойдут звуки и видео (mp4, webm, mkv, mov)": [
     "Audio and video files (mp4, webm, mkv, mov)",
     "Audio y vídeo (mp4, webm, mkv, mov)"
+  ],
+  "Библиотека": [
+    "Library",
+    "Biblioteca"
+  ],
+  "Видео-монитор": [
+    "Video monitor",
+    "Monitor de vídeo"
+  ],
+  "Редактор и инструменты": [
+    "Editor and tools",
+    "Editor y herramientas"
+  ],
+  "Слева": [
+    "Left",
+    "Izquierda"
+  ],
+  "Справа": [
+    "Right",
+    "Derecha"
+  ],
+  "Сверху": [
+    "Top",
+    "Arriba"
+  ],
+  "Снизу": [
+    "Bottom",
+    "Abajo"
+  ],
+  "Поверх таймлайна": [
+    "Floating",
+    "Flotante"
   ]
 }

@@ -1,3 +1,4 @@
+import { LanguagePicker, t, useLanguage } from './language';
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { AudioLines, Circle, Download, Drum, FolderOpen, Grid3X3, Headphones, HelpCircle, Library, Music2, PanelLeft, Piano, Play, Plus, Redo2, Save, Settings, Sparkles, Square, Undo2, Upload, Wand2 } from 'lucide-react';
 import { BEAT_GENRES, BEAT_PRESETS, type BeatGenre } from '@audio/BeatCatalog';
@@ -45,6 +46,7 @@ const PAGES = [
 ] as const;
 
 function PeakMeter() {
+  useLanguage();
   const ref = useRef<HTMLSpanElement>(null);
   const limRef = useRef<HTMLSpanElement>(null);
   const lufsRef = useRef<HTMLSpanElement>(null);
@@ -71,7 +73,7 @@ function PeakMeter() {
   return <div style={{ display: 'flex', alignItems: 'center', gap: '.45rem' }}>
     <div className="meter" style={{ flex: 1 }} aria-hidden="true"><span ref={ref} /></div>
     <span ref={lufsRef} style={{ fontSize: '.7rem', opacity: .75, fontVariantNumeric: 'tabular-nums' }}>-- LUFS</span>
-    <span ref={limRef} className="lim-badge" title="Лимитер мастер-шины защищает от клиппинга">LIM</span>
+    <span ref={limRef} className="lim-badge" title={t("Лимитер мастер-шины защищает от клиппинга")}>LIM</span>
   </div>;
 }
 
@@ -154,6 +156,7 @@ const ACCENT_OPTIONS = [
 ];
 
 export function App() {
+  useLanguage();
   const update = useAndroidUpdate();
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const { project, mode, pads, recording } = state;
@@ -358,8 +361,8 @@ export function App() {
   });
   const hasClips = project.tracks.some(({ clips }) => clips.length > 0);
   const hasJam = project.tracks.some(({ type, clips }) => type === 'jam' && clips.length > 0);
-  const formatPicker = <label className="format-picker">Формат<select value={format} onChange={(event) => updatePreferences({ format: event.target.value as AudioFormat })}>
-    <option value="wav">WAV</option><option value="mp3">MP3 · 320 кбит/с</option>
+  const formatPicker = <label className="format-picker">{t("Формат")}<select value={format} onChange={(event) => updatePreferences({ format: event.target.value as AudioFormat })}>
+    <option value="wav">WAV</option><option value="mp3">{t("MP3 · 320 кбит/с")}</option>
   </select></label>;
   const hideHelp = () => { setHelp(false); localStorage.setItem('beatcut-tutorial', '1'); };
   const changeScale = (root: NoteName, mode: ScaleMode) => session.setScale({ root, mode, label: `${root} · ${SCALES[mode]}` });
@@ -375,7 +378,7 @@ export function App() {
         <label className="tempo">
           <span>BPM</span>
           <input
-            aria-label="Темп BPM" type="number" min={MIN_BPM} max={MAX_BPM}
+            aria-label={t("Темп BPM")} type="number" min={MIN_BPM} max={MAX_BPM}
             disabled={busy || recording} key={project.bpm} defaultValue={project.bpm}
             onBlur={(event) => {
               const input = event.currentTarget;
@@ -385,17 +388,17 @@ export function App() {
             onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
           />
         </label>
-        <button className="icon-button" aria-label="Настройки проекта" aria-expanded={details} onClick={() => setDetails(!details)}><Settings size={19} /></button>
-        <button className="icon-button" aria-label="Как пользоваться" onClick={() => setHelp(!help)}><HelpCircle size={19} /></button>
+        <button className="icon-button" aria-label={t("Настройки проекта")} aria-expanded={details} onClick={() => setDetails(!details)}><Settings size={19} /></button>
+        <button className="icon-button" aria-label={t("Как пользоваться")} onClick={() => setHelp(!help)}><HelpCircle size={19} /></button>
       </header>
 
       <main className="page">
         {update.update && <AndroidUpdateBanner update={update.update} dismiss={update.dismiss} />}
-        {help && <section className="panel project-panel guide" aria-label="Быстрый старт">
-          <h2>Собери первый трек</h2>
-          <ol><li>Открой <b>Звуки → Пакеты</b> или добавь свой аудио- или видеофайл.</li>
-            <li>Загрузи аранжировку в <b>Битах</b> или готовый набор в <b>Пэдах</b>.</li>
-            <li>В <b>Проекте</b> коснись клипа (долгое нажатие выделяет несколько), открой <b>Enjoykin</b> или накрути EQ в микшере.</li></ol>
+        {help && <section className="panel project-panel guide" aria-label={t("Быстрый старт")}>
+          <h2>{t("Собери первый трек")}</h2>
+          <ol><li>{t("Открой")} <b>{t("Звуки → Пакеты")}</b> {t("или добавь свой аудио- или видеофайл.")}</li>
+            <li>{t("Загрузи аранжировку в")} <b>{t("Битах")}</b> {t("или готовый набор в")} <b>{t("Пэдах")}</b>.</li>
+            <li>{t("В")} <b>{t("Проекте")}</b> {t("коснись клипа (долгое нажатие выделяет несколько), открой")} <b>Enjoykin</b> {t("или накрути EQ в микшере.")}</li></ol>
           <div className="toolbar">
             {MOBILE_TEMPLATES.map((tpl) => (
               <button key={tpl.id} type="button" className="secondary" disabled={busy || recording}
@@ -410,73 +413,74 @@ export function App() {
             ))}
           </div>
           <div className="toolbar">
-            <button type="button" className="primary" onClick={hideHelp}>Поехали!</button>
+            <button type="button" className="primary" onClick={hideHelp}>{t("Поехали!")}</button>
             <button type="button" className="secondary" disabled={update.checking} onClick={() => void update.check(true)}>
-              {update.checking ? 'Проверяю…' : 'Проверить обновления'}
+              {update.checking ? t('Проверяю…') : t('Проверить обновления')}
             </button>
           </div>
           {update.message && <p className="muted" role="status">{update.message}</p>}
         </section>}
         {details && <section className="panel project-panel">
+          <LanguagePicker />
           <div className="toolbar">
-            <button className="secondary" disabled={busy || recording || !state.canUndo} onClick={() => session.undo()}><Undo2 size={17} /> Отменить</button>
-            <button className="secondary" disabled={busy || recording || !state.canRedo} onClick={() => session.redo()}><Redo2 size={17} /> Повторить</button>
-            <button className="secondary" disabled={busy || recording} onClick={() => session.tapTempo()}>Натапать BPM</button>
+            <button className="secondary" disabled={busy || recording || !state.canUndo} onClick={() => session.undo()}><Undo2 size={17} /> {t("Отменить")}</button>
+            <button className="secondary" disabled={busy || recording || !state.canRedo} onClick={() => session.redo()}><Redo2 size={17} /> {t("Повторить")}</button>
+            <button className="secondary" disabled={busy || recording} onClick={() => session.tapTempo()}>{t("Натапать BPM")}</button>
           </div>
           <label className="check-line"><input type="checkbox" checked={adaptTempo}
-            onChange={(e) => setAdaptTempo(e.target.checked)} /> Подгонять длину клипов при смене BPM</label>
+            onChange={(e) => setAdaptTempo(e.target.checked)} /> {t("Подгонять длину клипов при смене BPM")}</label>
           <div className="fields">
-            <label>Основная нота<select value={project.musicalScale.root} disabled={busy || recording}
+            <label>{t("Основная нота")}<select value={project.musicalScale.root} disabled={busy || recording}
               onChange={(event) => changeScale(event.target.value as NoteName, project.musicalScale.mode)}>
               {NOTE_NAMES.map((note) => <option key={note}>{note}</option>)}</select></label>
-            <label>Лад<select value={project.musicalScale.mode} disabled={busy || recording}
+            <label>{t("Лад")}<select value={project.musicalScale.mode} disabled={busy || recording}
               onChange={(event) => changeScale(project.musicalScale.root, event.target.value as ScaleMode)}>
               {Object.entries(SCALES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
           </div>
-          <label>Готовая тональность<select value={project.musicalScale.label} disabled={busy || recording} onChange={(event) => {
+          <label>{t("Готовая тональность")}<select value={project.musicalScale.label} disabled={busy || recording} onChange={(event) => {
             const mood = MOOD_PRESETS.find(({ label }) => label === event.target.value);
             if (mood) session.setScale(mood);
           }}><option value={project.musicalScale.label}>{project.musicalScale.label}</option>
             {MOOD_PRESETS.filter(({ label }) => label !== project.musicalScale.label).map(({ label }) => <option key={label}>{label}</option>)}
           </select></label>
-          <fieldset disabled={busy}><Slider label="Общая громкость" value={project.masterVolume ?? 1} max={1.5}
+          <fieldset disabled={busy}><Slider label={t("Общая громкость")} value={project.masterVolume ?? 1} max={1.5}
             onValue={(value) => session.setMasterVolume(value)} /></fieldset>
           <PeakMeter />
           <details>
-            <summary>Настройки редактора</summary>
+            <summary>{t("Настройки редактора")}</summary>
             <fieldset disabled={busy}>
               <div className="fields">
-                <label>Шаг привязки<select value={preferences.grid}
+                <label>{t("Шаг привязки")}<select value={preferences.grid}
                   onChange={(e) => updatePreferences({ grid: e.target.value as SnapGrid })}>
-                  <option value="sixteenth">¼ доли</option><option value="eighth">½ доли</option>
-                  <option value="beat">Доля</option><option value="bar">Такт</option>
+                  <option value="sixteenth">{t("¼ доли")}</option><option value="eighth">{t("½ доли")}</option>
+                  <option value="beat">{t("Доля")}</option><option value="bar">{t("Такт")}</option>
                 </select></label>
-                <label>Линейка<select value={preferences.ruler} onChange={(e) => updatePreferences({ ruler: e.target.value as EditorPreferences['ruler'] })}>
-                  <option value="beats">Такты</option><option value="time">Время</option>
+                <label>{t("Линейка")}<select value={preferences.ruler} onChange={(e) => updatePreferences({ ruler: e.target.value as EditorPreferences['ruler'] })}>
+                  <option value="beats">{t("Такты")}</option><option value="time">{t("Время")}</option>
                 </select></label>
               </div>
               <label className="check-line"><input type="checkbox" checked={preferences.snap}
-                onChange={(e) => updatePreferences({ snap: e.target.checked })} /> Магнит</label>
+                onChange={(e) => updatePreferences({ snap: e.target.checked })} /> {t("Магнит")}</label>
               <label className="check-line"><input type="checkbox" checked={preferences.clipEdges} disabled={!preferences.snap}
-                onChange={(e) => updatePreferences({ clipEdges: e.target.checked })} /> Привязка к клипам и курсору</label>
+                onChange={(e) => updatePreferences({ clipEdges: e.target.checked })} /> {t("Привязка к клипам и курсору")}</label>
               <label className="check-line"><input type="checkbox" checked={preferences.startupGuide}
-                onChange={(e) => updatePreferences({ startupGuide: e.target.checked })} /> Подсказки при запуске</label>
+                onChange={(e) => updatePreferences({ startupGuide: e.target.checked })} /> {t("Подсказки при запуске")}</label>
               <label className="check-line"><input type="checkbox" checked={preferences.beginnerGuide}
-                onChange={(e) => updatePreferences({ beginnerGuide: e.target.checked })} /> Гид новичка в проекте</label>
-              <label>Громкость экспорта<select value={preferences.exportNormalize}
+                onChange={(e) => updatePreferences({ beginnerGuide: e.target.checked })} /> {t("Гид новичка в проекте")}</label>
+              <label>{t("Громкость экспорта")}<select value={preferences.exportNormalize}
                 onChange={(e) => updatePreferences({ exportNormalize: e.target.value as ExportLoudnessMode })}>
-                <option value="lufs14">-14 LUFS (стриминг / TikTok / YouTube)</option>
-                <option value="peak">Пик -1 дБ (максимум без клипа)</option>
-                <option value="off">Без нормализации</option>
+                <option value="lufs14">{t("-14 LUFS (стриминг / TikTok / YouTube)")}</option>
+                <option value="peak">{t("Пик -1 дБ (максимум без клипа)")}</option>
+                <option value="off">{t("Без нормализации")}</option>
               </select></label>
-              <label>Тема интерфейса<select value={preferences.theme}
+              <label>{t("Тема интерфейса")}<select value={preferences.theme}
                 onChange={(e) => updatePreferences({ theme: e.target.value as MobileTheme })}>
-                <option value="studio">Студия (тёмная)</option>
-                <option value="midnight">Ночь (OLED)</option>
-                <option value="light">Светлая</option>
+                <option value="studio">{t("Студия (тёмная)")}</option>
+                <option value="midnight">{t("Ночь (OLED)")}</option>
+                <option value="light">{t("Светлая")}</option>
               </select></label>
               <div>
-                <span className="muted" style={{ display: 'block', marginBottom: '.35rem' }}>Акцентный цвет</span>
+                <span className="muted" style={{ display: 'block', marginBottom: '.35rem' }}>{t("Акцентный цвет")}</span>
                 <div className="toolbar">
                   {ACCENT_OPTIONS.map((opt) => (
                     <button key={opt.id} type="button" className="secondary"
@@ -484,78 +488,78 @@ export function App() {
                       onClick={() => updatePreferences({ accent: opt.id })}
                       style={{ borderColor: opt.id }}>
                       <span style={{ width: 10, height: 10, borderRadius: '50%', background: opt.id, display: 'inline-block' }} />
-                      {opt.label}
+                      {t(opt.label)}
                     </button>
                   ))}
                 </div>
               </div>
               <details className="mobile-editor-subsettings">
-                <summary>Панели и клавиши</summary>
-                <label>Рабочее пространство<select value={preferences.workspaceMode} onChange={(event) => {
+                <summary>{t("Панели и клавиши")}</summary>
+                <label>{t("Рабочее пространство")}<select value={preferences.workspaceMode} onChange={(event) => {
                   setFloatingOpen(false);
                   updatePreferences({ workspaceMode: event.target.value as DockMode });
                 }}>
-                  <option value="single">Один раздел</option><option value="left">Панель слева на широком экране</option>
-                  <option value="right">Панель справа на широком экране</option><option value="floating">Плавающая панель в проекте</option>
+                  <option value="single">{t("Один раздел")}</option><option value="left">{t("Панель слева на широком экране")}</option>
+                  <option value="right">{t("Панель справа на широком экране")}</option><option value="floating">{t("Плавающая панель в проекте")}</option>
                 </select></label>
-                <label>Инструмент рядом с проектом<select value={preferences.workspaceTool} onChange={(event) =>
+                <label>{t("Инструмент рядом с проектом")}<select value={preferences.workspaceTool} onChange={(event) =>
                   updatePreferences({ workspaceTool: event.target.value as WorkspaceTool })}>
                   {PAGES.filter(({ id }) => id !== 'project').map(({ id, label }) =>
-                    <option key={id} value={id}>{id === 'visualizer' ? 'Визуализация' : label}</option>)}
+                    <option key={id} value={id}>{t(id === 'visualizer' ? 'Визуализация' : label)}</option>)}
                 </select></label>
                 <label className="check-line"><input type="checkbox" checked={preferences.previewNotes}
-                  onChange={(event) => updatePreferences({ previewNotes: event.target.checked })} /> Озвучивать ноты при постановке</label>
+                  onChange={(event) => updatePreferences({ previewNotes: event.target.checked })} /> {t("Озвучивать ноты при постановке")}</label>
                 <label className="check-line"><input type="checkbox" checked={preferences.keyboardPiano}
-                  onChange={(event) => updatePreferences({ keyboardPiano: event.target.checked })} /> Играть с физической клавиатуры</label>
-                <label>Клавиши на экране<select value={preferences.pianoOctaves} onChange={(event) =>
+                  onChange={(event) => updatePreferences({ keyboardPiano: event.target.checked })} /> {t("Играть с физической клавиатуры")}</label>
+                <label>{t("Клавиши на экране")}<select value={preferences.pianoOctaves} onChange={(event) =>
                   updatePreferences({ pianoOctaves: Number(event.target.value) as 1 | 2 })}>
-                  <option value={1}>Одна октава</option><option value={2}>Две октавы</option>
+                  <option value={1}>{t("Одна октава")}</option><option value={2}>{t("Две октавы")}</option>
                 </select></label>
-                <Slider label="Громкость клавиш" min={0} value={preferences.pianoGain}
+                <Slider label={t("Громкость клавиш")} min={0} value={preferences.pianoGain}
                   onValue={(pianoGain) => updatePreferences({ pianoGain })} />
               </details>
               {formatPicker}
-              <button className="secondary" onClick={() => setPreferences(EDITOR_DEFAULTS)}>Сбросить настройки</button>
+              <button className="secondary" onClick={() => setPreferences(EDITOR_DEFAULTS)}>{t("Сбросить настройки")}</button>
             </fieldset>
           </details>
         </section>}
-        {notice && <div role="status" className="notice">{notice}<button className="dismiss" aria-label="Скрыть сообщение" onClick={() => setNotice('')}>×</button></div>}
-        {failure && <div role="alert" className="notice failure">{failure}<button className="dismiss" aria-label="Скрыть ошибку" onClick={() => setFailure('')}>×</button></div>}
+        {notice && <div role="status" className="notice">{notice}<button className="dismiss" aria-label={t("Скрыть сообщение")} onClick={() => setNotice('')}>×</button></div>}
+        {failure && <div role="alert" className="notice failure">{failure}<button className="dismiss" aria-label={t("Скрыть ошибку")} onClick={() => setFailure('')}>×</button></div>}
 
         <div ref={dockRoot} className="mobile-workspace" data-layout={effectiveLayout}
           style={{ '--dock-width': `${(dockPreview ?? preferences.workspaceWidth) * 100}%` } as CSSProperties}>
         <div className="mobile-tools" hidden={toolPage === 'project'}>
           {page === 'project' && effectiveLayout !== 'single' && <header className="mobile-dock-title">
-            <label>Панель
+            <label>{t("Панель")}
               <select value={preferences.workspaceTool} onChange={(event) => updatePreferences({ workspaceTool: event.target.value as WorkspaceTool })}>
                 {PAGES.filter(({ id }) => id !== 'project').map(({ id, label }) =>
-                  <option key={id} value={id}>{id === 'visualizer' ? 'Визуализация' : label}</option>)}
+                  <option key={id} value={id}>{t(id === 'visualizer' ? 'Визуализация' : label)}</option>)}
               </select>
             </label>
-            {effectiveLayout === 'floating' && <button type="button" className="icon-button" aria-label="Закрыть плавающую панель"
+            {effectiveLayout === 'floating' && <button type="button" className="icon-button" aria-label={t("Закрыть плавающую панель")}
               onClick={() => setFloatingOpen(false)}>×</button>}
           </header>}
         {toolPage === 'composer' && <MobileAutoComposer session={session} onOpenProject={() => setPage('project')} run={run} />}
         {toolPage === 'forge' && <MobileSoundForge session={session} run={run} />}
         {toolPage === 'beat' && (
           <>
-            <SectionHeading title="Бит-машина">{pattern.name !== 'Основной бит' && <span className="current-pattern">{pattern.name}</span>}</SectionHeading>
+            <SectionHeading title={t("Бит-машина")}>{pattern.name !== 'Основной бит' && <span className="current-pattern">{pattern.name}</span>}</SectionHeading>
             <div className="pack-switch">
               <button type="button" className="secondary" aria-pressed={beatView === 'patterns'} onClick={() => {
                 if (session.getSnapshot().previewId?.startsWith('arrangement-preview:')) session.stop();
                 setBeatView('patterns');
-              }}>Бит-паттерны</button>
-              <button type="button" className="secondary" aria-pressed={beatView === 'arrangements'} onClick={() => setBeatView('arrangements')}>Аранжировки</button>
+              }}>{t("Бит-паттерны")}</button>
+              <button type="button" className="secondary" aria-pressed={beatView === 'arrangements'} onClick={() => setBeatView('arrangements')}>{t("Аранжировки")}</button>
             </div>
             {beatView === 'arrangements' ? <RecordedArrangements session={session} state={state} disabled={busy || recording} run={run}
               onAdded={(id) => { setSelected(id); setPage('project'); }} /> : <>
-            <section className="panel presets" aria-label="Готовые ритмы">
+            <section className="panel presets" aria-label={t("Готовые ритмы")}>
               <div className="fields">
-                <label>Жанр<select value={genre} onChange={(event) => {setGenre(event.target.value as BeatGenre | 'all'); setPresetId('');}}>
-                  <option value="all">Все жанры</option>{BEAT_GENRES.map((name) => <option key={name}>{name}</option>)}
+                <label>{t("Жанр")}<select value={genre} onChange={(event) => {setGenre(event.target.value as BeatGenre | 'all'); setPresetId('');}}>
+                  <option value="all">{t("Все жанры")}</option>{BEAT_GENRES.map((name) => <option key={name}>{name}</option>)}
                 </select></label>
-                <label>Готовый бит<select value={presetId} onChange={(event) => setPresetId(event.target.value)}>
-                  <option value="">Выбери ритм</option>
+                <label>{t("Готовый бит")}<select value={presetId} onChange={(event) => setPresetId(event.target.value)}>
+                  <option value="">{t("Выбери ритм")}</option>
                   {BEAT_PRESETS.filter((item) => genre === 'all' || item.genre === genre).map((item) =>
                     <option value={item.id} key={item.id}>{item.name} · {item.bpm} BPM</option>)}
                 </select></label>
@@ -563,16 +567,16 @@ export function App() {
               <button className="secondary fill" disabled={!presetId || recording || busy} onClick={() => {
                 const preset = BEAT_PRESETS.find(({ id }) => id === presetId);
                 if (preset) session.usePreset(preset);
-              }}>Загрузить ритм</button>
+              }}>{t("Загрузить ритм")}</button>
               {genre !== 'all' && <button className="secondary fill" disabled={busy || recording} onClick={() => void run(async () => {
                 const count = await session.loadBeatPack(genre);
                 if (count) setPage('sounds');
                 return count ? `Пак «${genre}» добавлен. Лупов: ${count}.` : 'Этот пак уже в звуках.';
-              })}>Загрузить пак «{genre}»</button>}
+              })}>{t("Загрузить пак «")}{genre}»</button>}
               {presetId && <button className="secondary fill" disabled={busy || recording} onClick={() => {
                 const preset = BEAT_PRESETS.find(({ id }) => id === presetId);
                 if (preset) void run(() => session.previewPreset(preset));
-              }}>{state.previewId === 'beat-preset-' + presetId ? 'Стоп превью' : 'Послушать готовый ритм'}</button>}
+              }}>{state.previewId === 'beat-preset-' + presetId ? t('Стоп превью') : t('Послушать готовый ритм')}</button>}
             </section>
 
             <div className="toolbar">
@@ -583,35 +587,35 @@ export function App() {
                   {idx + 1}. {pat.name}
                 </button>
               ))}
-              <button type="button" className="secondary" disabled={busy} onClick={() => session.addBeatPattern()}>+ Копия</button>
+              <button type="button" className="secondary" disabled={busy} onClick={() => session.addBeatPattern()}>{t("+ Копия")}</button>
               {project.beatPatterns.length > 1 && <button type="button" className="danger" disabled={busy}
-                onClick={() => session.removeBeatPattern()}>Удалить</button>}
+                onClick={() => session.removeBeatPattern()}>{t("Удалить")}</button>}
             </div>
 
             <div className="toolbar">
               <button className="primary" aria-pressed={mode === 'beat'} disabled={busy || recording} onClick={() => void report(() => session.togglePlayback('beat'))}>
-                {mode === 'beat' ? <Square size={17} /> : <Play size={17} />}{mode === 'beat' ? 'Остановить' : 'Слушать бит'}
+                {mode === 'beat' ? <Square size={17} /> : <Play size={17} />}{mode === 'beat' ? t('Остановить') : t('Слушать бит')}
               </button>
-              <button className="secondary" disabled={busy} onClick={() => openAudioPicker()}><Upload size={17} /> Свой звук</button>
+              <button className="secondary" disabled={busy} onClick={() => openAudioPicker()}><Upload size={17} /> {t("Свой звук")}</button>
             </div>
 
             <div className="toolbar">
-              <button className="secondary" disabled={busy} onClick={() => session.addBeatLane()}>Добавить звук</button>
-              <button className="secondary" disabled={busy} onClick={() => session.clearSteps()}>Очистить шаги</button>
+              <button className="secondary" disabled={busy} onClick={() => session.addBeatLane()}>{t("Добавить звук")}</button>
+              <button className="secondary" disabled={busy} onClick={() => session.clearSteps()}>{t("Очистить шаги")}</button>
               <button className="secondary" disabled={busy} aria-pressed={stepVelMode}
-                onClick={() => setStepVelMode((v) => !v)}>Сила шагов</button>
-              <button className="secondary" disabled={busy} aria-pressed={state.beatLive} onClick={() => session.setBeatLive(!state.beatLive)}>Играть бит вместе с проектом</button>
+                onClick={() => setStepVelMode((v) => !v)}>{t("Сила шагов")}</button>
+              <button className="secondary" disabled={busy} aria-pressed={state.beatLive} onClick={() => session.setBeatLive(!state.beatLive)}>{t("Играть бит вместе с проектом")}</button>
             </div>
             <fieldset disabled={busy}>
               <Slider label={`Свинг (${Math.round((pattern.swing ?? 0) * 100)}%)`} value={pattern.swing ?? 0} max={0.5} step={0.02}
                 onValue={(swing) => session.setPatternSwing(swing)} />
             </fieldset>
-            <section aria-label="Шаги бит-машины" className="lanes">
+            <section aria-label={t("Шаги бит-машины")} className="lanes">
               {pattern.lanes.map((lane, laneIndex) => (
                 <article className={`panel lane lane-${laneIndex % 4}`} key={lane.id}>
                   <header className="lane-header">
                     <h2>{lane.name}</h2>
-                    <SoundPicker label="Звук дорожки" value={lane.assetId} assets={project.assets} disabled={busy} onChange={(id) => session.assignLane(lane.id, id)} />
+                    <SoundPicker label={t("Звук дорожки")} value={lane.assetId} assets={project.assets} disabled={busy} onChange={(id) => session.assignLane(lane.id, id)} />
                   </header>
                   <div className="steps" role="group" aria-label={lane.name}>
                     {lane.steps.map((value, index) => {
@@ -628,15 +632,15 @@ export function App() {
                       );
                     })}
                   </div>
-                  <details><summary>Настройки звука</summary>
+                  <details><summary>{t("Настройки звука")}</summary>
                     <div className="toolbar">
-                      <button className="secondary" disabled={busy || recording} onClick={() => void report(() => session.previewBeatLane(laneIndex))}>Послушать звук</button>
-                      <button type="button" className="secondary" disabled={busy} onClick={() => session.fillBeatLaneInterval(lane.id, 2)}>Заполнить ½</button>
-                      <button type="button" className="secondary" disabled={busy} onClick={() => session.fillBeatLaneInterval(lane.id, 4)}>Заполнить ¼</button>
-                      <button className="secondary" disabled={busy} aria-pressed={lane.muted} onClick={() => session.updateBeatLane(lane.id, { muted: !lane.muted })}>Приглушить</button>
-                      <button className="secondary" disabled={busy} onClick={() => session.removeBeatLane(lane.id)}>Убрать звук</button>
+                      <button className="secondary" disabled={busy || recording} onClick={() => void report(() => session.previewBeatLane(laneIndex))}>{t("Послушать звук")}</button>
+                      <button type="button" className="secondary" disabled={busy} onClick={() => session.fillBeatLaneInterval(lane.id, 2)}>{t("Заполнить ½")}</button>
+                      <button type="button" className="secondary" disabled={busy} onClick={() => session.fillBeatLaneInterval(lane.id, 4)}>{t("Заполнить ¼")}</button>
+                      <button className="secondary" disabled={busy} aria-pressed={lane.muted} onClick={() => session.updateBeatLane(lane.id, { muted: !lane.muted })}>{t("Приглушить")}</button>
+                      <button className="secondary" disabled={busy} onClick={() => session.removeBeatLane(lane.id)}>{t("Убрать звук")}</button>
                     </div>
-                    <fieldset disabled={busy}><Slider label="Громкость звука" value={lane.gain} max={1.5}
+                    <fieldset disabled={busy}><Slider label={t("Громкость звука")} value={lane.gain} max={1.5}
                       onValue={(gain) => session.updateBeatLane(lane.id, { gain })} /></fieldset>
                   </details>
                 </article>
@@ -649,15 +653,15 @@ export function App() {
                 setSelected(clipId);
                 setPage('project');
                 return 'Два такта добавлены в проект.';
-              })}><Plus size={18} /> В проект</button>
+              })}><Plus size={18} /> {t("В проект")}</button>
               {editingBeatId && project.tracks.some((t) => t.clips.some((c) => c.id === editingBeatId)) && (
                 <button className="primary" disabled={busy} onClick={() => void run(async () => {
                   await session.addBeatToProject(editingBeatId);
                   setPage('project');
                   return 'Бит-клип обновлён!';
-                })}>Обновить клип бита</button>
+                })}>{t("Обновить клип бита")}</button>
               )}
-              <button className="secondary" disabled={busy} onClick={() => void exportAudio('beat')}><Download size={18} /> Скачать бит</button>
+              <button className="secondary" disabled={busy} onClick={() => void exportAudio('beat')}><Download size={18} /> {t("Скачать бит")}</button>
               {formatPicker}
             </div>
             </>}
@@ -666,7 +670,7 @@ export function App() {
 
         {toolPage === 'pads' && (
           <>
-            <SectionHeading title="Джем-пэды" />
+            <SectionHeading title={t("Джем-пэды")} />
             <RecordedJamBank session={session} state={state} disabled={busy || recording} run={run} />
             {pickerPad && <JamSoundPicker session={session} state={state} pad={pickerPad} disabled={busy || recording}
               run={run} onClose={() => setPadPickerId(null)} />}
@@ -674,19 +678,19 @@ export function App() {
               <button className="primary" disabled={busy || recording} onClick={() => void run(async () => {
                 const count = await session.fillStarterPads();
                 return count ? `Добавлено лупов: ${count}.` : 'Свободные пэды уже заполнены или набор назначен.';
-              })}><Plus size={17} /> Стартовые лупы</button>
-              <button className="secondary" disabled={busy} onClick={() => openAudioPicker()}><Upload size={17} /> Свой звук</button>
+              })}><Plus size={17} /> {t("Стартовые лупы")}</button>
+              <button className="secondary" disabled={busy} onClick={() => openAudioPicker()}><Upload size={17} /> {t("Свой звук")}</button>
             </div>
             <div className="toolbar">
               <button className="secondary" disabled={busy || recording}
                 aria-pressed={mode === 'pads' && state.jamIsolated && !state.soloPadId}
                 onClick={() => void report(() => session.listenToPads())}><Headphones size={16} />
-                {mode === 'pads' && state.jamIsolated && !state.soloPadId ? 'Стоп · только пэды' : 'Слушать только пэды'}
+                {mode === 'pads' && state.jamIsolated && !state.soloPadId ? t('Стоп · только пэды') : t('Слушать только пэды')}
               </button>
               <button className="secondary" disabled={busy || recording} aria-pressed={!state.jamIsolated}
-                onClick={() => session.setJamIsolation(!state.jamIsolated)}>Пэды вместе с проектом</button>
+                onClick={() => session.setJamIsolation(!state.jamIsolated)}>{t("Пэды вместе с проектом")}</button>
             </div>
-            <p className="muted">Плитка запускает луп в джеме. «Послушать» проигрывает звук один раз, «Соло» зацикливает один пэд без остальных.</p>
+            <p className="muted">{t("Плитка запускает луп в джеме. «Послушать» проигрывает звук один раз, «Соло» зацикливает один пэд без остальных.")}</p>
             <div className="pad-grid">
               {project.jamPads.map((pad, index) => {
                 const phase = pads[pad.id] ?? 'idle';
@@ -703,23 +707,23 @@ export function App() {
                         onClick={() => { if (pad.assetId) void report(() => session.preview(pad.assetId!)); }}><Headphones size={16} /></button>
                       <button className="secondary" aria-pressed={state.soloPadId === pad.id}
                         disabled={!pad.assetId || busy || recording} onClick={() => void report(() => session.soloPad(pad))}>
-                        {state.soloPadId === pad.id ? 'Стоп соло' : 'Соло'}</button>
+                        {state.soloPadId === pad.id ? t('Стоп соло') : t('Соло')}</button>
                     </div>
                     <button type="button" className="secondary" disabled={busy || recording}
-                      aria-label={`Пакеты для пэда ${pad.label}`} onClick={() => setPadPickerId(pad.id)}>Пакеты</button>
-                    <SoundPicker label="Звук пэда"  value={pad.assetId} assets={project.assets} disabled={busy || recording} onChange={(id) => session.assignPad(pad.id, id)} />
+                      aria-label={`Пакеты для пэда ${pad.label}`} onClick={() => setPadPickerId(pad.id)}>{t("Пакеты")}</button>
+                    <SoundPicker label={t("Звук пэда")}  value={pad.assetId} assets={project.assets} disabled={busy || recording} onChange={(id) => session.assignPad(pad.id, id)} />
                     {pad.assetId && <details>
-                      <summary>Настройки пэда</summary>
-                      <label>Длина лупа<select value={pad.loopBars} disabled={busy || recording} onChange={(event) =>
+                      <summary>{t("Настройки пэда")}</summary>
+                      <label>{t("Длина лупа")}<select value={pad.loopBars} disabled={busy || recording} onChange={(event) =>
                         session.updatePad(pad.id, { loopBars: Number(event.target.value) })}>
-                        {Array.from({ length: 16 }, (_, index) => <option key={index} value={index + 1}>{index + 1} такт.</option>)}
+                        {Array.from({ length: 16 }, (_, index) => <option key={index} value={index + 1}>{index + 1} {t("такт.")}</option>)}
                       </select></label>
                       <Slider label={`Громкость пэда (${Math.round((pad.volume ?? 0.9) * 100)}%)`}
                         value={pad.volume ?? 0.9} max={1.5} step={0.05}
                         onValue={(volume) => session.updatePad(pad.id, { volume })} />
-                      <label>Играть по очереди<select value={pad.group ?? ''} disabled={busy || recording} onChange={(event) =>
+                      <label>{t("Играть по очереди")}<select value={pad.group ?? ''} disabled={busy || recording} onChange={(event) =>
                         session.updatePad(pad.id, { group: event.target.value || null })}>
-                        <option value="">Без группы</option>
+                        <option value="">{t("Без группы")}</option>
                         {[...new Set(['Бит', 'Бас', 'Мелодия', ...project.jamPads.flatMap((item) => item.group ? [item.group] : [])])]
                           .map((group) => <option key={group}>{group}</option>)}
                       </select></label>
@@ -732,15 +736,15 @@ export function App() {
               <button className={recording ? 'danger' : 'secondary'} disabled={busy} onClick={() => void report(async () => {
                 const count = await session.toggleJamRecording();
                 return count === null ? 'Запись началась. Запусти пэды.' : count > 0 ? `Джем добавлен в проект. Блоков: ${count}.` : 'Пэды не успели сыграть.';
-              })}>{recording ? <Square size={16} /> : <Circle size={16} />}{recording ? `Завершить запись · ${state.recordedCount}` : 'Записать джем'}</button>
-              <button className="secondary" disabled={busy || mode !== 'pads' || recording} onClick={session.stop}><Square size={17} /> Стоп</button>
+              })}>{recording ? <Square size={16} /> : <Circle size={16} />}{recording ? `${t("Завершить запись")} · ${state.recordedCount}` : t('Записать джем')}</button>
+              <button className="secondary" disabled={busy || mode !== 'pads' || recording} onClick={session.stop}><Square size={17} /> {t("Стоп")}</button>
             </div>
             {hasJam && <section className="panel project-panel">
-              <h2>Последняя запись джема</h2>
+              <h2>{t("Последняя запись джема")}</h2>
               <div className="toolbar">
                 <button className="primary" disabled={busy || recording} onClick={() => void report(() => session.togglePlayback('jam'))}>
-                  {mode === 'jam' ? 'Стоп' : 'Слушать только джем'}</button>
-                <button className="secondary" disabled={busy || recording} onClick={() => void exportAudio('jam')}>Скачать джем</button>
+                  {mode === 'jam' ? t('Стоп') : t('Слушать только джем')}</button>
+                <button className="secondary" disabled={busy || recording} onClick={() => void exportAudio('jam')}>{t("Скачать джем")}</button>
                 {formatPicker}
               </div>
             </section>}
@@ -748,24 +752,24 @@ export function App() {
         )}
 
         {toolPage === 'sounds' && <>
-          <SectionHeading title="Звуки" />
+          <SectionHeading title={t("Звуки")} />
           <SoundLibrary session={session} state={state} disabled={busy || recording} run={run}
             onImport={() => openAudioPicker()} onProject={() => setPage('project')} />
         </>}
 
         <div hidden={toolPage !== 'instrument'} className="instrument-page">
-          <SectionHeading title="Синтезатор" />
+          <SectionHeading title={t("Синтезатор")} />
           <InstrumentPanel key={project.id} session={session} state={state} disabled={busy || recording}
             selected={selected} openRequest={instrumentRequest} importedId={instrumentSample} format={format}
             visible={toolPage === 'instrument'} preferences={preferences}
             onImport={() => openAudioPicker('instrument')} onProject={(id) => { setSelected(id); setPage('project'); }} run={run} />
         </div>
 
-        {toolPage === 'visualizer' && <Suspense fallback={<div className="panel muted">Открываю визуализацию…</div>}>
+        {toolPage === 'visualizer' && <Suspense fallback={<div className="panel muted">{t("Открываю визуализацию…")}</div>}>
           <Visualizer key={project.id} session={session} state={state} preferences={preferences} disabled={busy || recording} />
         </Suspense>}
         </div>
-        {isDocked && <button className="mobile-dock-divider" type="button" aria-label="Изменить ширину панели"
+        {isDocked && <button className="mobile-dock-divider" type="button" aria-label={t("Изменить ширину панели")}
           onPointerDown={(event) => {
             if (event.button !== 0) return;
             dockDrag.current = { pointer: event.pointerId, width: preferences.workspaceWidth };
@@ -794,31 +798,31 @@ export function App() {
           }} />}
         {page === 'project' && (
           <div className="mobile-project-pages">
-            <SectionHeading title="Проект">
+            <SectionHeading title={t("Проект")}>
               <div className="toolbar">
-                {preferences.workspaceMode === 'floating' && <button className="icon-button" aria-label="Открыть плавающую панель"
+                {preferences.workspaceMode === 'floating' && <button className="icon-button" aria-label={t("Открыть плавающую панель")}
                   onClick={() => setFloatingOpen(true)}><PanelLeft size={18} /></button>}
-                <button className="icon-button" disabled={busy || recording || !state.canUndo} aria-label="Отменить" onClick={() => session.undo()}><Undo2 size={18} /></button>
-                <button className="icon-button" disabled={busy || recording || !state.canRedo} aria-label="Повторить" onClick={() => session.redo()}><Redo2 size={18} /></button>
+                <button className="icon-button" disabled={busy || recording || !state.canUndo} aria-label={t("Отменить")} onClick={() => session.undo()}><Undo2 size={18} /></button>
+                <button className="icon-button" disabled={busy || recording || !state.canRedo} aria-label={t("Повторить")} onClick={() => session.redo()}><Redo2 size={18} /></button>
               </div>
             </SectionHeading>
             <section className="panel project-panel">
-              <label>Название<input value={project.name} disabled={busy} onChange={(event) => session.rename(event.target.value)} /></label>
-              {state.unavailable > 0 && <p className="muted">Недоступных звуков: {state.unavailable}. Для переноса с ПК используй упакованный ZIP.</p>}
+              <label>{t("Название")}<input value={project.name} disabled={busy} onChange={(event) => session.rename(event.target.value)} /></label>
+              {state.unavailable > 0 && <p className="muted">{t("Недоступных звуков:")} {state.unavailable}{t(". Для переноса с ПК используй упакованный ZIP.")}</p>}
               <div className="toolbar">
-                <button type="button" className="primary" disabled={busy || recording} onClick={() => { if (mayReplace()) projectFile.current?.click(); }}><FolderOpen size={17} /> Открыть проект</button>
+                <button type="button" className="primary" disabled={busy || recording} onClick={() => { if (mayReplace()) projectFile.current?.click(); }}><FolderOpen size={17} /> {t("Открыть проект")}</button>
                 <button type="button" className="secondary" disabled={busy} onClick={() => void run(async () => {
                   await saveLocal(session.bundle());
                   pendingSave.current = false;
                   setWasSaved(session.getSnapshot().project);
                   return 'Проект сохранён на этом устройстве.';
-                })}><Save size={17} /> Сохранить</button>
+                })}><Save size={17} /> {t("Сохранить")}</button>
                 <button className="secondary" disabled={busy || recording} onClick={() => {
                   if (mayReplace()) void run(async () => { await session.reset(); setSelected(''); return 'Новый проект открыт.'; });
-                }}><Plus size={17} /> Новый</button>
+                }}><Plus size={17} /> {t("Новый")}</button>
               </div>
               <details>
-                <summary>Шаблон трека в 1 клик</summary>
+                <summary>{t("Шаблон трека в 1 клик")}</summary>
                 <div className="toolbar">
                   {MOBILE_TEMPLATES.map((tpl) => (
                     <button key={tpl.id} type="button" className="secondary" disabled={busy || recording}
@@ -836,7 +840,7 @@ export function App() {
               </details>
               <button className="secondary fill" disabled={busy} onClick={() => void run(async () => saveFile(
                 `${safeName(project.name)}.zip`, 'application/zip', writeBundle(session.bundle()),
-              ))}><Download size={17} /> ZIP для переноса на ПК</button>
+              ))}><Download size={17} /> {t("ZIP для переноса на ПК")}</button>
             </section>
 
             {preferences.beginnerGuide && (() => {
@@ -853,15 +857,15 @@ export function App() {
               ];
               const doneCount = guideSteps.filter((s) => s.done).length;
               if (doneCount === guideSteps.length) return null;
-              return <section className="panel project-panel guide" aria-label="Гид новичка">
+              return <section className="panel project-panel guide" aria-label={t("Гид новичка")}>
                 <div className="section-heading">
-                  <h2>Гид новичка ({doneCount}/{guideSteps.length})</h2>
-                  <button type="button" className="secondary" onClick={() => updatePreferences({ beginnerGuide: false })}>Скрыть</button>
+                  <h2>{t("Гид новичка (")}{doneCount}/{guideSteps.length})</h2>
+                  <button type="button" className="secondary" onClick={() => updatePreferences({ beginnerGuide: false })}>{t("Скрыть")}</button>
                 </div>
                 <div className="toolbar">
                   {guideSteps.map((s) => (
                     <button key={s.label} type="button" className="secondary" aria-pressed={s.done} onClick={s.go}>
-                      {s.done ? '✓ ' : ''}{s.label}
+                      {s.done ? '✓ ' : ''}{t(s.label)}
                     </button>
                   ))}
                 </div>
@@ -871,10 +875,10 @@ export function App() {
             <div className="toolbar">
               <button className="primary" disabled={busy || !hasClips || recording} aria-pressed={mode === 'project'}
                 onClick={() => void report(() => session.togglePlayback('project'))}>
-                {mode === 'project' ? <Square size={17} /> : <Play size={17} />}{mode === 'project' ? 'Стоп' : 'Слушать проект'}
+                {mode === 'project' ? <Square size={17} /> : <Play size={17} />}{mode === 'project' ? t('Стоп') : t('Слушать проект')}
               </button>
               <button className="secondary" disabled={busy || !hasClips || recording} onClick={() => void exportAudio('project')}>
-                <Download size={17} /> Экспорт звука</button>
+                <Download size={17} /> {t("Экспорт звука")}</button>
               {formatPicker}
             </div>
             <TimelineEditor session={session} state={state} disabled={busy || recording} run={run} selected={selected} setSelected={setSelected}
@@ -891,13 +895,13 @@ export function App() {
         </div>
       </main>
 
-      <nav className="bottom-nav" aria-label="Разделы">
+      <nav className="bottom-nav" aria-label={t("Разделы")}>
         {PAGES.map(({ id, label, icon: Icon }) => (
           <button key={id} type="button" aria-current={page === id ? 'page' : undefined} aria-label={id === 'visualizer' ? 'Визуализация звука' : label} title={id === 'visualizer' ? 'Визуализация звука' : label}
-            onClick={() => { setFloatingOpen(false); setPage(id); }}><Icon size={21} />{label}</button>
+            onClick={() => { setFloatingOpen(false); setPage(id); }}><Icon size={21} />{t(label)}</button>
         ))}
       </nav>
-      <input ref={audioFile} aria-label="Выбрать аудио или видео" type="file" accept="audio/*,video/*,.wav,.mp3,.ogg,.flac,.m4a,.aac,.opus,.aiff,.mp4,.mov,.webm,.mkv" hidden onChange={(event) => {
+      <input ref={audioFile} aria-label={t("Выбрать аудио или видео")} type="file" accept="audio/*,video/*,.wav,.mp3,.ogg,.flac,.m4a,.aac,.opus,.aiff,.mp4,.mov,.webm,.mkv" hidden onChange={(event) => {
         const file = event.currentTarget.files?.[0];
         event.currentTarget.value = '';
         if (file) void run(async () => {
@@ -905,7 +909,7 @@ export function App() {
           return afterImport(asset);
         });
       }} />
-      <input ref={projectFile} aria-label="Выбрать файл проекта" type="file" accept=".bcut,.zip,application/zip,application/octet-stream" hidden onChange={(event) => {
+      <input ref={projectFile} aria-label={t("Выбрать файл проекта")} type="file" accept=".bcut,.zip,application/zip,application/octet-stream" hidden onChange={(event) => {
         const file = event.currentTarget.files?.[0];
         event.currentTarget.value = '';
         if (file) void run(async () => {
@@ -916,7 +920,7 @@ export function App() {
           return missing ? `Проект открыт. Недоступных звуков: ${missing}.` : `«${bundle.project.name}» открыт.`;
         });
       }} />
-      {busy && <div className="busy" role="status" aria-label="Обработка"><Music2 size={15} /> Готовлю…</div>}
+      {busy && <div className="busy" role="status" aria-label={t("Обработка")}><Music2 size={15} /> {t("Готовлю…")}</div>}
     </div>
   );
 }

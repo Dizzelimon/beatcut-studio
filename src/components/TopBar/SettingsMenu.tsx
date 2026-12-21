@@ -64,6 +64,7 @@ export function SettingsMenu() {
             <X size={16} />
           </button>
         </header>
+        <div className="mb-3"><LanguagePicker /></div>
 
         <div className="mb-4 flex gap-1.5 rounded-xl bg-bg p-1">
           {[
@@ -90,7 +91,6 @@ export function SettingsMenu() {
         {tab === 'playground' && <Playground />}
         {tab === 'appearance' && (
           <div className="grid gap-3.5 text-xs">
-            <LanguagePicker />
             <div className="grid grid-cols-2 gap-3">
               <label className="grid gap-1">
                 <span className="text-mute">{t("Тема оформления")}</span>
@@ -341,12 +341,12 @@ export function SettingsMenu() {
               </select>
               <div className="grid grid-cols-3 gap-2">
                 {PANEL_IDS.map((id) => <label key={id} className="grid gap-1">
-                  <span className="text-mute">{PANEL_NAMES[id]}</span>
+                  <span className="text-mute">{t(PANEL_NAMES[id])}</span>
                   <select className={SELECT} value={ui.workspace.areas[id]} onChange={(event) => {
                     const area = event.target.value as PanelArea;
                     ui.setWorkspace((value) => placePanel(value, id, area));
                   }}>
-                    {Object.entries(AREA_LABELS).map(([area, label]) => <option key={area} value={area}>{label}</option>)}
+                    {Object.entries(AREA_LABELS).map(([area, label]) => <option key={area} value={area}>{t(label)}</option>)}
                   </select>
                 </label>)}
               </div>
