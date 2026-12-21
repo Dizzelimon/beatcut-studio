@@ -1,3 +1,4 @@
+import { MixTools } from './MixTools';
 import { t } from './language';
 import { WaveformCanvas } from '@wave-ui';
 import { memo, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
@@ -548,6 +549,7 @@ function ClipSettings({ clip, bpm, session, run }: { clip: AudioClip; bpm: numbe
 function Mixer({ track, session, disabled, assets, run }: {
   track: Track; session: MobileSession; disabled: boolean; assets: MediaAsset[]; run: Operation;
 }) {
+  const source = session.getSnapshot().project.tracks.some(t => t.frozenSource?.id === track.id);
   return <details className="mixer">
     <summary>{track.name} · микшер</summary>
     <fieldset disabled={disabled}>
@@ -563,8 +565,11 @@ function Mixer({ track, session, disabled, assets, run }: {
       <div className="toolbar">
         <button className="secondary" aria-pressed={track.muted} onClick={() => session.updateTrack(track.id, { muted: !track.muted })}>Приглушить</button>
         <button className="secondary" aria-pressed={track.solo} onClick={() => session.updateTrack(track.id, { solo: !track.solo })}>Соло</button>
-        <button className="danger" onClick={() => session.removeTrack(track.id)}>Удалить дорожку</button>
+        <button className="secondary" disabled={source || track.locked} onClick={() => void run(() => session.freeze(track))}>
+          {track.frozenSource ? "Разморозить" : source ? "Исходник сохранён" : "Заморозить"}</button>
+        <button className="danger" disabled={source || !!track.frozenSource || track.locked} onClick={() => session.removeTrack(track.id)}>Удалить дорожку</button>
       </div>
+      <MixTools session={session} track={track} run={run} />
       <h2>Эффекты в один клик</h2>
       <div className="effects">{EFFECT_PRESETS.map((preset) => {
         const effect = track.effects.find(({ presetId }) => presetId === preset.id);

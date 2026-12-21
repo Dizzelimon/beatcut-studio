@@ -1,3 +1,4 @@
+import { StemExport } from './StemExport';
 import { LanguagePicker, t, useLanguage } from './language';
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { Circle, Download, FolderOpen, Headphones, Music2, PanelLeft, Play, Plus, Redo2, Repeat, Save, Settings, SkipBack, Square, Undo2, Upload } from 'lucide-react';
@@ -871,6 +872,7 @@ export function App() {
                   <Download size={17} /> {t("Экспорт звука")}</button>
                 {formatPicker}
               </div>
+              <StemExport session={session} run={run} disabled={busy || recording || !hasClips} />
             </section>}
             {state.unavailable > 0 && <p className="muted">{t("Недоступных звуков:")} {state.unavailable}{t(". Для переноса с ПК используй упакованный ZIP.")}</p>}
             <TimelineEditor session={session} state={state} disabled={busy || recording} run={run} selected={selected} setSelected={setSelected}

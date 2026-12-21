@@ -1,3 +1,4 @@
+import { checkFreeze, frozenTracks, thawedTracks } from './mix';
 import type { VisualizerScene } from '@shared/visualizer';
 import { detectSampleRoot } from '@audio/SamplePitch';
 import {
@@ -1022,8 +1023,29 @@ export class MobileSession {
     this.change({ ...project, tracks: [...project.tracks, createTrack(type)] });
   }
 
+  async freeze(track: Track): Promise<void> {
+    const { project } = this.snapshot;
+    if (!project.tracks.includes(track)) throw Error('Дорожка изменилась.');
+    if (track.frozenSource) {
+      this.change({ ...project, tracks: thawedTracks(project, track) });
+      return;
+    }
+    checkFreeze(project, track);
+    const buffer = await renderProjectToBuffer({ ...project, masterVolume: 1, tracks: [{ ...track, solo: false }] },
+      { normalize: 'off', tailSeconds: 1.5 });
+    if (this.snapshot.project !== project || this.snapshot.recording) throw Error('Проект изменился. Повтори заморозку.');
+    try {
+      const asset = this.storeSound(('❄ ' + track.name).slice(0, 80), buffer);
+      this.change({ ...project, assets: [...project.assets, asset], tracks: frozenTracks(project, track, asset.id, buffer.duration) });
+    } catch (error) {
+      this.rollbackStagedSounds();
+      throw error;
+    }
+  }
+
   removeTrack(id: string): void {
     const { project } = this.snapshot;
+    if (project.tracks.some(t => t.frozenSource?.id === id || (t.id === id && (t.frozenSource || t.locked)))) return;
     this.change({ ...project, tracks: project.tracks.filter((track) => track.id !== id) });
   }
 

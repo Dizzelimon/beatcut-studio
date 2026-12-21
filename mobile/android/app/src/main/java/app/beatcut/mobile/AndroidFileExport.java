@@ -137,6 +137,7 @@ public final class AndroidFileExport {
         return (lower.endsWith(".wav") && mime.equals("audio/wav"))
             || (lower.endsWith(".mp3") && mime.equals("audio/mpeg"))
             || (lower.endsWith(".zip") && mime.equals("application/zip"))
+            || (lower.endsWith(".mid") && mime.equals("application/octet-stream"))
             || (lower.endsWith(".viz") && mime.equals("application/octet-stream"))
             || (lower.endsWith(".mp4") && mime.equals("video/mp4"));
     }

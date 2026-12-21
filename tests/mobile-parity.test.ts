@@ -110,3 +110,68 @@ test('voice and tap adapters return editable pitch and velocity', async () => {
   const beats = tapPattern([0, .5, 1, 1.5].map(seconds => ({ seconds, strength: .75 })), 120);
   assert.deepEqual(beats.flatMap((v, i) => v ? [i] : []), [0, 4, 8, 12]);
 });
+
+import { exportStems, stemArchive } from '../mobile/src/core/stemExport';
+import { matchLevels, checkFreeze, frozenTracks, thawedTracks } from '../mobile/src/core/mix';
+import { unzipSync } from 'fflate';
+
+test('stems honor mute/solo and loop, stream exact length to Android and cancel staging on conflict', async () => {
+  const p = createEmptyProject();
+  p.bpm = 120;
+  const [a, b] = p.tracks;
+  a.name = 'Бас';
+  a.clips = [createClipDefaults('a', 'A', 0, 8)];
+  b.clips = [createClipDefaults('b', 'B', 0, 4)];
+  b.muted = true;
+  const loop = { enabled: true, startBeat: 1, endBeat: 3 };
+  assert.deepEqual(stemArchive(p, 'tracks').entries.map(e => e.ids), [[a.id]]);
+  assert.equal(stemArchive(p, 'tracks').bytes, 44 + 44100 * 4 * 5.5);
+  b.solo = true;
+  assert.deepEqual(stemArchive(p, 'tracks', loop).entries.map(e => e.ids), [[b.id]]);
+  b.muted = b.solo = false;
+  const plan = stemArchive(p, 'tracks', loop);
+  assert.equal(plan.bytes, 44 + 44100 * 4);
+  assert.equal(plan.setup.tailSeconds, 0);
+  assert.equal(stemArchive(p, 'groups').entries.length, 1);
+  let size = 0, cancelled = false;
+  const parts: Buffer[] = [];
+  const noop = () => {};
+  const old = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { BeatCutAndroid: {
+    beginFile: (_name: string, _mime: string, n: number) => { size = n; return true; },
+    appendChunk: (s: string) => { assert.ok(s.length <= 65536); parts.push(Buffer.from(s, 'base64')); return true; },
+    chooseDestination: () => true, cancelFile: () => { cancelled = true; },
+  } } });
+  try {
+    await exportStems(p, 'tracks', loop, noop, noop, async () => new Uint8Array(plan.bytes));
+    const data = Buffer.concat(parts);
+    assert.equal(data.length, size);
+    assert.equal(Object.keys(unzipSync(data)).length, 3);
+    let stale = false;
+    await assert.rejects(exportStems(p, 'tracks', loop, () => { if (stale) throw Error('changed'); },
+      noop, async () => { stale = true; return new Uint8Array(plan.bytes); }), /changed/);
+    assert.ok(cancelled);
+  } finally {
+    if (old) Object.defineProperty(globalThis, 'window', old);
+    else Reflect.deleteProperty(globalThis, 'window');
+  }
+});
+
+test('thaw restores solo and source notes, sidechain cannot freeze and A/B matches RMS', () => {
+  const p = createEmptyProject();
+  const [a, b] = p.tracks;
+  a.solo = true;
+  a.clips = [createClipDefaults('a', 'A', 0, 8)];
+  a.clips[0].midiData = initialSequence();
+  const tracks = frozenTracks(p, a, 'wav', 5);
+  assert.ok(tracks[0].muted && !tracks[0].solo && tracks[1].solo);
+  assert.deepEqual(thawedTracks({ ...p, tracks }, tracks[1]), p.tracks);
+  b.routing = { ...b.routing, sidechainSourceTrackId: a.id } as typeof b.routing;
+  assert.throws(() => checkFreeze(p, a), /сайдчейн/);
+  const channel = (scale: number) => {
+    const samples = Float32Array.of(scale, 0, -scale);
+    return { numberOfChannels: 1, length: samples.length, getChannelData: () => samples } as unknown as AudioBuffer;
+  };
+  const [dry, wet] = matchLevels(channel(.25), channel(1));
+  assert.deepEqual(dry.buffer.getChannelData(0), wet.buffer.getChannelData(0));
+});

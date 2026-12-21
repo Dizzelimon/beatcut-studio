@@ -155,6 +155,19 @@ try {
     assert.deepEqual(second.entries[key], first.entries[key]);
   }
   console.log('ZIP import/export with two WAVs OK');
+  for (const mode of ['Дорожки ZIP', 'Группы ZIP']) {
+    const event = page.waitForEvent('download');
+    await button(mode).click();
+    const files = unzipSync(await readFile(await (await event).path()));
+    const meta = JSON.parse(strFromU8(files['manifest.json']));
+    assert.equal(meta.parts.length, mode === 'Дорожки ZIP' ? 2 : 1);
+    for (const { file } of meta.parts) {
+      const buf = Buffer.from(files[file]);
+      assert.equal(buf.length, 44 + 4 * Math.ceil(((meta.endBeat - meta.startBeat) * (60 / meta.bpm) + meta.tailSeconds) * 44100));
+      assert.ok(buf.subarray(44).some(x => x > 10 && x < 245));
+    }
+  }
+  console.log('Aligned audible stereo track/group WAV archives OK');
   const exports = [];
   page.on('download', file => exports.push(file));
   const wav = page.waitForEvent('download');
@@ -165,6 +178,14 @@ try {
   assert.equal(exports.length, 1);
   console.log('One WAV export across resize OK');
 
+  await page.locator('.mixer summary').first().click();
+  await button('Заморозить').first().click();
+  await page.locator('.mixer > summary').filter({ hasText: '❄' }).click();
+  assert.equal(await page.locator('.clip-tile').count(), 3);
+  await button('Разморозить').click();
+  await page.locator('.mixer > summary').filter({ hasText: '❄' }).waitFor({ state: 'detached' });
+  assert.deepEqual(await page.locator('[data-clip]').evaluateAll(nodes => nodes.map(n => n.dataset.clip)), before);
+  console.log('Freeze/thaw retains original clips OK');
   // The download is separate from local storage. Wait for the IndexedDB commit.
   await button('Сохранить').click();
   await page.getByText('Проект сохранён на этом устройстве.', { exact: false }).first().waitFor();
@@ -196,6 +217,27 @@ try {
   assert.equal(await dock.getByRole('button', { name: /^Вар[.] [A-C]/ }).count(), 1);
   assert.equal(await bpm.inputValue(), '142');
   console.log('One local AutoComposer result across resize OK');
+  await rotate(1024, 660, 90);
+  page.once('dialog', dialog => dialog.accept());
+  await button('Открыть в редакторе').click();
+  await page.locator('.notice').filter({ hasText: 'дорожек' }).waitFor({ timeout: 30000 });
+  await page.locator('.project-title').click();
+  const generated = page.waitForEvent('download');
+  await button('ZIP для переноса на ПК').click();
+  const content = unzipSync(await readFile(await (await generated).path()));
+  const song = JSON.parse(strFromU8(content[Object.keys(content).find(k => k.endsWith('.bcut'))]));
+  const live = song.tracks.flatMap(t => t.clips).find(c => c.midiData?.notes.length);
+  assert.ok(live);
+  await page.locator('[data-clip="' + live.id + '"]').first().click();
+  await button('Открыть ноты клипа').first().click();
+  await button('Обновить клип').waitFor();
+  const mid = page.waitForEvent('download');
+  await button('.MID ↓').click();
+  assert.equal((await readFile(await (await mid).path())).toString('ascii', 0, 4), 'MThd');
+  await button('Обновить клип').click();
+  await page.locator('[data-clip="' + live.id + '"]').first().waitFor();
+  console.log('AutoComposer → project ZIP → reopen live MIDI → SMF → update OK');
+  const composedTempo = await bpm.inputValue();
   await rotate(360, 740);
   await button('Инструменты').click();
   await button('Биты').click();
@@ -210,7 +252,7 @@ try {
   }
   async function checkNavigation() {
     assert.equal(await page.locator('.bottom-nav > button').count(), 5);
-    assert.equal(await bpm.inputValue(), '142');
+    assert.equal(await bpm.inputValue(), composedTempo);
   }
   assert.deepEqual(errors, []);
   console.log('Saved draft, dock continuity and RU/EN/ES navigation OK');
