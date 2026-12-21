@@ -1,1 +1,1 @@
-export * from '@pro/composer/generators';
+export * from '../../../../src/audio/autocomposer/generators';

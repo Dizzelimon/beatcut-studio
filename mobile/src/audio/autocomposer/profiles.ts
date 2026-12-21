@@ -1,1 +1,1 @@
-export * from '@pro/composer/profiles';
+export * from '../../../../src/audio/autocomposer/profiles';

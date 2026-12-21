@@ -310,6 +310,13 @@ export class MobileSession {
     this.publish({ activePatternIndex: clamp(Math.floor(index), 0, maxIdx) });
   }
 
+  addSketchBeat(pattern: BeatPattern): void {
+    const { project } = this.snapshot;
+    if (project.beatPatterns.length >= 16) throw Error('В проекте уже 16 паттернов.');
+    this.change({ ...project, beatPatterns: [...project.beatPatterns, { ...structuredClone(pattern), id: createId('pat') }] });
+    this.selectPattern(project.beatPatterns.length);
+  }
+
   addBeatPattern(): void {
     const { project } = this.snapshot;
     if (project.beatPatterns.length >= 16) return;
@@ -1433,6 +1440,8 @@ export class MobileSession {
 
 
   loadGeneratedProject(project: Project): void {
+    if (!project.beatPatterns.length) project = { ...project, beatPatterns: [createDefaultBeatPattern()] };
+    if (!project.jamPads.length) project = { ...project, jamPads: createDefaultJamPads() };
     this.stop();
     this.past = [];
     this.future = [];

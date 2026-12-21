@@ -1,3 +1,4 @@
+import { ComposerInputs } from './ComposerInputs';
 import { AudioEngine } from '@audio/AudioEngine';
 import { renderProjectToBuffer } from '@audio/WavExporter';
 import { ComposerSoundControls } from '@pro/ComposerSoundControls';
@@ -75,7 +76,7 @@ export function MobileAutoComposer({
     });
   };
 
-  const generate = async (cfg: CompositionConfig, append = false) => {
+  const generate = async (cfg: CompositionConfig, append = false, compare = false) => {
     abortRef.current?.abort();
     const ctrl = new AbortController();
     abortRef.current = ctrl;
@@ -83,7 +84,10 @@ export function MobileAutoComposer({
     setGenerationError('');
     setProgress({ percent: 5, stage: 'Запуск AutoComposer…' });
     try {
-      const song = await composeSongAsync(cfg, setProgress, ctrl.signal);
+      const choices: ComposedSong[] = [];
+      const song = await composeSongAsync(compare ? { ...cfg, mode: 'creative' } : cfg, setProgress, ctrl.signal,
+        undefined, compare ? choices : undefined);
+      ctrl.signal.throwIfAborted();
       setVariants((prev) => {
         if (append) {
           const next = [...prev.slice(-2), song];
@@ -91,7 +95,7 @@ export function MobileAutoComposer({
           return next;
         }
         setActiveIdx(0);
-        return [song];
+        return compare && choices.length ? choices : [song];
       });
     } catch (error) {
       if (!ctrl.signal.aborted) setGenerationError(error instanceof Error ? error.message : 'Генерация не удалась.');
@@ -110,6 +114,10 @@ export function MobileAutoComposer({
     try {
       await run(async () => {
         const project = await assembleProjectFromSong(activeSong, overrides, ctrl.signal);
+        if (session.getSnapshot().project !== current.project) {
+          releaseComposerPreview(project);
+          throw Error('Проект изменился во время подготовки. Открой вариант повторно.');
+        }
         session.loadGeneratedProject(project);
         onOpenProject();
         return `Трек «${project.name}» открыт (${project.tracks.length} дорожек)!`;
@@ -153,7 +161,7 @@ export function MobileAutoComposer({
   return (
     <section style={{ display: 'flex', flexDirection: 'column', gap: '.75rem', padding: '.5rem' }}>
       <header className="section-heading">
-        <h1><Wand2 size={18} style={{ display: 'inline', verticalAlign: '-3px', marginRight: 6 }} />AutoComposer 2.0</h1>
+        <h1><Wand2 size={18} style={{ display: 'inline', verticalAlign: '-3px', marginRight: 6 }} />AutoComposer 5.0</h1>
       </header>
 
       {/* Локальный парсер текстового описания */}
@@ -180,6 +188,22 @@ export function MobileAutoComposer({
         </div>
       </div>
 
+      <ComposerInputs session={session} config={config} update={update} run={run}
+        disabled={generating || busy} onOpenProject={onOpenProject} />
+      <div className="toolbar">
+        {[8, 16, 32, 64].map(bars => <button key={bars} className="secondary" aria-pressed={config.targetBars === bars}
+          onClick={() => update({ targetBars: bars })}>{bars} такт.</button>)}
+      </div>
+      <details className="panel project-panel">
+        <summary>Диалог, пауза перед дропом и живые ударные</summary>
+        {([['dialogue', 'Диалог'], ['breath', 'Пауза перед дропом'], ['memory', 'Повтор мотива']] as const).map(([field, label]) =>
+          <label key={field}>{label} · {Math.round((config[field] ?? 0) * 100)}%
+            <input type="range" min="0" max="1" step=".05" value={config[field] ?? 0}
+              onChange={event => update({ [field]: event.currentTarget.valueAsNumber })} />
+          </label>)}
+        <label className="check-line"><input type="checkbox" checked={!!config.naturalKit}
+          onChange={event => update({ naturalKit: event.currentTarget.checked })} />Записанные ударные с разной силой</label>
+      </details>
       {/* Жанр, Темп, Длительность, Режим */}
       <div className="card" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: '.6rem', padding: '.75rem' }}>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -221,7 +245,7 @@ export function MobileAutoComposer({
             <option value="fast">Быстрый</option>
             <option value="balanced">Сбалансированный</option>
             <option value="creative">Творческий</option>
-            <option value="pro">Профессиональный (4 вар.)</option>
+            <option value="pro">Профессиональный</option>
             <option value="experimental">Экспериментальный</option>
           </select>
         </label>
@@ -235,7 +259,7 @@ export function MobileAutoComposer({
             <button
               key={d.sec}
               type="button"
-              className={config.durationSeconds === d.sec ? 'primary' : ''}
+              className={!config.targetBars && config.durationSeconds === d.sec ? 'primary' : ''}
               onClick={() => update({ durationSeconds: d.sec, targetBars: undefined })}
             >
               {d.label}
@@ -289,10 +313,12 @@ export function MobileAutoComposer({
 
       {/* Кнопка запуска */}
       <div style={{ display: 'flex', gap: '.5rem', flexWrap: 'wrap' }}>
-        <button type="button" className="primary" disabled={generating} onClick={() => void generate(config)} style={{ flex: 1 }}>
+        <button type="button" className="primary" disabled={generating || busy} onClick={() => void generate(config)} style={{ flex: 1 }}>
           {generating ? <Loader2 size={15} /> : <Wand2 size={15} />}
           {generating ? ` ${progress?.stage ?? 'Генерация…'} (${progress?.percent ?? 0}%)` : ' Сгенерировать трек'}
         </button>
+        {!generating && <button type="button" className="secondary" disabled={busy}
+          onClick={() => void generate(config, false, true)}>Сравнить три варианта</button>}
         {generating && (
           <button type="button" onClick={() => abortRef.current?.abort()}>Отмена</button>
         )}

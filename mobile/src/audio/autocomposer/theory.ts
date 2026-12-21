@@ -1,1 +1,1 @@
-export * from '@pro/composer/theory';
+export * from '../../../../src/audio/autocomposer/theory';

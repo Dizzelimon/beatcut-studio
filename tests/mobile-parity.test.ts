@@ -80,3 +80,33 @@ test('sample velocity zones route quiet notes without replacing the base patch',
   assert.equal(voice(.8).sample, undefined);
   assert.equal(patch.sampleRootMidi, 60);
 });
+
+import { composeSongAsync } from '../mobile/src/audio/autocomposer/engine';
+import { defaultCompositionConfig, AUTOCOMPOSER_VERSION } from '../mobile/src/audio/autocomposer/types';
+import { parseCompositionPrompt } from '../mobile/src/audio/autocomposer/profiles';
+import { voiceNotes, tapPattern } from '../mobile/src/audio/VoiceSketch';
+
+test('mobile composer 5 reproduces a 16 bar seed and returns three scored alternatives', async () => {
+  const prompt = parseCompositionPrompt('дрифт-фонк, 142 BPM, 16 тактов, диалог инструментов, пауза перед дропом');
+  assert.equal(AUTOCOMPOSER_VERSION, '5.0.0');
+  assert.equal(prompt.dialogue, 1);
+  assert.equal(prompt.breath, 1);
+  const config = defaultCompositionConfig({ ...prompt, seed: 'mobile-142', mode: 'creative' });
+  const choices: Awaited<ReturnType<typeof composeSongAsync>>[] = [];
+  const a = await composeSongAsync(config, undefined, undefined, undefined, choices);
+  const b = await composeSongAsync(config);
+  assert.equal(a.resolvedBpm, 142);
+  assert.equal(a.totalBars, 16);
+  assert.equal(choices.length, 3);
+  assert.ok(choices.every(s => Number.isFinite(s.evaluation.overall)));
+  assert.deepEqual(a.midiTracks.map(t => t.notes), b.midiTracks.map(t => t.notes));
+});
+
+test('voice and tap adapters return editable pitch and velocity', async () => {
+  const data = Float32Array.from({ length: 44100 }, (_, i) => .4 * Math.sin(2 * Math.PI * 220 * i / 44100));
+  const audio = { length: data.length, sampleRate: 44100, numberOfChannels: 1, getChannelData: () => data } as AudioBuffer;
+  const notes = await voiceNotes(audio, 120, 1);
+  assert.equal(notes[0].midi, 57);
+  const beats = tapPattern([0, .5, 1, 1.5].map(seconds => ({ seconds, strength: .75 })), 120);
+  assert.deepEqual(beats.flatMap((v, i) => v ? [i] : []), [0, 4, 8, 12]);
+});

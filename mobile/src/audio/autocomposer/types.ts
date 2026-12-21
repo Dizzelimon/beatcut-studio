@@ -1,1 +1,1 @@
-export * from '@pro/composer/types';
+export * from '../../../../src/audio/autocomposer/types';

@@ -1,8 +1,9 @@
+import { AudioEngine } from '@audio/AudioEngine';
 import { useEffect, useRef, useState } from 'react';
 import type { MobileSession } from '../core/session';
 import type { Operation } from './TimelineEditor';
 
-export function VoiceRecorder({ session, disabled, run }: { session: MobileSession; disabled: boolean; run: Operation }) {
+export function VoiceRecorder({ session, disabled, run, onSketch }: { onSketch?: (buffer: AudioBuffer) => Promise<string>; session: MobileSession; disabled: boolean; run: Operation }) {
   const recorder = useRef<MediaRecorder | null>(null);
   const timeout = useRef(0);
   const mounted = useRef(false);
@@ -63,7 +64,7 @@ export function VoiceRecorder({ session, disabled, run }: { session: MobileSessi
       setStatus('recording');
       timeout.current = window.setTimeout(() => {
         if (input.state === 'recording') input.stop();
-      }, 175_000);
+      }, onSketch ? 30_000 : 175_000);
     } catch (error) {
       stream?.getTracks().forEach((track) => track.stop());
       if (mounted.current) {
@@ -86,7 +87,9 @@ export function VoiceRecorder({ session, disabled, run }: { session: MobileSessi
         setStatus('saving'); recorder.current.stop();
       }}>Остановить запись</button> : <button className="secondary" disabled={disabled || status !== 'idle'}
         onClick={() => void start()}>{status === 'permission' ? 'Запрашиваю микрофон…' : take ? 'Перезаписать' : 'Записать голос'}</button>}
-      {take && <button className="primary" disabled={disabled} onClick={() => void run(async () => {
+      {take && onSketch && <button className="primary" disabled={disabled} onClick={() => void run(async () =>
+        onSketch(await AudioEngine.instance.decode(new Uint8Array(await take.arrayBuffer()))))}>Разобрать запись</button>}
+      {take && !onSketch && <button className="primary" disabled={disabled} onClick={() => void run(async () => {
         const asset = await session.importSound(take, true);
         setTake(null);
         return `«${asset.name}» добавлена на дорожку «Голос».`;
