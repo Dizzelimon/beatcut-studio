@@ -359,10 +359,10 @@ export function App() {
     return () => window.removeEventListener('beatcut-video', handleVideo);
   }, []);
 
-  const exportAudio = (kind: 'beat' | 'project' | 'jam') => run(async () => {
+  const exportAudio = (kind: 'beat' | 'project' | 'jam', loopOnly = false) => run(async () => {
     const name = kind === 'beat' ? pattern.name : kind === 'jam' ? `${project.name} — джем` : project.name;
-    const bytes = kind === 'beat' ? await session.exportBeat(format) : await session.exportProject(format, kind === 'jam', preferences.exportNormalize);
-    return saveFile(`${safeName(name)}.${format}`, format === 'mp3' ? 'audio/mpeg' : 'audio/wav', bytes);
+    const bytes = kind === 'beat' ? await session.exportBeat(format) : await session.exportProject(format, kind === 'jam', preferences.exportNormalize, loopOnly);
+    return saveFile(`${safeName(name)}${loopOnly ? '-loop' : ''}.${format}`, format === 'mp3' ? 'audio/mpeg' : 'audio/wav', bytes);
   });
   const hasClips = project.tracks.some(({ clips }) => clips.length > 0);
   const hasJam = project.tracks.some(({ type, clips }) => type === 'jam' && clips.length > 0);
@@ -873,6 +873,8 @@ export function App() {
               <div className="toolbar">
                 <button className="secondary" disabled={busy || !hasClips || recording} onClick={() => void exportAudio('project')}>
                   <Download size={17} /> {t("Экспорт звука")}</button>
+                {state.loop.enabled && <button className="secondary" disabled={busy || !hasClips || recording}
+                  onClick={() => void exportAudio('project', true)}>{t("Экспортировать только петлю")}</button>}
                 {formatPicker}
               </div>
               <Versions key={project.id} state={state} session={session} run={run} disabled={busy || recording} />

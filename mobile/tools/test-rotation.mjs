@@ -177,6 +177,34 @@ try {
   assert.match((await wav).suggestedFilename(), /[.]wav$/);
   assert.equal(exports.length, 1);
   console.log('One WAV export across resize OK');
+  await button('Петля').click();
+  await end.fill('2');
+  await end.press('Enter');
+  const loopButton = button('Экспортировать только петлю');
+  const getLoop = async () => {
+    const event = page.waitForEvent('download');
+    await loopButton.click();
+    return readFile(await (await event).path());
+  };
+  const expectedFrames = Math.ceil(2 * (60 / 142) * 44100);
+  const loopWav = await getLoop();
+  assert.equal(loopWav.length, expectedFrames * 4 + 44);
+  const format = page.locator('.project-panel .format-picker select').filter({ visible: true }).first();
+  await format.selectOption('mp3');
+  const mp3 = await getLoop();
+  assert.ok(mp3.length > 10000);
+  assert.equal(mp3[0], 255);
+  assert.equal(mp3[1] & 224, 224);
+  const decoded = await page.evaluate(async data => {
+    const ctx = new OfflineAudioContext(2, 1, 44100);
+    const buffer = await ctx.decodeAudioData(Uint8Array.from(atob(data), c => c.charCodeAt(0)).buffer);
+    return [buffer.length, buffer.numberOfChannels, buffer.getChannelData(0).some(x => Math.abs(x) > .001)];
+  }, mp3.toString('base64'));
+  assert.ok(Math.abs(decoded[0] - expectedFrames) < 3 * 1152, 'Unexpected MP3 padding');
+  assert.deepEqual(decoded.slice(1), [2, true]);
+  await format.selectOption('wav');
+  await button('Петля').click();
+  console.log('Exact WAV loop and decoded stereo MP3 with encoder padding OK');
 
   await page.locator('.mixer summary').first().click();
   await button('Заморозить').first().click();

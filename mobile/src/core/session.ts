@@ -1042,12 +1042,15 @@ export class MobileSession {
     return jam ? [{ ...jam, solo: false, muted: false }] : [];
   }
 
-  async exportProject(format: AudioFormat = 'wav', jamOnly = false, normalize: ExportLoudnessMode = 'peak'): Promise<Uint8Array> {
+  async exportProject(format: AudioFormat = 'wav', jamOnly = false, normalize: ExportLoudnessMode = 'peak', loopOnly = false): Promise<Uint8Array> {
     const current = this.snapshot.project;
     const project = jamOnly ? { ...current, tracks: this.jamTracks() } : current;
-    const beat = project.tracks.reduce((end, track) => Math.max(end, endBeat(track)), 0);
-    if (beat * 60 / project.bpm > MAX_AUDIO_SECONDS) throw new Error('Для экспорта на телефоне проект должен быть не длиннее трёх минут.');
-    return encode(await renderProjectToBuffer(project, { normalize }), format);
+    const range = loopOnly && !jamOnly ? this.snapshot.loop : undefined;
+    if (range && !range.enabled) throw Error('Включи петлю для экспорта участка.');
+    const length = range ? range.endBeat - range.startBeat :
+      project.tracks.reduce((end, track) => Math.max(end, endBeat(track)), 0);
+    if (length * 60 / project.bpm > MAX_AUDIO_SECONDS) throw new Error('Для экспорта выбери участок до трёх минут.');
+    return encode(await renderProjectToBuffer(project, { normalize, range, tailSeconds: range ? 0 : 1.5 }), format);
   }
 
   addTrack(type: TrackType): void {
