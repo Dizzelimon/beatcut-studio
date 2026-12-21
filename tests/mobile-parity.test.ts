@@ -54,3 +54,29 @@ test('unsupported fields produce a warning, unsafe paths and ambiguous IDs fail 
   p.tracks.push(p.tracks[0]);
   assert.throws(() => readBundle(strToU8(JSON.stringify(p)), false), /идентификаторы/);
 });
+
+import { exportMidiFile, parseMidiFile } from '../mobile/src/audio/MidiFileIO';
+import { sampleVoice } from '../mobile/src/audio/InstrumentEngine';
+
+test('MIDI round trip retains 16 bars, low 808 and velocity above the old note limit', () => {
+  const notes = Array.from({ length: 600 }, (_, i) => ({
+    midi: 20 + i % 3, startStep: Math.floor(i / 3), lengthSteps: 1, velocity: 10 / 127,
+  }));
+  notes.push({ midi: 100, startStep: 255, lengthSteps: 1, velocity: 1 });
+  const result = parseMidiFile(exportMidiFile(notes, 142));
+  assert.equal(result.bars, 16);
+  assert.equal(result.bpm, 142);
+  assert.deepEqual(result.notes, notes);
+  assert.throws(() => parseMidiFile(exportMidiFile(notes).slice(0, -4)), /Обрыв/);
+});
+
+test('sample velocity zones route quiet notes without replacing the base patch', () => {
+  const patch = initialSequence().patch;
+  patch.zones = [{ assetId: 'soft', root: 48, low: 40, high: 80, minVelocity: 0, maxVelocity: .5 }];
+  const soft = {} as AudioBuffer;
+  const voice = (velocity: number) => sampleVoice(patch, { midi: 60, velocity }, undefined, () => soft);
+  assert.equal(voice(.4).sample, soft);
+  assert.equal(voice(.4).patch.sampleRootMidi, 48);
+  assert.equal(voice(.8).sample, undefined);
+  assert.equal(patch.sampleRootMidi, 60);
+});

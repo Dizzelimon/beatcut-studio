@@ -2,7 +2,7 @@ import type { EditorPreferences } from '../core/editorPreferences';
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { Download, Lock, Paintbrush, Play, Plus, Square, Upload } from 'lucide-react';
 import { INSTRUMENT_PRESETS, initialSequence, STEPS_PER_BAR } from '@audio/InstrumentEngine';
-import { exportMidiFile } from '@audio/MidiFileIO';
+import { parseMidiFile, exportMidiFile } from '@audio/MidiFileIO';
 import { accompanyMelodyAsync, assembleProjectFromSong } from '@audio/autocomposer/engine';
 import { defaultCompositionConfig } from '@audio/autocomposer/types';
 import { getScaleNotesInRange, getScalePitchClasses, midiToNoteName, scaleDegreeToMidi } from '@audio/dsp/MusicTheory';
@@ -11,6 +11,7 @@ import type { SessionSnapshot, MobileSession, AudioFormat } from '../core/sessio
 import { findClip } from '../core/projectEdits';
 import { safeName } from '../core/projectArchive';
 import { saveFile } from '../core/storage';
+import { SampleEditor } from './SampleEditor';
 import { NumberField, Slider, type Operation } from './TimelineEditor';
 
 const WAVES = { sine: 'Синус', triangle: 'Треугольник', sawtooth: 'Пила', square: 'Квадрат', off: 'Выключен' } as const;
@@ -43,6 +44,7 @@ export function InstrumentPanel({
   onImport: () => void; onProject: (id: string) => void; run: Operation;
 }) {
   const { project, previewId } = state;
+  const midiFile = useRef<HTMLInputElement>(null);
   const [sequence, setSequence] = useState(initialSequence);
   const [octave, setOctave] = useState(4);
   const [bar, setBar] = useState(0);
@@ -336,6 +338,23 @@ export function InstrumentPanel({
           onChange={(e) => setSequence({ ...sequence, name: e.target.value })} /></label>
       </div>
       <div className="toolbar">
+        <input hidden ref={midiFile} type="file" accept=".mid,.midi,audio/midi,audio/x-midi" aria-label="Файл MIDI"
+          onChange={event => {
+            const file = event.currentTarget.files?.[0];
+            event.currentTarget.value = '';
+            if (!file) return;
+            void run(async () => {
+              if (file.size > 4 * 1024 * 1024) throw Error('Выбери MIDI до 4 МБ.');
+              const { notes, bars, bpm } = parseMidiFile(new Uint8Array(await file.arrayBuffer()));
+              if (!notes.length) throw Error('В файле нет доступных нот.');
+              if (sequence.notes.length && !confirm('Заменить ноты в редакторе импортированными?')) return;
+              setSequence({ ...sequence, name: file.name.replace(/\.midi?$/i, ''), notes, bars, stepBeats: .25 });
+              setEditing(null); setActive(null); setBar(0); setScaleLock(false);
+              setOctave(Math.min(7, Math.max(0, Math.floor(notes[0].midi / 12) - 1)));
+              return `Импортировано нот: ${notes.length}. ${bpm ? 'Темп файла ' + bpm + ' BPM. ' : ''}Темп проекта сохранён.`;
+            });
+          }} />
+        <button className="secondary" disabled={disabled} onClick={() => midiFile.current?.click()}>Импорт MIDI</button>
         <button className="secondary" disabled={disabled} onClick={example}>Пример</button>
         <label style={{ minWidth: 130 }}><select aria-label="Штамп аккордов" value="" disabled={disabled}
           onChange={(e) => stampChords(e.target.value as 'triad' | 'seventh' | 'arp')}>
@@ -460,6 +479,16 @@ export function InstrumentPanel({
           }} />
         </div>
         <div className="toolbar">
+          {chosen && <button type="button" className="secondary" aria-pressed={chosen.slideTo !== undefined}
+            onClick={() => updateNote(chosen.slideTo === undefined
+              ? { slideTo: Math.min(127, chosen.midi + 7), slideMs: 120 }
+              : { slideTo: undefined, slideMs: undefined })}>Слайд 808</button>}
+          {chosen?.slideTo !== undefined && <>
+            <NumberField label="До ноты MIDI" min={0} max={127} step={1} value={chosen.slideTo}
+              onValue={value => updateNote({ slideTo: Math.round(value) })} />
+            <NumberField label="Слайд · мс" min={10} max={2000} step={10} value={chosen.slideMs ?? 120}
+              onValue={slideMs => updateNote({ slideMs })} />
+          </>}
           {chosen && <button className="secondary" onClick={removeNote}>Удалить ноту</button>}
           <button type="button" className="secondary" disabled={!sequence.notes.length} onClick={() => {
             setSequence({ ...sequence, notes: sequence.notes.map((n) => ({ ...n, startStep: Math.round(n.startStep), lengthSteps: Math.max(1, Math.round(n.lengthSteps)) })) });
@@ -528,6 +557,7 @@ export function InstrumentPanel({
           <label className="check-line"><input type="checkbox" checked={sequence.patch.sampleLoop}
             onChange={(e) => updatePatch({ sampleLoop: e.target.checked })} /> Повторять сэмпл внутри ноты</label>
         </>}
+        <SampleEditor patch={sequence.patch} update={updatePatch} session={session} run={run} />
         {sequence.patch.oscillators.map((osc, index) => <Oscillator key={index} index={index} osc={osc} set={(patch) => {
           const oscillators: InstrumentPatch['oscillators'] = [...sequence.patch.oscillators];
           oscillators[index] = { ...osc, ...patch };

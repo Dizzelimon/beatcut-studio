@@ -45,7 +45,10 @@ export function parseMidiFile(bytes: Uint8Array): ParsedMidiResult {
   const headerLen = readUint32(bytes, 4);
   const trackCount = readUint16(bytes, 10);
   const division = readUint16(bytes, 12);
-  const ppq = division > 0 && (division & 0x8000) === 0 ? division : 480;
+  if (headerLen < 6 || 8 + headerLen > bytes.length || readUint16(bytes, 8) > 1 || !division || division & 0x8000) {
+    throw new Error('Поддерживается MIDI 0/1 с долями PPQ.');
+  }
+  const ppq = division;
 
   let offset = 8 + headerLen;
   const collected: InstrumentNote[] = [];
@@ -55,7 +58,8 @@ export function parseMidiFile(bytes: Uint8Array): ParsedMidiResult {
     const isTrack = bytes[offset] === 0x4d && bytes[offset + 1] === 0x54 && bytes[offset + 2] === 0x72 && bytes[offset + 3] === 0x6b;
     const trackLen = readUint32(bytes, offset + 4);
     offset += 8;
-    const end = Math.min(bytes.length, offset + trackLen);
+    const end = offset + trackLen;
+    if (end > bytes.length) throw new Error('Обрыв MIDI-дорожки.');
     if (!isTrack) {
       offset = end;
       continue;
@@ -101,19 +105,23 @@ export function parseMidiFile(bytes: Uint8Array): ParsedMidiResult {
       const d1 = bytes[pos.i++] ?? 0;
       const d2 = bytes[pos.i++] ?? 0;
 
+      const pitchKey = (status & 15) * 128 + d1;
       if (cmd === 0x90 && d2 > 0) {
-        active.set(d1, { startTick: tick, velocity: Math.max(0.15, Math.min(1, d2 / 127)) });
+        active.set(pitchKey, { startTick: tick, velocity: Math.min(1, d2 / 127) });
       } else if (cmd === 0x80 || (cmd === 0x90 && d2 === 0)) {
-        const open = active.get(d1);
+        const open = active.get(pitchKey);
         if (open) {
-          active.delete(d1);
+          active.delete(pitchKey);
           const startStep = Math.round((open.startTick / ppq) * 4);
           const lengthSteps = Math.max(1, Math.round(((tick - open.startTick) / ppq) * 4));
-          if (startStep >= 0 && startStep < 64) {
+          if (startStep + lengthSteps > 4096 || collected.length >= 8192) {
+            throw new Error('Выбери MIDI до 256 тактов и 8192 нот.');
+          }
+          if (startStep >= 0) {
             collected.push({
-              midi: Math.max(24, Math.min(96, d1)),
+              midi: Math.min(127, d1),
               startStep,
-              lengthSteps: Math.min(64 - startStep, lengthSteps),
+              lengthSteps,
               velocity: open.velocity,
             });
           }
@@ -124,10 +132,9 @@ export function parseMidiFile(bytes: Uint8Array): ParsedMidiResult {
   }
 
   const maxStep = collected.reduce((m, n) => Math.max(m, n.startStep + n.lengthSteps), 16);
-  const bars = Math.max(1, Math.min(4, Math.ceil(maxStep / 16)));
+  const bars = Math.max(1, Math.ceil(maxStep / 16));
   const trimmed = collected
     .filter((n) => n.startStep < bars * 16)
-    .slice(0, 512)
     .sort((a, b) => a.startStep - b.startStep || a.midi - b.midi);
 
   return { notes: trimmed, bars, bpm: detectedBpm };

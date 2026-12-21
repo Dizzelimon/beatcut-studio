@@ -1447,25 +1447,37 @@ export class MobileSession {
     this.setProject(project);
   }
 
+  addSampleCopies(name: string, buffers: AudioBuffer[], pads: boolean): MediaAsset[] {
+    const { project } = this.snapshot;
+    const free = project.jamPads.filter(pad => !pad.assetId);
+    if (!buffers.length || buffers.length + project.assets.length > 512) throw Error('Проверь число звуков в проекте.');
+    if (pads && buffers.length > free.length) throw Error(`Свободных пэдов: ${free.length}. Уменьши число фрагментов.`);
+    try {
+      const additions = buffers.map((buffer, i) => this.storeSound(
+        buffers.length === 1 ? name : `${name} · ${i + 1}`, buffer));
+      const jamPads = pads ? project.jamPads.map(pad => {
+        const asset = additions[free.indexOf(pad)];
+        return asset ? { ...pad, assetId: asset.id, label: asset.name.slice(0, 30) } : pad;
+      }) : project.jamPads;
+      this.change({ ...project, assets: [...project.assets, ...additions], jamPads });
+      return additions;
+    } catch (error) {
+      this.rollbackStagedSounds();
+      throw error;
+    }
+  }
+
   addSoundForgeAsset(name: string, buffer: AudioBuffer, target: 'timeline' | 'pads' | 'library'): string {
+    if (target !== 'timeline') return this.addSampleCopies(name, [buffer], target === 'pads')[0].id;
     const asset = this.storeSound(name, buffer);
-    if (target === 'timeline') {
+    try {
       const beats = Math.max(0.5, (buffer.duration * this.snapshot.project.bpm) / 60);
       this.addClip(asset, beats, false, 'beat', undefined, this.snapshot.cursor);
-    } else if (target === 'pads') {
-      const pads = this.snapshot.project.jamPads;
-      const freeIdx = pads.findIndex((p) => !p.assetId);
-      const idx = freeIdx >= 0 ? freeIdx : 0;
-      const targetPad = pads[idx];
-      if (targetPad) {
-        const p = this.snapshot.project;
-        this.change({
-          ...p,
-          jamPads: p.jamPads.map((pad) => (pad.id === targetPad.id ? { ...pad, label: name.slice(0, 18), assetId: asset.id } : pad)),
-        }, `pad-forge-${targetPad.id}`);
-      }
+      return asset.id;
+    } catch (error) {
+      this.rollbackStagedSounds();
+      throw error;
     }
-    return asset.id;
   }
 
   async applyVocalStudioPreset(clipId: string, presetId: string): Promise<string> {
