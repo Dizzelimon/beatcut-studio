@@ -65,7 +65,14 @@ const ideas: [string, string, string, Partial<CompositionConfig>][] = [
     'Ночной дрифт',
     'Drift Phonk · 148 BPM',
     '#9c76ff',
-    { genre: 'drift_phonk', moods: ['dark', 'energetic'], bpm: 148, aggression: 0.81, melodyDensity: 0.65, drops: 2 },
+    {
+      genre: 'drift_phonk',
+      moods: ['dark', 'energetic'],
+      bpm: 148,
+      aggression: 0.81,
+      melodyDensity: 0.65,
+      drops: 2,
+    },
   ],
   [
     'После дождя',
@@ -218,7 +225,10 @@ function AutoComposerModal({ request }: { request: ComposerRequest }) {
       fail('Убери свой ритм или включи ударные.');
       return;
     }
-    if (cfg.sourceBeat && !cfg.sourceBeat.lanes.some((l) => !l.muted && l.gain > 0 && l.steps.some((s) => s.active))) {
+    if (
+      cfg.sourceBeat &&
+      !cfg.sourceBeat.lanes.some((l) => !l.muted && l.gain > 0 && l.steps.some((s) => s.active))
+    ) {
       fail('Выбери хотя бы один удар.');
       return;
     }
@@ -228,12 +238,17 @@ function AutoComposerModal({ request }: { request: ComposerRequest }) {
     void job('Сочиняю…', async (signal) => {
       const variants: Version[] = [];
       let shared = cfg;
+      const best: Awaited<ReturnType<typeof composeSongAsync>>[] = [];
       for (let i = 0; i < 3; i++) {
-        const s = await composeSongAsync(
-          { ...shared, seed: i ? cfg.seed + '-' + tag(i) : cfg.seed },
-          (p) => setStatus(tag(i) + ' · ' + p.stage),
-          signal,
-        );
+        const s =
+          best[i] ??
+          (await composeSongAsync(
+            { ...shared, seed: i ? cfg.seed + '-' + tag(i) : cfg.seed },
+            (p) => setStatus(tag(i) + ' · ' + p.stage),
+            signal,
+            undefined,
+            cfg.mode === 'pro' ? best : undefined,
+          ));
         if (!i)
           shared = {
             ...cfg,
@@ -331,7 +346,9 @@ function AutoComposerModal({ request }: { request: ComposerRequest }) {
         ui.setDrawerOpen(true);
         ui.setTrackHeight(64);
         ui.setZoom((window.innerWidth - 545) / song.totalBeats);
-        useTransportStore.getState().setLoop({ enabled: !!song.config.loop, startBeat: 0, endBeat: song.totalBeats });
+        useTransportStore
+          .getState()
+          .setLoop({ enabled: !!song.config.loop, startBeat: 0, endBeat: song.totalBeats });
         close();
       } finally {
         if (!transferred) releaseComposerPreview(p);
@@ -373,7 +390,7 @@ function AutoComposerModal({ request }: { request: ComposerRequest }) {
           <AudioLines size={22} />
         </span>
         <strong>
-          AutoComposer <small>3.0</small>
+          AutoComposer <small>5.0</small>
         </strong>
         <span className="grow" />
         <button
@@ -532,7 +549,8 @@ function AutoComposerModal({ request }: { request: ComposerRequest }) {
                             key={j}
                             style={{
                               height:
-                                Math.round(9 + 91 * Math.abs(Math.sin(j * 0.47 + i) * Math.cos(j * 0.17 - i))) + '%',
+                                Math.round(9 + 91 * Math.abs(Math.sin(j * 0.47 + i) * Math.cos(j * 0.17 - i))) +
+                                '%',
                             }}
                           />
                         ))}
@@ -589,8 +607,8 @@ function AutoComposerModal({ request }: { request: ComposerRequest }) {
                 <div className="row meta">
                   <b>{song.config.title}</b>
                   <span>
-                    {time(song.durationSeconds)} · {song.totalBars} такт. · {song.resolvedBpm} BPM · {song.resolvedRoot}{' '}
-                    {song.resolvedScale.replaceAll('_', ' ')}
+                    {time(song.durationSeconds)} · {song.totalBars} такт. · {song.resolvedBpm} BPM ·{' '}
+                    {song.resolvedRoot} {song.resolvedScale.replaceAll('_', ' ')}
                   </span>
                 </div>
                 <div className="row listen">
@@ -746,7 +764,9 @@ function AutoComposerModal({ request }: { request: ComposerRequest }) {
                         Другое начало
                       </button>
                     )}
-                    <button onClick={() => change((s) => regenerateSongPart(s, 'sound_design', newSeed(), now.locks))}>
+                    <button
+                      onClick={() => change((s) => regenerateSongPart(s, 'sound_design', newSeed(), now.locks))}
+                    >
                       Новые тембры
                     </button>
                   </div>

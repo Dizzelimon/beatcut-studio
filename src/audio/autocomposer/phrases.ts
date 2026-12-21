@@ -40,8 +40,7 @@ function phraseRegister(pitches: number[], previous: number, center: number) {
 }
 export function leadParts(song: Frame, g: GenreProfile, rng: SeededRandom) {
   const { config: c, resolvedScale: mode, resolvedRoot: root } = song;
-  const lead: Note[] = [],
-    counter: Note[] = [];
+  const lead: Note[] = [];
   const mem = c.memory ?? 0.7,
     scatter = c.mode === 'experimental' ? 0.22 : c.mode === 'creative' ? 0.1 : 0;
   const slow = ['boom_bap', 'ambient'].includes(g.rhythmFeel) || g.leadRole === 'strings';
@@ -110,16 +109,9 @@ export function leadParts(song: Frame, g: GenreProfile, rng: SeededRandom) {
         });
         prev = pitches[j];
       }
-      if (s.hasCounter && !call && !cadence && stop <= 11) {
-        const voice = register(rng.pick(ch.notes), 54, 76, center - 7);
-        counter.push(
-          { midi: voice, startStep: bar * 16 + 12, lengthSteps: 1.55, velocity: 0.41 },
-          { midi: register(ch.rootMidi, 54, 76, voice), startStep: bar * 16 + 14.2, lengthSteps: 1.55, velocity: 0.36 },
-        );
-      }
     }
   }
-  return { lead, counter };
+  return { lead };
 }
 export function harmonyParts(song: Frame, g: GenreProfile, rng: SeededRandom) {
   const { config: c } = song;

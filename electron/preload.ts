@@ -2,6 +2,34 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import { IPC, type BeatCutApi } from '../src/shared/types/ipc';
 
 const api: BeatCutApi = {
+  stems: {
+    start: (options) => ipcRenderer.invoke(IPC.stemsStart, options),
+    add: (id, label, wav) => ipcRenderer.invoke(IPC.stemsAdd, id, label, wav),
+    finish: (id) => ipcRenderer.invoke(IPC.stemsFinish, id),
+    cancel: (id) => ipcRenderer.invoke(IPC.stemsCancel, id),
+  },
+  versions: {
+    list: () => ipcRenderer.invoke(IPC.versionsList),
+    folder: (reset) => ipcRenderer.invoke(IPC.versionsFolder, reset),
+    save: (...args) => ipcRenderer.invoke(IPC.versionsSave, ...args),
+    read: (id) => ipcRenderer.invoke(IPC.versionsRead, id),
+    remove: (id) => ipcRenderer.invoke(IPC.versionsDelete, id),
+  },
+  studio: {
+    model: (input) => ipcRenderer.invoke('studio:local', input),
+    state: () => ipcRenderer.invoke('studio:link', 'state'),
+    configure: (enabled, mode, rotate) => ipcRenderer.invoke('studio:link', 'configure', enabled, mode, rotate),
+    config: (client, install) => ipcRenderer.invoke('studio:link', 'config', install, null, false, client),
+    handle(run, cancel) {
+      const start = (_: Electron.IpcRendererEvent, req: import('../src/shared/playground').Request) => {
+        void run(req).then(result => ipcRenderer.send('studio:reply', req.id, result));
+      };
+      const stop = (_: Electron.IpcRendererEvent, id: string) => cancel(id);
+      ipcRenderer.on('studio:run', start);
+      ipcRenderer.on('studio:cancel', stop);
+      return () => { ipcRenderer.off('studio:run', start); ipcRenderer.off('studio:cancel', stop); };
+    },
+  },
   pickMediaFiles: (multiple) => ipcRenderer.invoke(IPC.mediaPickFiles, multiple),
   getPathForFile: (file: File) => {
     try {
@@ -16,7 +44,7 @@ const api: BeatCutApi = {
   saveProject: (project, existingPath, generated, saveAs) =>
     ipcRenderer.invoke(IPC.projectSave, project, existingPath, generated, saveAs),
   openProject: () => ipcRenderer.invoke(IPC.projectOpen),
-  bundleProject: (project, previousPath, generated) => ipcRenderer.invoke(IPC.projectBundle, project, previousPath, generated),
+  bundleProject: (project, previousPath, generated, originals) => ipcRenderer.invoke(IPC.projectBundle, project, previousPath, generated, originals),
   saveRecovery: (project, generated) => ipcRenderer.invoke(IPC.recoverySave, project, generated),
   readRecovery: () => ipcRenderer.invoke(IPC.recoveryRead),
   clearRecovery: () => ipcRenderer.invoke(IPC.recoveryClear),
@@ -42,3 +70,4 @@ const api: BeatCutApi = {
 };
 
 contextBridge.exposeInMainWorld('bcut', api);
+

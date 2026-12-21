@@ -26,14 +26,22 @@ const MODE_OPTIONS: Array<{ value: GenerationMode; label: string; desc: string }
   { value: 'fast', label: 'Быстрый', desc: '1 проход, мгновенно' },
   { value: 'balanced', label: 'Сбалансированный', desc: '2 кандидата' },
   { value: 'creative', label: 'Творческий', desc: 'Больше вариативности' },
-  { value: 'pro', label: 'Профессиональный', desc: '5 кандидатов + оценка' },
+  { value: 'pro', label: 'Профессиональный', desc: 'До 20 кандидатов → 3 разных варианта' },
   { value: 'experimental', label: 'Экспериментальный', desc: 'Смелые решения' },
 ];
 
-const GENRE_CATEGORIES = ['Bass', 'Phonk & Hip-Hop', 'Club & Electronic', 'Retro & Chill', 'Cinematic & Exp'] as const;
+const GENRE_CATEGORIES = [
+  'Bass',
+  'Phonk & Hip-Hop',
+  'Club & Electronic',
+  'Retro & Chill',
+  'Cinematic & Exp',
+] as const;
 
 const params = {
   memory: 'Возврат темы',
+  dialogue: 'Ответы инструментов',
+  breath: 'Пауза перед дропом',
   intensity: 'Энергия',
   humanization: 'Живой ритм',
   complexity: 'Сложность',
@@ -48,7 +56,9 @@ const params = {
   fxAmount: 'Эффекты',
   transitionIntensity: 'Переходы',
 };
-export function Settings(props: SourceProps & { pin: boolean; setPin: (value: boolean) => void; reset: () => void }) {
+export function Settings(
+  props: SourceProps & { pin: boolean; setPin: (value: boolean) => void; reset: () => void },
+) {
   const { c, patch, pin, setPin } = props;
   const [prompt, setPrompt] = useState(''),
     [msg, setMsg] = useState('');
@@ -151,7 +161,10 @@ export function Settings(props: SourceProps & { pin: boolean; setPin: (value: bo
             {n < 60 ? '30 с' : n / 60 + ' мин'}
           </button>
         ))}
-        <button aria-pressed={!!c.loop} onClick={() => patch({ loop: !c.loop, targetBars: c.loop ? undefined : 8 })}>
+        <button
+          aria-pressed={!!c.loop}
+          onClick={() => patch({ loop: !c.loop, targetBars: c.loop ? undefined : 8 })}
+        >
           Луп
         </button>
       </div>
@@ -165,7 +178,9 @@ export function Settings(props: SourceProps & { pin: boolean; setPin: (value: bo
             placeholder="Авто"
             value={c.targetBars ?? ''}
             onChange={(e) => patch({ targetBars: e.target.value ? +e.target.value : undefined })}
-            onBlur={() => patch({ targetBars: c.targetBars ? clamp(Math.round(c.targetBars), 4, 256) : undefined })}
+            onBlur={() =>
+              patch({ targetBars: c.targetBars ? clamp(Math.round(c.targetBars), 4, 256) : undefined })
+            }
           />
         </label>
         <select
@@ -191,7 +206,23 @@ export function Settings(props: SourceProps & { pin: boolean; setPin: (value: bo
           </button>
         ))}
       </div>
+      <label>
+        Манера исполнения
+        <select
+          value={c.player ?? 'auto'}
+          onChange={(e) => patch({ player: e.target.value as CompositionConfig['player'] })}
+        >
+          <option value="auto">По жанру</option>
+          <option value="electronic">Электронная</option>
+          <option value="keys">Клавиши · две руки</option>
+          <option value="guitar">Гитара · бой</option>
+          <option value="wind">Духовые · дыхание</option>
+          <option value="strings">Струнные · легато</option>
+        </select>
+      </label>
       {slider('memory')}
+      {slider('dialogue')}
+      {!c.loop && slider('breath')}
       {slider('intensity')}
       {slider('humanization')}
       {toggle('naturalKit', 'Живые ударные · записи CC0')}
@@ -345,7 +376,7 @@ export function Settings(props: SourceProps & { pin: boolean; setPin: (value: bo
             <output>{Math.round(c.genreBlend * 100)}</output>
           </label>
         )}
-        {(Object.keys(params) as (keyof typeof params)[]).slice(3).map(slider)}
+        {(Object.keys(params) as (keyof typeof params)[]).slice(5).map(slider)}
       </details>
       <details>
         <summary>Генерация и повтор</summary>

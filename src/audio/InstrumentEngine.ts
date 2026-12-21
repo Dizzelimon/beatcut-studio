@@ -431,13 +431,12 @@ export function scheduleMidiNoteAt(
   durationSec: number,
   sample?: AudioBuffer,
   previousMidi?: number,
+  clipGain=1,
 ): () => void {
-  const lightPatch: InstrumentPatch = (instPatch.unison ?? 1) > 2
-    ? { ...instPatch, unison: 2 }
-    : instPatch;
+  const lightPatch = instPatch;
   const release = clamp(lightPatch.releaseMs / 1000, 0.012, 0.75);
   const start = Math.max(ctx.currentTime, whenSec);
-  const endVoice = scheduleVoice(ctx, destination, note, lightPatch, start, Math.max(0.03, durationSec), release, sample, previousMidi, clamp((lightPatch.portamentoMs??0)/1000,0,.4));
+  const endVoice = scheduleVoice(ctx, destination, note, lightPatch, start, Math.max(0.03, durationSec), release, sample, previousMidi, clamp((lightPatch.portamentoMs??0)/1000,0,.4),clipGain);
   return () => {
     try { endVoice(ctx.currentTime, 0.02); } catch { /* ignore */ }
   };
@@ -470,8 +469,60 @@ export function playLiveNote(
   };
 }
 
+const arpCache = new WeakMap<InstrumentSequence, InstrumentNote[]>();
+export function performanceNotes(sequence: InstrumentSequence) {
+  const { patch, notes } = sequence;
+  if (!patch.arpMode || patch.arpMode === 'off') return notes;
+  const existing = arpCache.get(sequence);
+  if (existing) return existing;
+  const result = expandArpeggio(notes, patch.arpMode, clamp(patch.arpRate ?? 1, .5, 4), sequence.bars * 16);
+  arpCache.set(sequence, result);
+  return result;
+}
+
+export function sampleVoice(patch: InstrumentPatch, note: Pick<InstrumentNote, 'midi' | 'velocity' | 'sampleVariantId'>,
+  sample?: AudioBuffer, get?: (id: string) => AudioBuffer | undefined) {
+  if (note.sampleVariantId && get) {
+    const variant = get(note.sampleVariantId);
+    if (variant) return { patch, sample: variant };
+  }
+  const zone = patch.zones?.find(z => note.midi >= z.low && note.midi <= z.high
+    && note.velocity >= z.minVelocity && note.velocity <= z.maxVelocity);
+  if (zone && get) {
+    const selected = get(zone.assetId);
+    if (selected) return { patch: { ...patch, sampleRootMidi: zone.root }, sample: selected };
+  }
+  return { patch, sample };
+}
+
+const waves = new WeakMap<BaseAudioContext, WeakMap<number[], PeriodicWave>>();
+export function harmonics(samples: number[]) {
+  const n = samples.length, terms = Math.min(128, Math.floor(n / 2));
+  const real = new Float32Array(terms), imag = new Float32Array(terms);
+  for (let k = 1; k < terms; k++) {
+    for (let j = 0; j < n; j++) {
+      const phase = 2 * Math.PI * k * j / n;
+      real[k] += 2 * samples[j] * Math.cos(phase) / n;
+      imag[k] += 2 * samples[j] * Math.sin(phase) / n;
+    }
+  }
+  return { real, imag };
+}
+
+function periodic(ctx: BaseAudioContext, samples: number[]) {
+  let cache = waves.get(ctx);
+  if (!cache) { cache = new WeakMap(); waves.set(ctx, cache); }
+  let wave = cache.get(samples);
+  if (!wave) {
+    const { real, imag } = harmonics(samples);
+    wave = ctx.createPeriodicWave(real, imag);
+    cache.set(samples, wave);
+  }
+  return wave;
+}
+
 export function renderInstrument(
-  sequence: InstrumentSequence, bpm: number, beatsPerBar: number, sample?: AudioBuffer,
+  sequence: InstrumentSequence, bpm: number, beatsPerBar: number, sample?: AudioBuffer, get?: (id: string) => AudioBuffer | undefined,
 ): Promise<AudioBuffer> {
   const { patch: instPatch, bars } = sequence;
   const stepSeconds = (beatsPerBar / STEPS_PER_BAR) * 60 / clamp(bpm, 60, 200);
@@ -493,7 +544,8 @@ export function renderInstrument(
   for (const note of sorted) {
     const length = clamp(note.lengthSteps, 0.25, totalSteps - note.startStep);
     const glideFrom = portaSec > 0.005 && prevMidi !== undefined && note.startStep <= prevEndStep + 2 ? prevMidi : undefined;
-    scheduleVoice(ctx, fx.input, note, instPatch, note.startStep * stepSeconds, length * stepSeconds, release, sample, glideFrom, portaSec);
+    const voice = sampleVoice(instPatch, note, sample, get);
+    scheduleVoice(ctx, fx.input, note, voice.patch, note.startStep * stepSeconds, length * stepSeconds, release, voice.sample, glideFrom, portaSec);
     prevMidi = note.slideTo ?? note.midi;
     prevEndStep = note.startStep + length;
   }
@@ -518,7 +570,7 @@ function expandArpeggio(notes: InstrumentNote[], mode: NonNullable<InstrumentPat
       const pos = tick % cycle;
       pick = active[pos < active.length ? pos : cycle - pos];
     }
-    out.push({ midi: pick.midi, startStep: s, lengthSteps: Math.min(step * 0.9, totalSteps - s), velocity: pick.velocity });
+    out.push({ ...pick, startStep: s, lengthSteps: Math.min(step * 0.9, totalSteps - s), velocity: pick.velocity });
   }
   return out;
 }
@@ -526,7 +578,7 @@ function expandArpeggio(notes: InstrumentNote[], mode: NonNullable<InstrumentPat
 function scheduleVoice(
   ctx: BaseAudioContext, mix: GainNode, note: InstrumentNote, instPatch: InstrumentPatch,
   start: number, gate: number, release: number, sample?: AudioBuffer,
-  glideFromMidi?: number, portamentoSec = 0,
+  glideFromMidi?: number, portamentoSec = 0, clipGain=1,
 ): (now: number, fade: number) => number {
   const sources: AudioScheduledSourceNode[] = [];
   const env = ctx.createGain();
@@ -540,7 +592,7 @@ function scheduleVoice(
   const attack = Math.max(0.001, Math.min(gate * 0.7, clamp(instPatch.attackMs / 1000, .001, .6)));
   const decay = Math.max(0.004, Math.min(Math.max(0.004, gate - attack), clamp(instPatch.decayMs / 1000, .004, 1)));
   const safeRelease = Math.max(0.008, release);
-  const gain = clamp(note.velocity, 0, 1) * .62;
+  const gain = clamp(note.velocity, 0, 1) * .62 * clamp(clipGain,0,4);
   const sustainLevel = gain * clamp(instPatch.sustain, 0, 1);
   const stop = start + gate + safeRelease;
   function slide(param: AudioParam, base: number) {
@@ -578,7 +630,7 @@ function scheduleVoice(
     filter.frequency.exponentialRampToValueAtTime(baseCutoff, stop);
   }
 
-  const unisonCount = Math.round(clamp(instPatch.unison ?? 1, 1, 5));
+  const unisonCount = Math.round(clamp(instPatch.unison ?? 1, 1, 16));
   const unisonDetune = clamp(instPatch.unisonDetune ?? 12, 0, 50);
   const fmAmount = clamp(instPatch.fmAmount ?? 0, 0, 1);
   const fmRatio = clamp(instPatch.fmRatio ?? 2, 0.5, 8);
@@ -594,7 +646,8 @@ function scheduleVoice(
     for (let u = 0; u < unisonCount; u++) {
       const spread = unisonCount === 1 ? 0 : (u / (unisonCount - 1) - 0.5) * 2;
       const osc = ctx.createOscillator();
-      osc.type = settings.wave;
+      if (oscIndex === 0 && instPatch.wavetable?.length) osc.setPeriodicWave(periodic(ctx, instPatch.wavetable));
+      else osc.type = settings.wave;
       osc.detune.value = settings.detune + spread * unisonDetune;
       osc.frequency.setValueAtTime(startHz, start);
       if (portaHz !== null && portamentoSec > 0.005) {
@@ -669,32 +722,6 @@ function scheduleVoice(
     sources.push(noise);
   }
 
-  // LFO Modulation (Pitch Vibrato / Filter Wah-Wobble / Volume Tremolo)
-  const lfoRate = clamp(instPatch.lfoRateHz ?? 0, 0, 16);
-  const lfoDepth = clamp(instPatch.lfoDepth ?? 0, 0, 1);
-  if (lfoRate > 0.05 && lfoDepth > 0.01) {
-    const lfo = ctx.createOscillator();
-    const lfoGain = ctx.createGain();
-    lfo.type = 'sine';
-    lfo.frequency.setValueAtTime(lfoRate, start);
-    const target = instPatch.lfoTarget ?? 'filter';
-    if (target === 'filter') {
-      lfoGain.gain.value = Math.min(baseCutoff * 0.85, 3200) * lfoDepth;
-      lfo.connect(lfoGain).connect(filter.frequency);
-    } else if (target === 'volume') {
-      lfoGain.gain.value = gain * 0.45 * lfoDepth;
-      lfo.connect(lfoGain).connect(env.gain);
-    } else {
-      lfoGain.gain.value = 65 * lfoDepth;
-      for (const src of sources) {
-        if ('detune' in src && src.detune) lfo.connect(lfoGain).connect((src as OscillatorNode).detune);
-      }
-    }
-    lfo.start(start);
-    lfo.stop(stop);
-    sources.push(lfo);
-  }
-
   // Sample Layer
   if (sample && instPatch.sampleLevel > 0) {
     const source = ctx.createBufferSource();
@@ -713,6 +740,36 @@ function scheduleVoice(
     source.start(start);
     source.stop(stop);
     sources.push(source);
+  }
+
+  // The amplitude envelope stays independent from tremolo, so released notes remain silent.
+  const pitched = sources.slice();
+  const routes = [{ target: instPatch.lfoTarget ?? 'filter', rate: instPatch.lfoRateHz ?? 0,
+    depth: instPatch.lfoDepth ?? 0 }, ...(instPatch.modulations ?? [])];
+  let tremolo: GainNode | undefined;
+  for (const { target, rate, depth } of routes) {
+    if (rate < .05 || depth <= .001) continue;
+    const lfo = ctx.createOscillator(), amount = ctx.createGain();
+    lfo.frequency.setValueAtTime(clamp(rate, .05, 16), start);
+    lfo.connect(amount);
+    if (target === 'filter') {
+      amount.gain.value = Math.min(baseCutoff * .85, 3200) * depth;
+      amount.connect(filter.frequency);
+    } else if (target === 'volume') {
+      if (!tremolo) {
+        tremolo = ctx.createGain();
+        filter.disconnect(env);
+        filter.connect(tremolo).connect(env);
+      }
+      amount.gain.value = .65 * depth / routes.filter(r => r.target === 'volume' && r.depth > 0).length;
+      amount.connect(tremolo.gain);
+    } else {
+      amount.gain.value = 65 * depth;
+      for (const src of pitched) if ('detune' in src) amount.connect((src as OscillatorNode).detune);
+    }
+    lfo.start(start);
+    lfo.stop(stop);
+    sources.push(lfo);
   }
 
   return (now, fade) => {

@@ -50,8 +50,10 @@ type NumericLayerField = {
 }[keyof VisualLayer];
 
 export function VisualizerInspector({
+  tracks,
   scene, layer, hasTimelineVideo, updateScene, updateLayer, replaceImage, pickBackgroundVideo, redraw, closePath,
 }: {
+  tracks?: { id: string; name: string }[];
   scene: VisualizerScene;
   layer: VisualLayer | undefined;
   hasTimelineVideo?: boolean;
@@ -207,6 +209,12 @@ export function VisualizerInspector({
     <details open>
       <summary>Реакция на музыку</summary>
       <div className="viz-form-group">
+        {tracks && <label className="viz-field">Откуда брать звук
+          <select value={layer.sourceTrackId ?? ''} onChange={(e) => updateLayer({ sourceTrackId: e.target.value || undefined })}>
+            <option value="">Весь микс</option>
+            {tracks.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+        </label>}
         <label className="viz-field">Диапазон частот
           <select value={layer.band} onChange={(event) => updateLayer({ band: event.target.value as VisualLayer['band'] })}>
             {VISUAL_BANDS.map((value, index) => <option key={value} value={value}>{BAND_TITLES[index]}</option>)}

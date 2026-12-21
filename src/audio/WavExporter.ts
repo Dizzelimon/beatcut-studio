@@ -1,9 +1,9 @@
-import { sidechainBeats } from '@shared/sound/sidechain';
 import type { ExportLoudnessMode, ExportOptions } from '@shared/types/audio';
 import type { Project } from '@shared/types/project';
 import { AudioEngine, createMasterBus, createSendAndGroupBuses } from './AudioEngine';
 import { measureBufferLufs } from './dsp/LufsMeter';
-import { createInstrumentFxBus, portamentoFrom, scheduleMidiNoteAt } from './InstrumentEngine';
+import { midiWindow, triggerBeats } from './midiWindow';
+import { createInstrumentFxBus, sampleVoice, scheduleMidiNoteAt } from './InstrumentEngine';
 import { startClipVoice } from './ClipVoice';
 import { EffectChain } from './dsp/EffectChainPlaceholder';
 import { getStretchedClipBuffer, prepareStretchedProjectBuffers } from './StretchedBufferCache';
@@ -99,13 +99,14 @@ export async function renderProjectToBuffer(
   for (const track of audibleTracks) {
     for (const clip of track.clips) {
       if (clip.muted) continue;
+      if (clip.startBeat + clip.durationBeats <= rangeStart || clip.startBeat >= endBeat) continue;
       if (!clip.midiData && !engine.hasBuffer(clip.assetId)) {
         throw new ExportError('MISSING_AUDIO', `Не нашёл звук для клипа «${clip.name}». Добавь файл в «Мои звуки» заново.`);
       }
     }
   }
 
-  await prepareStretchedProjectBuffers(project);
+  await prepareStretchedProjectBuffers({ ...project, tracks: audibleTracks });
 
   const sr = opts.sampleRate;
   const lengthSec = (endBeat - rangeStart) * spb + opts.tailSeconds;
@@ -157,7 +158,7 @@ export async function renderProjectToBuffer(
     if (scSrc && scAmt > 0.02) {
       const srcTrack = project.tracks.find((t) => t.id === scSrc);
       if (srcTrack && !srcTrack.muted) {
-        for (const beat of sidechainBeats(srcTrack, rangeStart, endBeat)) {
+        for (const beat of triggerBeats(srcTrack, project.bpm, rangeStart, endBeat)) {
           chain.scheduleSidechainDuck((beat - rangeStart) * spb, scAmt, project.bpm);
         }
       }
@@ -170,29 +171,12 @@ export async function renderProjectToBuffer(
 
       if (clip.midiData) {
         const fxBus = createInstrumentFxBus(ctx, chain.input, clip.midiData.patch);
-        const stepBeats = clip.midiData.stepBeats ?? 0.25;
-        const loopBeats = clip.midiData.bars * 16 * stepBeats;
-        const sample = clip.midiData.patch.sampleAssetId
-          ? engine.getBuffer(clip.midiData.patch.sampleAssetId)
-          : undefined;
-        const maxReps = Math.ceil(clip.durationBeats / loopBeats);
-        for (let rep = 0; rep < maxReps; rep++) {
-          const repStart = clip.startBeat + rep * loopBeats;
-          for (const note of clip.midiData.notes) {
-            const noteBeat = repStart + note.startStep * stepBeats;
-            if (noteBeat < rangeStart || noteBeat >= Math.min(endBeat, clipEnd)) continue;
-            const durBeats = Math.min(note.lengthSteps * stepBeats, clipEnd - noteBeat, endBeat - noteBeat);
-            scheduleMidiNoteAt(
-              ctx,
-              fxBus.input,
-              note,
-              clip.midiData.patch,
-              (noteBeat - rangeStart) * spb,
-              Math.max(0.03, durBeats * spb),
-              note.sampleVariantId ? engine.getBuffer(note.sampleVariantId) ?? sample : sample,
-              portamentoFrom(clip.midiData.notes,note,clip.midiData.patch),
-            );
-          }
+        const patch=clip.midiData.patch;
+        const sample=patch.sampleAssetId?engine.getBuffer(patch.sampleAssetId):undefined;
+        for(const {note,beat,duration,previous} of midiWindow(clip,project.bpm,rangeStart,endBeat,rangeStart,endBeat)){
+          const voice=sampleVoice(patch,note,sample,id=>engine.getBuffer(id));
+          scheduleMidiNoteAt(ctx,fxBus.input,note,voice.patch,(beat-rangeStart)*spb,
+            Math.max(.03,duration*spb),voice.sample,previous,clip.gain);
         }
         continue;
       }

@@ -1,3 +1,7 @@
+import { Producer } from './playground/Producer';
+import { Desk } from './playground/Desk'
+import { Guard } from './playground/Guard'
+import { installPlayground } from './playground/run';
 import { ComposerHost } from './components/AutoComposer/AutoComposerModal';
 import { useEffect, useRef, useState } from 'react';
 import { Upload } from 'lucide-react';
@@ -48,6 +52,7 @@ export default function App() {
 
   useEffect(() => {
     initAudioRuntime();
+    const disconnect = installPlayground();
     const removeShortcuts = installShortcuts();
     const removeCloseProtection = installCloseProtection();
     const removeAutosave = installProjectAutosave();
@@ -57,6 +62,7 @@ export default function App() {
     window.addEventListener('error', onError);
     window.addEventListener('unhandledrejection', onError);
     return () => {
+      disconnect();
       removeShortcuts();
       removeCloseProtection();
       removeAutosave();
@@ -102,6 +108,9 @@ export default function App() {
       <BeginnerChecklist />
       <Toasts />
       <ComposerHost />
+      <Guard />
+      <Desk />
+      <Producer />
 
       {dragging && (
         <div className="pointer-events-none fixed inset-0 z-[90] flex items-center justify-center bg-bg/80">
@@ -115,3 +124,4 @@ export default function App() {
     </div>
   );
 }
+

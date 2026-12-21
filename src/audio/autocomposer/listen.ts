@@ -1,8 +1,5 @@
 import { detectKeyFromBuffer, detectBpmFromBuffer } from '@audio/dsp/AudioAnalyzer';
-import { detectPitchYin } from '@audio/dsp/EnjoykinPitchEngine';
-import { freqToMidi } from '@audio/dsp/MusicTheory';
 import { clamp, createId } from '@shared/defaults';
-import type { InstrumentNote } from '@shared/types/instrument';
 import type { BeatPattern } from '@shared/types/project';
 import type { Reference } from './types';
 
@@ -49,9 +46,12 @@ export function listen(buffer: AudioBuffer, prior = 120) {
     lo = alpha(140),
     hi = alpha(4700);
   const bins: number[] = Array(16).fill(0),
+    density: number[] = Array(16).fill(0),
     prev = [0, 0, 0],
     flux: number[] = [],
     hits: { sec: number; power: number }[] = [];
+  let lastStrike = -1,
+    fast = 0;
   let low = 0,
     mid = 0,
     bassEnergy = 0,
@@ -74,7 +74,14 @@ export function listen(buffer: AudioBuffer, prior = 120) {
     total += d;
     bassEnergy += a;
     airEnergy += c;
-    bins[Math.floor((16 * i) / x.length)] += d;
+    const slot = Math.floor((16 * i) / x.length);
+    bins[slot] += d;
+    const attack = Math.sqrt((b + c * 1.5) / hop);
+    if (attack > fast * 1.7 + 0.004 && i / sr - lastStrike > 0.055) {
+      density[slot]++;
+      lastStrike = i / sr;
+    }
+    fast = fast * 0.78 + attack * 0.22;
     if (i < 48 * sr) {
       let power = 0;
       for (const [k, v] of [a, b, c].entries()) {
@@ -115,6 +122,7 @@ export function listen(buffer: AudioBuffer, prior = 120) {
     }
   const reference: Reference = {
     ...timing(bpm),
+    density: normalize(density),
     energy,
     low: clamp(bassEnergy / total, 0, 1),
     air: clamp(Math.sqrt(airEnergy / total) * 3, 0, 1),
@@ -122,59 +130,7 @@ export function listen(buffer: AudioBuffer, prior = 120) {
   };
   return { reference, bpm, timing, detected: !!detected, key: detectKeyFromBuffer(buffer) };
 }
-export function transcribe(buffer: AudioBuffer, bpm: number) {
-  const stride = Math.max(1, Math.floor(buffer.sampleRate / 11025)),
-    sr = buffer.sampleRate / stride,
-    x = buffer.getChannelData(0);
-  const mono = new Float32Array(Math.min(Math.floor(x.length / stride), Math.floor(sr * 60)));
-  for (let i = 0; i < mono.length; i++) {
-    let sum = 0;
-    for (let j = 0; j < stride; j++) sum += x[i * stride + j];
-    mono[i] = sum / stride;
-  }
-  const hop = Math.round(0.025 * sr),
-    len = Math.round(sr * 0.055);
-  const runs: { start: number; end: number; midi: number; rms: number }[] = [];
-  for (let i = 0; i + len <= mono.length; i += hop) {
-    const frame = mono.subarray(i, i + len);
-    let power = 0;
-    for (const value of frame) power += value * value;
-    const rms = Math.sqrt(power / len);
-    if (rms < 0.005) continue;
-    const { hz, confidence } = detectPitchYin(frame, sr, 75, 980);
-    if (!hz || confidence < 0.74) continue;
-    const midi = Math.round(freqToMidi(hz)),
-      last = runs.at(-1);
-    if (last?.midi === midi && i - last.end <= hop) {
-      last.end = i + hop;
-      last.rms = Math.max(last.rms, rms);
-    } else runs.push({ start: i, end: i + hop, midi, rms });
-  }
-  const valid = runs.filter((r) => r.end - r.start >= 3 * hop),
-    notes: InstrumentNote[] = [];
-  if (!valid.length) throw Error('Не удалось выделить ноты. Напой один голос без аккомпанемента.');
-  const quant = (n: number) => Math.round(((n - valid[0].start) * bpm * 2) / (sr * 15)) * 0.5;
-  for (const r of valid) {
-    const startStep = quant(r.start),
-      end = quant(r.end),
-      last = notes.at(-1);
-    if (last) {
-      if (last.midi === r.midi && last.startStep + last.lengthSteps >= startStep) {
-        last.lengthSteps = Math.max(last.lengthSteps, end - last.startStep);
-        continue;
-      }
-      if (startStep <= last.startStep) continue;
-      last.lengthSteps = Math.min(last.lengthSteps, startStep - last.startStep);
-    }
-    notes.push({
-      midi: r.midi,
-      startStep,
-      lengthSteps: Math.max(0.5, end - startStep),
-      velocity: clamp(0.53 + r.rms * 1.5, 0.57, 0.97),
-    });
-  }
-  return notes;
-}
+export { transcribeLine as transcribe } from '@audio/VoiceSketch';
 export function tappedBeat(times: number[], bpm: number): BeatPattern {
   const active = new Set(times.map((t) => Math.round(((t - times[0]) * bpm) / 15000) % 16));
   return {

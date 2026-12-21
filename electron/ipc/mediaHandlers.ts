@@ -16,9 +16,11 @@ import {
   type PreparedMedia,
   type ProjectOpenResult,
   type ProjectSaveResult,
-  type VideoExportSegment,
+
 } from '../../src/shared/types/ipc';
-import type { Project, VideoFilterPreset } from '../../src/shared/types/project';
+import { registerStemHandlers } from './stemHandlers';
+import { encodeMp4 } from './timelineEncoding';
+import type { Project } from '../../src/shared/types/project';
 import { readProjectFiles, writeAtomically, writeProjectFiles } from './projectFiles';
 
 const AUDIO_EXTS = new Set(['.wav', '.mp3', '.ogg', '.flac', '.m4a', '.aac', '.opus', '.weba']);
@@ -99,96 +101,6 @@ async function encodeMp3(bin: string, wavPath: string, outputPath: string): Prom
   });
 }
 
-function ffmpegVideoFilter(filter: VideoFilterPreset): string {
-  switch (filter) {
-    case 'bw': return ',hue=s=0';
-    case 'warm': return ',colorbalance=rs=0.14:gs=0.04:bs=-0.14';
-    case 'cool': return ',colorbalance=rs=-0.12:gs=0.02:bs=0.15';
-    case 'contrast': return ',eq=contrast=1.28:brightness=0.02';
-    case 'vivid': return ',eq=saturation=1.42:contrast=1.1';
-    case 'vignette': return ',vignette=PI/4';
-    default: return '';
-  }
-}
-
-function aspectDimensions(aspect: ExportVideoOptions['aspect']): { width: number; height: number } {
-  if (aspect === '9:16') return { width: 720, height: 1280 };
-  if (aspect === '1:1') return { width: 1080, height: 1080 };
-  return { width: 1280, height: 720 };
-}
-
-function buildSegmentFilter(
-  seg: VideoExportSegment,
-  index: number,
-  width: number,
-  height: number,
-): string {
-  const rate = Math.min(4, Math.max(0.25, seg.playbackRate || 1));
-  const zoom = Math.min(2, Math.max(1, seg.zoom || 1));
-  const scaledW = Math.round(width * zoom);
-  const scaledH = Math.round(height * zoom);
-  const fitChain = seg.fit === 'cover'
-    ? `scale=${scaledW}:${scaledH}:force_original_aspect_ratio=increase,crop=${width}:${height}`
-    : `scale=${scaledW}:${scaledH}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:black`;
-  const pts = `setpts=(PTS-STARTPTS)/${rate.toFixed(4)}`;
-  const fx = ffmpegVideoFilter(seg.filter);
-  return `[${index}:v]trim=start=${Math.max(0, seg.offsetSeconds).toFixed(3)}:duration=${Math.max(0.05, seg.durationSeconds * rate).toFixed(3)},${pts},${fitChain},fps=30,format=yuv420p${fx},setsar=1[v${index}]`;
-}
-
-async function encodeMp4(bin: string, options: ExportVideoOptions, wavPath: string, outputPath: string): Promise<void> {
-  const { width, height } = aspectDimensions(options.aspect);
-  const segments = options.segments.filter((s) => s.durationSeconds > 0.04);
-  const sorted = [...segments].sort((a, b) => a.startSeconds - b.startSeconds);
-
-  const args: string[] = ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y'];
-  const filters: string[] = [];
-  const totalDur = Math.max(0.5, options.totalDurationSeconds);
-
-  // Base black background canvas for the full track duration
-  filters.push(`color=c=black:s=${width}x${height}:r=30:d=${totalDur.toFixed(3)}[base]`);
-
-  let prevLabel = 'base';
-  sorted.forEach((seg, idx) => {
-    args.push('-i', seg.filePath);
-    filters.push(buildSegmentFilter(seg, idx, width, height));
-    const end = seg.startSeconds + seg.durationSeconds;
-    const outLabel = idx === sorted.length - 1 ? 'vout' : `ov${idx}`;
-    filters.push(
-      `[${prevLabel}][v${idx}]overlay=0:0:enable='between(t,${seg.startSeconds.toFixed(3)},${end.toFixed(3)})':eof_action=pass[${outLabel}]`,
-    );
-    prevLabel = outLabel;
-  });
-
-  const audioInputIdx = sorted.length;
-  args.push('-i', wavPath);
-  if (sorted.length === 0) {
-    filters.push('[base]copy[vout]');
-  }
-
-  args.push(
-    '-filter_complex', filters.join(';'),
-    '-map', '[vout]',
-    '-map', `${audioInputIdx}:a`,
-    '-c:v', 'libx264',
-    '-preset', 'fast',
-    '-crf', '21',
-    '-pix_fmt', 'yuv420p',
-    '-c:a', 'aac',
-    '-b:a', '256k',
-    '-shortest',
-    '-movflags', '+faststart',
-    outputPath,
-  );
-
-  await new Promise<void>((resolve, reject) => {
-    const proc = spawn(bin, args, { windowsHide: true });
-    let stderr = '';
-    proc.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8'); });
-    proc.once('error', reject);
-    proc.once('close', (code) => code === 0 ? resolve() : reject(new Error(stderr || `FFmpeg code ${code}`)));
-  });
-}
-
 export async function ensureVideoAudioCached(originalPath: string): Promise<string | null> {
   await fs.mkdir(tempDir, { recursive: true });
   const hash = crypto.createHash('md5').update(originalPath).digest('hex').slice(0, 12);
@@ -203,6 +115,7 @@ export async function ensureVideoAudioCached(originalPath: string): Promise<stri
 }
 
 export function registerMediaHandlers(): void {
+  registerStemHandlers();
   ipcMain.handle(IPC.projectConfirmUnsaved, async (event): Promise<UnsavedChoice> => {
     const options = {
       type: 'warning' as const,
@@ -388,6 +301,9 @@ export function registerMediaHandlers(): void {
   ipcMain.handle(IPC.exportMp4, async (event, options: ExportVideoOptions): Promise<IpcResult<ExportAudioResult>> => {
     const bin = resolveFfmpegPath();
     if (!bin) return fail('FFMPEG_MISSING', 'Не найден встроенный FFmpeg.');
+    if (!Array.isArray(options.segments) || options.segments.some(s => !isAuthorizedMediaPath(s.filePath))) {
+      return fail('FFMPEG_FAILED', 'Открой исходные видео заново.');
+    }
     const safeName = path.basename(options.suggestedName || 'my-video').replace(/[<>:"/\\|?*]+/g, '_');
     const dialogOpts = {
       title: 'Сохранить видео со звуком (MP4)',
@@ -399,6 +315,8 @@ export function registerMediaHandlers(): void {
     if (res.canceled || !res.filePath) return fail('CANCELLED', 'Экспорт видео отменён.');
 
     const target = res.filePath.toLowerCase().endsWith('.mp4') ? res.filePath : `${res.filePath}.mp4`;
+    if (options.segments.some(s => path.resolve(s.filePath).toLowerCase() === path.resolve(target).toLowerCase()))
+      return fail('WRITE_FAILED', 'Выбери другое имя, чтобы сохранить исходное видео.');
     let temporaryDir: string | undefined;
     let temporaryOutput: string | undefined;
     try {

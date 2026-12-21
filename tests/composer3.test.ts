@@ -3,7 +3,11 @@ import assert from 'node:assert/strict';
 import { composeSongAsync, group, regenerateSongPart } from '../src/audio/autocomposer/engine';
 import { borrowBass, editSection, previewRange, addAnswer } from '../src/audio/autocomposer/edit';
 import { listen, transcribe, tappedBeat } from '../src/audio/autocomposer/listen';
-import { defaultCompositionConfig, type ComposedSong, type CompositionConfig } from '../src/audio/autocomposer/types';
+import {
+  defaultCompositionConfig,
+  type ComposedSong,
+  type CompositionConfig,
+} from '../src/audio/autocomposer/types';
 import { GENRE_LIST, parseCompositionPrompt } from '../src/audio/autocomposer/profiles';
 import { scalePitchClasses } from '../src/audio/autocomposer/theory';
 import { portamentoFrom } from '../src/audio/InstrumentEngine';
@@ -144,7 +148,8 @@ test('Section-only regeneration does not change other bars', async () => {
 test('Move, copy, resize and remove rebase notes, chords, hits and transitions', async () => {
   const s = await make(),
     sec = s.sections[2];
-  for (const k of ['left', 'right', 'duplicate', 'double', 'half', 'remove'] as const) valid(editSection(s, sec.id, k));
+  for (const k of ['left', 'right', 'duplicate', 'double', 'half', 'remove'] as const)
+    valid(editSection(s, sec.id, k));
 });
 test('Borrowed bass is mapped to new chords. Other parties remain intact', async () => {
   const a = await make(),
@@ -253,4 +258,56 @@ test('Evaluation detects collapsed accents and muted instruments', async () => {
   });
   assert.ok(broken.rhythmScore < song.evaluation.rhythmScore);
   assert.ok(broken.mixScore < song.evaluation.mixScore);
+});
+test('Responses leave room for the played line in every genre, including legato and swing', async () => {
+  let replied = 0;
+  for (const { id: genre } of GENRE_LIST) {
+    const song = await make({ genre, dialogue: 1, breath: 1, humanization: 1 });
+    valid(song);
+    const main = song.midiTracks.filter((t) => t.role === 'lead' || t.role === 'cowbell').flatMap((t) => t.notes);
+    const reply = song.midiTracks.find((t) => t.role === 'counter');
+    if (!reply) continue;
+    replied++;
+    for (const n of reply.notes)
+      assert.ok(
+        !main.some((m) => m.startStep < n.startStep + n.lengthSteps && n.startStep < m.startStep + m.lengthSteps),
+        genre,
+      );
+  }
+  assert.ok(replied >= 20);
+  const noReply = await make({ dialogue: 0 });
+  assert.ok(!noReply.midiTracks.some((t) => t.role === 'counter'));
+  assert.ok(!regenerateSongPart(noReply, 'melody').midiTracks.some((t) => t.role === 'counter'));
+});
+test('Drop gaps survive part regeneration and never erase a user pattern or MIDI guide', async () => {
+  const song = await make({ breath: 1, drops: 2 });
+  const boundary = song.sections.find((s) => s.type === 'drop')!.startBar * 16;
+  for (const candidate of [song, regenerateSongPart(song, 'drums'), regenerateSongPart(song, 'bass')]) {
+    assert.ok(!candidate.drumHits.some((h) => h.step >= boundary - 2 && h.step < boundary));
+    assert.ok(
+      !candidate.midiTracks
+        .filter((t) => t.role.startsWith('bass'))
+        .flatMap((t) => t.notes)
+        .some((n) => n.startStep < boundary && n.startStep + n.lengthSteps > boundary - 2),
+    );
+  }
+  const input = tappedBeat([0, 375, 1000, 1875], 120);
+  const supplied = await make({ guide, extend: true, sourceBeat: input, breath: 1, dialogue: 1, drops: 2 });
+  assert.deepEqual(supplied.midiTracks.find((t) => t.role === 'lead')!.notes.slice(0, 4), guide);
+  assert.equal(supplied.drumHits.length, 48 * 4);
+});
+test('Reference follows onset density independently of energy. Zero weight restores the original groove', async () => {
+  const { reference } = listen(
+    signal(16, (t) => Math.sin(2 * Math.PI * 320 * t) * Math.exp(-55 * (t % (t < 8 ? 1 : 0.125)))),
+  );
+  assert.equal(reference.density?.length, 16);
+  assert.ok(reference.density![1] < reference.density![12]);
+  const a = await make({ reference, followForm: true, densityWeight: 0 });
+  const b = await make({ reference, followForm: true, densityWeight: 1 });
+  assert.ok(a.drumHits.length > b.drumHits.length);
+  const core = (song: ComposedSong) => song.drumHits.filter((h) => ['kick', 'snare', 'clap'].includes(h.role));
+  assert.deepEqual(core(a), core(b));
+  assert.equal(parseCompositionPrompt('диалог инструментов, без паузы').dialogue, 1);
+  assert.equal(parseCompositionPrompt('без ответов, пауза перед дропом').breath, 1);
+  assert.equal(parseCompositionPrompt('без ответов, без паузы').breath, 0);
 });

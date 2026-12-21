@@ -5,6 +5,7 @@ import type { VisualLayer, VisualPoint, VisualizerScene } from '@shared/visualiz
 
 export interface VisualPreviewSource {
   analyser: () => AnalyserNode;
+  trackAnalyser?: (id: string) => AnalyserNode | undefined;
   transport: () => { playing: boolean; previewing: boolean; positionBeat: number };
 }
 
@@ -129,6 +130,20 @@ export function VisualizerCanvas({
       const editing = draft.current;
       const activeScene = editing?.type === 'move' ? { ...current.scene, layers: current.scene.layers.map((layer) =>
         layer.id === editing.layer.id ? { ...layer, ...editing.position } : layer) } : current.scene;
+      if (source.trackAnalyser) {
+        const inputs = signal.tracks ??= new Map();
+        const ids = new Set(showExample ? [] : activeScene.layers.filter(l => l.visible).map(l => l.sourceTrackId));
+        for (const id of inputs.keys()) if (!ids.has(id)) inputs.delete(id);
+        for (const id of ids) {
+          if (!id) continue;
+          const sourceNode = source.trackAnalyser(id);
+          if (!sourceNode) { inputs.delete(id); continue; }
+          const data = inputs.get(id) ?? createVisualSignal(sourceNode.context.sampleRate);
+          sourceNode.getFloatFrequencyData(data.spectrum);
+          sourceNode.getFloatTimeDomainData(data.waveform);
+          inputs.set(id, data);
+        }
+      }
       renderer.current.draw(
         ctx,
         activeScene,

@@ -53,6 +53,16 @@ export class EffectChain {
   private currentDestination: AudioNode;
   private sendBuses: SendAndGroupBuses | null = null;
   private analyser: AnalyserNode | null = null;
+  private visual?: AnalyserNode;
+  getVisualAnalyser() {
+    if (!this.visual) {
+      this.visual = this.ctx.createAnalyser();
+      this.visual.fftSize = 2048;
+      this.visual.smoothingTimeConstant = 0;
+      this.out.connect(this.visual);
+    }
+    return this.visual;
+  }
   private meterSamples: Float32Array<ArrayBuffer> | null = null;
   private readonly processors = new Map<string, { presetId: string; processor: EffectProcessor }>();
   private order: string[] = [];
@@ -281,6 +291,7 @@ export class EffectChain {
     this.sidechainGain.disconnect();
     this.reverbSendGain.disconnect();
     this.delaySendGain.disconnect();
+    this.visual?.disconnect();
     this.out.disconnect();
     this.analyser?.disconnect();
   }

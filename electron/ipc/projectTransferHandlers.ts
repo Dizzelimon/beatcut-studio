@@ -19,11 +19,12 @@ function onRecoveryQueue<T>(action: () => Promise<T>): Promise<T> {
   return result;
 }
 
-async function writeArchive(
+export async function writeArchive(
   target: string,
   project: Project,
   previousPath: string | null,
   generated: GeneratedAudio[],
+  originals = false,
 ): Promise<void> {
   const basename = path.parse(target).name;
   const temporary = `${target}.${randomUUID()}.tmp`;
@@ -40,7 +41,7 @@ async function writeArchive(
     }
 
     // Для видео кладём извлечённый WAV, чтобы проект открывался на Android и не раздувал ZIP
-    if (asset.sourceKind === 'video') {
+    if (!originals && asset.sourceKind === 'video') {
       let wavPath: string | null = asset.path && asset.path.toLowerCase().endsWith('.wav') ? asset.path : null;
       const wavOk = wavPath ? await fs.stat(wavPath).then((s) => s.isFile()).catch(() => false) : false;
       if (!wavOk && asset.originalPath) {
@@ -72,6 +73,14 @@ async function writeArchive(
       if (!exists) throw new Error(`Пропал исходник «${item.asset.name}». Верни файл и повтори упаковку.`);
     }
 
+    const background = originals && project.visualizer?.backgroundVideoPath;
+    let bundledBackground: string | undefined;
+    if (background) {
+      const ext = path.extname(background).toLowerCase();
+      if (!/^[.](mp4|mov|webm|m4v|avi|mkv|ogv|mpeg|mpg)$/.test(ext) || !(await fs.stat(background)).isFile())
+        throw Error('Пропал исходник или формат фона не поддерживается.');
+      bundledBackground = 'background' + ext;
+    }
     const zip = new ZipFile();
     const output = createWriteStream(temporary, { flags: 'wx' });
     const writing = pipeline(zip.outputStream, output);
@@ -81,7 +90,9 @@ async function writeArchive(
       if ('wav' in item && item.wav) zip.addBuffer(Buffer.from(item.wav.buffer, item.wav.byteOffset, item.wav.byteLength), entry);
       else if (item.original) zip.addFile(item.original, entry, { compress: false });
     }
-    zip.addBuffer(Buffer.from(JSON.stringify({ ...project, assets: archived.map(({ asset }) => asset) }, null, 2)), document);
+    if (background && bundledBackground) zip.addFile(background, directory + '/' + bundledBackground, {compress:false});
+    const visualizer = bundledBackground ? { ...project.visualizer, backgroundVideoPath: '', bundledBackground } : project.visualizer;
+    zip.addBuffer(Buffer.from(JSON.stringify({ ...project, visualizer, assets: archived.map(({ asset }) => asset) }, null, 2)), document);
     zip.end();
     await writing;
     await fs.rename(temporary, target);
@@ -112,16 +123,17 @@ export function registerProjectTransferHandlers(): void {
     onRecoveryQueue(async () => { await fs.rm(path.dirname(recoveryFile()), { recursive: true, force: true }); }));
 
   ipcMain.handle(IPC.projectBundle, async (
-    event, project: Project, previousPath: string | null, generated: GeneratedAudio[],
+    event, project: Project, previousPath: string | null, generated: GeneratedAudio[], originals=false,
   ): Promise<IpcResult<{ filePath: string }>> => {
     const name = (project.name.trim() || 'BeatCut').replace(/[<>:"/\\|?*]+/g, '_');
-    const options = { title: 'Упаковать проект со звуками', defaultPath: `${name}.zip`, filters: [{ name: 'ZIP', extensions: ['zip'] }] };
+    const options = { title: originals?'Проект с исходными аудио и видео':'Упаковать проект со звуками', defaultPath: `${name}.zip`, filters: [{ name: 'ZIP', extensions: ['zip'] }] };
     const parent = BrowserWindow.fromWebContents(event.sender);
     const result = parent ? await dialog.showSaveDialog(parent, options) : await dialog.showSaveDialog(options);
     if (result.canceled || !result.filePath) return { ok: false, error: { code: 'CANCELLED', message: 'Упаковка отменена.' } };
     const filePath = result.filePath.toLowerCase().endsWith('.zip') ? result.filePath : `${result.filePath}.zip`;
     try {
-      await writeArchive(filePath, project, previousPath, generated);
+      if(project.assets.some(a=>a.originalPath&&path.resolve(a.originalPath).toLowerCase()===path.resolve(filePath).toLowerCase()))throw Error('Нельзя заменить исходник');
+      await writeArchive(filePath, project, previousPath, generated, originals===true);
       return { ok: true, data: { filePath } };
     } catch (error) {
       const message = error instanceof Error && error.message.startsWith('Пропал исходник')

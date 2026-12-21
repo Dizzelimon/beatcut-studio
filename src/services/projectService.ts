@@ -1,7 +1,8 @@
+import { videoSegments } from '../visualizer/timeline';
 import { AudioEngine } from '@audio/AudioEngine';
 import { encodeWav16, ExportError, renderProjectToBuffer, renderProjectToWav } from '@audio/WavExporter';
 import type { Project } from '@shared/types/project';
-import type { GeneratedAudio, ProjectOpenResult, VideoExportSegment } from '@shared/types/ipc';
+import type { GeneratedAudio, ProjectOpenResult, VersionInfo, VersionKind } from '@shared/types/ipc';
 import { useProjectStore } from '@store/useProjectStore';
 import { useTransportStore } from '@store/useTransportStore';
 import { toast, useUIStore } from '@store/useUIStore';
@@ -21,6 +22,12 @@ function generatedSounds(project: Project): GeneratedAudio[] {
   return sounds;
 }
 
+export async function saveVersion(project: Project, kind:VersionKind, name:string, author:VersionInfo['author']='Local'){
+  const info=await window.bcut.versions.save(project,generatedSounds(project),kind,name,author);
+  window.dispatchEvent(new Event('beatcut:versions'));
+  return info;
+}
+
 function clearRecovery(): void {
   useUIStore.getState().setRecoveryName(null);
   void window.bcut.clearRecovery().catch(() => undefined);
@@ -34,9 +41,26 @@ export function installProjectAutosave(): () => void {
     if (!disposed && !useProjectStore.getState().dirty) useUIStore.getState().setRecoveryName(entry?.project.name ?? null);
   }).catch(() => undefined);
 
+  let saved:Project | undefined;
+  let writing=false;
+  let warned=false;
+  const interval=window.setInterval(async()=>{
+    const {dirty,project}=useProjectStore.getState();
+    if(writing || !dirty || saved===project) return;
+    writing=true;
+    try {
+      await saveVersion(project,'auto','Автокопия');
+      saved=project;
+      warned=false;
+    } catch {
+      if(!warned) toast.error('Не удалось записать историю. Проверь диск в Ctrl+K → Версии.');
+      warned=true;
+    } finally { writing=false; }
+  },30000);
   const unsubscribe = useProjectStore.subscribe((state, previous) => {
     if (state.project === previous.project && state.dirty === previous.dirty) return;
     window.clearTimeout(timer);
+    if(state.session!==previous.session) { started=0; saved=undefined; }
     if (!state.dirty) {
       started = 0;
       return;
@@ -56,6 +80,7 @@ export function installProjectAutosave(): () => void {
 
   return () => {
     disposed = true;
+    window.clearInterval(interval);
     window.clearTimeout(timer);
     unsubscribe();
   };
@@ -181,6 +206,21 @@ function mountProject(result: ProjectOpenResult, buffers: Map<string, AudioBuffe
   }
 }
 
+export function openVersionCopy(id:string): Promise<boolean>{
+  return withProjectTransition(async()=>{
+    const previous=useProjectStore.getState().project;
+    const entry=await window.bcut.versions.read(id);
+    const buffers=await reloadProjectAssets(entry.project,entry.generatedPaths);
+    const missing=entry.project.assets.length-buffers.size;
+    if(missing>0&&!window.confirm('В копии недоступно звуков — '+missing+'. Открыть её с пропусками?'))return false;
+    if(useProjectStore.getState().project!==previous)throw Error('Проект уже изменился');
+    if(!(await confirmLeaving()))return false;
+    mountProject(entry,buffers,true);
+    toast.success('Открыта копия. Ctrl+S позволит выбрать новый файл.');
+    return true;
+  });
+}
+
 export function restoreRecovery(): Promise<boolean> {
   return withProjectTransition(async () => {
     const entry = await window.bcut.readRecovery();
@@ -193,17 +233,19 @@ export function restoreRecovery(): Promise<boolean> {
   });
 }
 
-export async function bundleCurrentProject(): Promise<void> {
+export async function bundleCurrentProject(originals=false): Promise<boolean> {
   const state = useProjectStore.getState();
   const ui = useUIStore.getState();
-  if (ui.exporting || transitionInProgress) return;
+  if (ui.exporting || transitionInProgress) return false;
   ui.setExporting(true);
   try {
-    const result = await window.bcut.bundleProject(state.project, state.filePath, generatedSounds(state.project));
-    if (result.ok) toast.success('Проект и звуки упакованы в ZIP.');
+    const result = await window.bcut.bundleProject(state.project, state.filePath, generatedSounds(state.project), originals);
+    if (result.ok) toast.success(originals?'Проект с исходными файлами упакован в ZIP.':'Проект и звуки упакованы в ZIP.');
     else if (result.error.code !== 'CANCELLED') toast.error(result.error.message);
+    return result.ok;
   } catch {
     toast.error('Не удалось упаковать проект.');
+    return false;
   } finally {
     ui.setExporting(false);
   }
@@ -242,41 +284,19 @@ export function exportProjectAudio(
   );
 }
 
-export async function exportProjectVideoMp4(): Promise<void> {
+export async function exportProjectVideoMp4(): Promise<boolean> {
   const ui = useUIStore.getState();
-  if (ui.exporting || transitionInProgress) return;
+  if (ui.exporting || transitionInProgress) return false;
   const { project } = useProjectStore.getState();
   ui.setExporting(true);
   try {
     const audioBuf = await renderProjectToBuffer(project, {
       sampleRate: ui.exportSampleRate,
       normalize: ui.exportNormalize,
+      tailSeconds: 0,
     });
     const audioWav = encodeWav16(audioBuf);
-    const spb = 60 / project.bpm;
-    const assetsById = new Map(project.assets.map((a) => [a.id, a]));
-    const segments: VideoExportSegment[] = [];
-
-    for (const track of project.tracks) {
-      if (track.muted) continue;
-      for (const clip of track.clips) {
-        const asset = assetsById.get(clip.assetId);
-        if (!asset || asset.sourceKind !== 'video' || !asset.originalPath) continue;
-        if (clip.video?.enabled === false) continue;
-        segments.push({
-          filePath: asset.originalPath,
-          startSeconds: clip.startBeat * spb,
-          durationSeconds: clip.durationBeats * spb,
-          offsetSeconds: clip.offsetSeconds,
-          playbackRate: clip.playbackRate,
-          filter: clip.video?.filter ?? 'none',
-          fit: clip.video?.fit ?? 'contain',
-          opacity: clip.video?.opacity ?? 1,
-          zoom: clip.video?.zoom ?? 1,
-        });
-      }
-    }
-
+    const segments = videoSegments(project, 0, audioBuf.duration);
     const res = await window.bcut.exportMp4({
       audioWav,
       suggestedName: project.name || 'beatcut-video',
@@ -286,11 +306,13 @@ export async function exportProjectVideoMp4(): Promise<void> {
     });
     if (!res.ok) {
       if (res.error.code !== 'CANCELLED') toast.error(res.error.message);
-      return;
+      return false;
     }
     toast.success('Готово! Видео MP4 сохранено с твоим треком.');
+    return true;
   } catch (err) {
     toast.error(err instanceof ExportError ? err.message : 'Ошибка при экспорте видео MP4.');
+    return false;
   } finally {
     ui.setExporting(false);
   }

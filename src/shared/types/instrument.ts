@@ -5,7 +5,12 @@ export interface OscillatorSettings {
   detune: number;
 }
 
+export type Modulation = { target: 'pitch' | 'filter' | 'volume'; rate: number; depth: number };
+export type SampleZone = { assetId: string; root: number; low: number; high: number; minVelocity: number; maxVelocity: number };
 export interface InstrumentPatch {
+  wavetable?: number[];
+  modulations?: Modulation[];
+  zones?: SampleZone[];
   oscillators: [OscillatorSettings, OscillatorSettings];
   attackMs: number;
   decayMs: number;
@@ -71,6 +76,15 @@ export function isInstrumentSequence(value: unknown): value is InstrumentSequenc
     || ![patch.unison, patch.unisonDetune, patch.filterEnv, patch.subLevel, patch.noiseLevel,
       patch.fmAmount, patch.fmRatio, patch.chorus, patch.delay, patch.reverb,
       patch.lfoRateHz, patch.lfoDepth, patch.portamentoMs, patch.arpRate].every(optionalNumber)
+    || (patch.wavetable !== undefined && (!Array.isArray(patch.wavetable) || patch.wavetable.length < 16 || patch.wavetable.length > 512
+      || !patch.wavetable.every(x => finiteNumber(x) && Math.abs(x) <= 1)))
+    || (patch.modulations !== undefined && (!Array.isArray(patch.modulations) || patch.modulations.length > 3
+      || patch.modulations.some(m => !m || !['pitch','volume','filter'].includes(m.target)
+        || !finiteNumber(m.rate) || !finiteNumber(m.depth) || m.rate < .05 || m.rate > 16 || m.depth < 0 || m.depth > 1)))
+    || (patch.zones !== undefined && (!Array.isArray(patch.zones) || patch.zones.length > 16 || patch.zones.some(z => !z
+      || typeof z.assetId !== 'string' || !z.assetId || ![z.root,z.low,z.high,z.minVelocity,z.maxVelocity].every(finiteNumber)
+      || z.low < 0 || z.high > 127 || z.low > z.high || z.root < 0 || z.root > 127
+      || z.minVelocity < 0 || z.maxVelocity > 1 || z.minVelocity > z.maxVelocity)))
     || !['lowpass', 'highpass', 'bandpass'].includes(patch.filter)
     || (patch.sampleAssetId !== null && typeof patch.sampleAssetId !== 'string')
     || typeof patch.sampleLoop !== 'boolean') return false;

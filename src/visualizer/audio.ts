@@ -9,6 +9,7 @@ export const BAND_RANGES: Record<VisualBand, [number, number]> = {
 };
 
 export interface VisualSignal {
+  tracks?: Map<string, VisualSignal>;
   spectrum: Float32Array<ArrayBuffer>;
   waveform: Float32Array<ArrayBuffer>;
   sampleRate: number;

@@ -26,9 +26,18 @@ export const IPC = {
   projectSave: 'project:save',
   projectOpen: 'project:open',
   projectBundle: 'project:bundle',
+  versionsList: 'versions:list',
+  versionsFolder: 'versions:folder',
+  versionsSave: 'versions:save',
+  versionsRead: 'versions:read',
+  versionsDelete: 'versions:delete',
   recoverySave: 'recovery:save',
   recoveryRead: 'recovery:read',
   recoveryClear: 'recovery:clear',
+  stemsStart: 'stems:start',
+  stemsAdd: 'stems:add',
+  stemsFinish: 'stems:finish',
+  stemsCancel: 'stems:cancel',
   exportWav: 'export:wav',
   exportMp3: 'export:mp3',
   exportMp4: 'export:mp4',
@@ -70,11 +79,24 @@ export interface ProjectSaveResult {
   filePath: string;
 }
 
+export interface StemSetup {
+  name: string;
+  count: number;
+  bpm: number;
+  startBeat: number;
+  endBeat: number;
+  mode: 'tracks' | 'groups';
+  sampleRate: 44100 | 48000;
+  tailSeconds: number;
+}
+
 export interface ExportAudioResult {
   filePath: string;
 }
 
 export interface VideoExportSegment {
+  pulseSeconds?: number;
+  phaseSeconds?: number;
   filePath: string;
   startSeconds: number;
   durationSeconds: number;
@@ -95,6 +117,7 @@ export interface ExportVideoOptions {
 }
 
 export interface VisualizerBackgroundVideo {
+  timeline?: { segments: VideoExportSegment[]; duration: number };
   path: string;
   fit: 'cover' | 'contain';
   dim: number;
@@ -120,7 +143,27 @@ export interface WindowsUpdate {
   filename: string;
 }
 
+export type VersionKind = 'auto' | 'before' | 'take' | 'manual';
+export interface VersionInfo {
+  id: string;
+  projectId: string;
+  projectName: string;
+  created: number;
+  name: string;
+  kind: VersionKind;
+  author: import('../playground').Client;
+  bpm: number;
+  clips: number;
+}
 export interface BeatCutApi {
+  versions: {
+    list(): Promise<{folder:string; versions:VersionInfo[]}>;
+    folder(reset: boolean): Promise<void>;
+    save(project:Project, generated:GeneratedAudio[], kind:VersionKind, name:string, author:VersionInfo['author']): Promise<VersionInfo>;
+    read(id:string): Promise<ProjectOpenResult>;
+    remove(id:string): Promise<void>;
+  };
+  studio: import('../playground').LinkAPI;
   openRecordedSoundSource(id: string): Promise<void>;
   readRecordedSound(name: string): Promise<Uint8Array | null>;
   checkUpdate(manual: boolean): Promise<IpcResult<WindowsUpdate | null>>;
@@ -132,10 +175,16 @@ export interface BeatCutApi {
   getMediaUrl(filePath: string): string;
   saveProject(project: Project, existingPath: string | null, generated: GeneratedAudio[], saveAs: boolean): Promise<IpcResult<ProjectSaveResult>>;
   openProject(): Promise<IpcResult<ProjectOpenResult>>;
-  bundleProject(project: Project, previousPath: string | null, generated: GeneratedAudio[]): Promise<IpcResult<ProjectSaveResult>>;
+  bundleProject(project: Project, previousPath: string | null, generated: GeneratedAudio[], originals?: boolean): Promise<IpcResult<ProjectSaveResult>>;
   saveRecovery(project: Project, generated: GeneratedAudio[]): Promise<boolean>;
   readRecovery(): Promise<ProjectOpenResult | null>;
   clearRecovery(): Promise<void>;
+  stems: {
+    start(options: StemSetup): Promise<IpcResult<string>>;
+    add(id: string, label: string, wav: Uint8Array): Promise<IpcResult<number>>;
+    finish(id: string): Promise<IpcResult<number>>;
+    cancel(id: string): Promise<void>;
+  };
   exportWav(bytes: Uint8Array, suggestedName: string): Promise<IpcResult<ExportAudioResult>>;
   exportMp3(bytes: Uint8Array, suggestedName: string): Promise<IpcResult<ExportAudioResult>>;
   exportMp4(options: ExportVideoOptions): Promise<IpcResult<ExportAudioResult>>;

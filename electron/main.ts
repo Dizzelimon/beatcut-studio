@@ -1,3 +1,5 @@
+import { registerVersions } from './ipc/versions';
+import { attachStudio } from './playground/link';
 import { app, BrowserWindow, ipcMain, Menu, net, protocol } from 'electron';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -53,6 +55,7 @@ function createWindow(): void {
     callback(isEditor(contents) && permission === 'media' && !!types?.includes('audio') && !types.includes('video'));
   });
 
+  attachStudio(window, isEditor);
   let loaded = false;
   let awaitingClose = false;
   let allowClose = false;
@@ -124,6 +127,7 @@ if (!app.requestSingleInstanceLock()) {
     registerUpdateHandlers();
     registerRecordedSoundHandlers();
     registerProjectTransferHandlers();
+    registerVersions();
     createWindow();
 
     app.on('activate', () => {
