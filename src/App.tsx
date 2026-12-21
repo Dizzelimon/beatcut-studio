@@ -1,3 +1,4 @@
+import { t, useLanguage } from './i18n';
 import { Producer } from './playground/Producer';
 import { Desk } from './playground/Desk'
 import { Guard } from './playground/Guard'
@@ -29,6 +30,7 @@ function hexToRgbTuple(hex: string): string {
 }
 
 export default function App() {
+  useLanguage();
   const welcomeOpen = useUIStore((state) => state.welcomeOpen);
   const theme = useUIStore((state) => state.theme);
   const accentColor = useUIStore((state) => state.accentColor);
@@ -58,7 +60,7 @@ export default function App() {
     const removeAutosave = installProjectAutosave();
 
     const onError = (): void =>
-      toast.error('Что-то пошло не так. Если повторится — сохрани проект и перезапусти приложение.');
+      toast.error(t('Что-то пошло не так. Если повторится — сохрани проект и перезапусти приложение.'));
     window.addEventListener('error', onError);
     window.addEventListener('unhandledrejection', onError);
     return () => {
@@ -116,8 +118,8 @@ export default function App() {
         <div className="pointer-events-none fixed inset-0 z-[90] flex items-center justify-center bg-bg/80">
           <div className="flex flex-col items-center gap-3 rounded-xl2 border-2 border-dashed border-accent bg-panel px-14 py-10">
             <Upload size={36} className="text-accent" />
-            <div className="text-lg font-semibold">Отпусти файл — добавлю в «Мои звуки»</div>
-            <div className="text-sm text-mute">Подойдут звуки и видео (mp4, webm, mkv, mov)</div>
+            <div className="text-lg font-semibold">{t("Отпусти файл — добавлю в «Мои звуки»")}</div>
+            <div className="text-sm text-mute">{t("Подойдут звуки и видео (mp4, webm, mkv, mov)")}</div>
           </div>
         </div>
       )}

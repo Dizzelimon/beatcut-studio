@@ -1,3 +1,4 @@
+import { t, useLanguage, LanguagePicker } from '../../i18n';
 import { useState } from 'react';
 import { ArrowRight, Drum, FolderOpen, Grid3x3, Mic, Piano, Plus, Sparkles, Upload, Wand2, Zap } from 'lucide-react';
 import { openComposer } from '@store/composer';
@@ -9,44 +10,44 @@ import { PROJECT_TEMPLATES, applyProjectTemplate } from '../../services/projectT
 import { loadStarterPack } from '../../services/starterPackService';
 import { openVoiceTools } from '../../services/voiceService';
 
-const MODES = [
-  {
-    title: 'Собрать бит', description: 'Выбери готовый ритм или собери свой из барабанов и сэмплов.',
-    icon: Drum, color: 'text-track-beat', background: 'bg-track-beat/15',
-    start: () => {
-      const ui = useUIStore.getState();
-      ui.setLibraryTab('beats');
-      ui.setDrawerTab('beat');
-      ui.setDrawerOpen(true);
-    },
-  },
-  {
-    title: 'Поджемить', description: 'Включай бас, ударные и мелодию на пэдах. Они стартуют в такт.',
-    icon: Grid3x3, color: 'text-track-jam', background: 'bg-track-jam/15',
-    start: () => {
-      const ui = useUIStore.getState();
-      ui.setDrawerTab('pads');
-      ui.setDrawerOpen(true);
-      void loadStarterPack(true);
-    },
-  },
-  {
-    title: 'Написать мелодию', description: 'Выбери тембр, поставь ноты или аккорд в тональность трека.',
-    icon: Piano, color: 'text-track-melody', background: 'bg-track-melody/15',
-    start: () => {
-      const ui = useUIStore.getState();
-      ui.setDrawerTab('instrument');
-      ui.setDrawerOpen(true);
-    },
-  },
-  {
-    title: 'Обработать голос', description: 'Запиши голос или кидай видео, чтобы спеть фразу в Enjoykin и смонтировать ролик.',
-    icon: Mic, color: 'text-track-vocal', background: 'bg-track-vocal/15',
-    start: openVoiceTools,
-  },
-];
-
 export function WelcomePanel() {
+  useLanguage();
+  const MODES = [
+    {
+      title: t('Собрать бит'), description: t('Выбери готовый ритм или собери свой из барабанов и сэмплов.'),
+      icon: Drum, color: 'text-track-beat', background: 'bg-track-beat/15',
+      start: () => {
+        const ui = useUIStore.getState();
+        ui.setLibraryTab('beats');
+        ui.setDrawerTab('beat');
+        ui.setDrawerOpen(true);
+      },
+    },
+    {
+      title: t('Поджемить'), description: t('Включай бас, ударные и мелодию на пэдах. Они стартуют в такт.'),
+      icon: Grid3x3, color: 'text-track-jam', background: 'bg-track-jam/15',
+      start: () => {
+        const ui = useUIStore.getState();
+        ui.setDrawerTab('pads');
+        ui.setDrawerOpen(true);
+        void loadStarterPack(true);
+      },
+    },
+    {
+      title: t('Написать мелодию'), description: t('Выбери тембр, поставь ноты или аккорд в тональность трека.'),
+      icon: Piano, color: 'text-track-melody', background: 'bg-track-melody/15',
+      start: () => {
+        const ui = useUIStore.getState();
+        ui.setDrawerTab('instrument');
+        ui.setDrawerOpen(true);
+      },
+    },
+    {
+      title: t('Обработать голос'), description: t('Запиши голос или кидай видео, чтобы спеть фразу в Enjoykin и смонтировать ролик.'),
+      icon: Mic, color: 'text-track-vocal', background: 'bg-track-vocal/15',
+      start: openVoiceTools,
+    },
+  ];
   const recoveryName = useUIStore((state) => state.recoveryName);
   const [busyTemplate, setBusyTemplate] = useState<string | null>(null);
   const [hideAutoBanner, setHideAutoBanner] = useState(() => {
@@ -58,14 +59,15 @@ export function WelcomePanel() {
       <div className="mx-auto my-auto w-full max-w-4xl">
         {recoveryName && (
           <div className="mb-5 flex flex-wrap items-center gap-2 rounded-xl border border-track-sfx/60 bg-panel p-3 text-sm">
-            <p className="mr-auto">Найдена копия проекта «{recoveryName}»</p>
-            <button type="button" className="rounded-lg bg-track-sfx px-2.5 py-1.5 text-xs font-bold text-[#121216]" onClick={() => void restoreRecovery()}>Восстановить проект</button>
-            <button type="button" className="rounded-lg bg-panel2 px-2.5 py-1.5 text-xs font-semibold hover:bg-line" onClick={discardRecovery}>Скрыть копию</button>
+            <p className="mr-auto">{t("Найдена копия проекта «")}{recoveryName}»</p>
+            <button type="button" className="rounded-lg bg-track-sfx px-2.5 py-1.5 text-xs font-bold text-[#121216]" onClick={() => void restoreRecovery()}>{t("Восстановить проект")}</button>
+            <button type="button" className="rounded-lg bg-panel2 px-2.5 py-1.5 text-xs font-semibold hover:bg-line" onClick={discardRecovery}>{t("Скрыть копию")}</button>
           </div>
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-3xl font-bold tracking-tight">Что соберём?</h1>
+          <LanguagePicker />
+          <h1 className="text-3xl font-bold tracking-tight">{t("Что соберём?")}</h1>
           <button onClick={()=>window.dispatchEvent(new Event('beatcut:desk'))} className="flex items-center gap-2 rounded-xl bg-panel2 border border-accent/40 px-4 py-2 text-sm text-ink hover:border-accent"><Sparkles size={16} className="text-accent"/> AI Playground <kbd className="text-xs text-mute">Ctrl + K</kbd></button>
         </div>
 
@@ -75,11 +77,11 @@ export function WelcomePanel() {
               <span className="rounded-xl bg-accent/20 p-2.5 text-accent"><Wand2 size={22} /></span>
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="text-base font-extrabold text-ink">Создать трек автоматически</span>
+                  <span className="text-base font-extrabold text-ink">{t("Создать трек автоматически")}</span>
                   <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-bold text-white">AutoComposer 5.0</span>
                 </div>
                 <p className="mt-0.5 text-xs text-mute">
-                  Начни с жанра, своего ритма или записи. Сравни три версии, выбери лучшие партии и продолжи на дорожках.
+                  {t("Начни с жанра, своего ритма или записи. Сравни три версии, выбери лучшие партии и продолжи на дорожках.")}
                 </p>
               </div>
             </div>
@@ -89,39 +91,39 @@ export function WelcomePanel() {
                 onClick={() => { openComposer(); }}
                 className="flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-extrabold text-white hover:brightness-110"
               >
-                <Wand2 size={14} /> Создать трек
+                <Wand2 size={14} /> {t("Создать трек")}
               </button>
               <button
                 type="button"
                 onClick={() => { openComposer({kind:'example'}); }}
                 className="flex items-center gap-1.5 rounded-xl bg-emerald-500/20 px-3 py-2 text-xs font-bold text-emerald-300 hover:bg-emerald-500/30"
               >
-                <Zap size={14} /> По примеру
+                <Zap size={14} /> {t("По примеру")}
               </button>
               <button
                 type="button"
                 onClick={() => { createNewProject(); useUIStore.getState().setWelcomeOpen(false); }}
                 className="flex items-center gap-1 rounded-xl bg-panel2 px-3 py-2 text-xs font-semibold text-ink hover:bg-line"
               >
-                <Plus size={13} /> Пустой проект
+                <Plus size={13} /> {t("Пустой проект")}
               </button>
               <button
                 type="button"
                 onClick={() => void openProjectFromDisk().then((ok) => { if (ok) useUIStore.getState().setWelcomeOpen(false); })}
                 className="flex items-center gap-1 rounded-xl bg-panel2 px-3 py-2 text-xs font-semibold text-ink hover:bg-line"
               >
-                <FolderOpen size={13} /> Открыть
+                <FolderOpen size={13} /> {t("Открыть")}
               </button>
               <button
                 type="button"
-                title="Скрывать это предложение при запуске"
+                title={t("Скрывать это предложение при запуске")}
                 onClick={() => {
                   setHideAutoBanner(true);
                   try { localStorage.setItem('beatcut.hideAutoStart', '1'); } catch { /* ignore */ }
                 }}
                 className="text-[10px] text-mute hover:text-ink"
               >
-                Скрыть
+                {t("Скрыть")}
               </button>
             </div>
           </div>
@@ -147,7 +149,7 @@ export function WelcomePanel() {
 
         <div className="mt-6">
           <div className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-mute">
-            <Sparkles size={13} className="text-accent" /> Готовые стартовые шаблоны (1 клик для новичков)
+            <Sparkles size={13} className="text-accent" /> {t("Готовые стартовые шаблоны (1 клик для новичков)")}
           </div>
           <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
             {PROJECT_TEMPLATES.map((tpl) => (
@@ -165,7 +167,7 @@ export function WelcomePanel() {
                   <span className="text-sm font-bold text-ink">{tpl.title}</span>
                   <span className="rounded bg-bg px-1.5 py-0.5 font-mono text-[10px] text-accent">{tpl.bpm} BPM</span>
                 </div>
-                <span className="mt-1 text-xs text-mute">{busyTemplate === tpl.id ? 'Собираю шаблон…' : tpl.description}</span>
+                <span className="mt-1 text-xs text-mute">{busyTemplate === tpl.id ? t('Собираю шаблон…') : tpl.description}</span>
               </button>
             ))}
           </div>
@@ -183,10 +185,10 @@ export function WelcomePanel() {
               }
             }}
           >
-            <Upload size={15} /> Добавить свои файлы (аудио или видео)
+            <Upload size={15} /> {t("Добавить свои файлы (аудио или видео)")}
           </button>
           <button type="button" className="rounded-lg bg-panel2 px-3 py-2 text-xs font-semibold hover:bg-line" onClick={() => useUIStore.getState().setWelcomeOpen(false)}>
-            Открыть пустой таймлайн
+            {t("Открыть пустой таймлайн")}
           </button>
         </div>
       </div>

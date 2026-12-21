@@ -1,0 +1,62 @@
+# BeatCut Studio
+
+[Русский](README.md) · [English](README.en.md) · [Español](README.es.md)
+
+BeatCut Studio is a local music editor for Windows 10 and 11 (x64). Build beats, remix recordings and arrange vocals with CC0 recordings, synthesized sounds or your own audio and video.
+
+[Windows releases](https://github.com/Dizzelimon/beatcut-studio/releases) · [Android 0.6.0](https://github.com/Dizzelimon/beatcut-studio/releases/tag/mobile-v0.6.0) · [Android source](mobile/)
+
+Choose **Setup** to install or **Portable** to run from a folder. Windows builds are unsigned. The instructions below describe the desktop source on main. Older downloads may lack these features.
+
+## Choose a language
+
+Select **English** under **Язык / Language** on the welcome screen or in **Настройки → Интерфейс и тема**. Russian is the default. The desktop app remembers your choice locally. English and Spanish cover quick start, the beginner guide, toolbar, export menu and main settings. Some editors, presets and messages still use Russian. Russian labels below help you find those tools.
+
+## Start a project
+
+| Goal | Steps |
+| --- | --- |
+| Generate a song | Press **Ctrl+Shift+P → BeatCut → Создать трек**. Describe the style and tempo, choose a length and generate up to three takes. Compare the drop before confirming. Apply the full draft to include the video scene. |
+| Develop a loop | Choose **Луп → Создать три идеи → Развернуть в трек** to keep the first eight bars. |
+| Work from a reference | Choose **Use a reference → Своя музыка и звуки** and load audio or MIDI. |
+| Write a melody | Choose **Write a melody**, pick a preset and draw notes with **Кисть**. Use **Добавить свой звук** to play a sample as an instrument. Click **В дорожку** to keep the part. |
+| Make a beat | Open **Make a beat → Биты → Послушать**. Send it to **В бит-машину** to edit hits or **В трек** to insert two bars. |
+| Find samples | Browse **Звуки → Пакеты**. Preview, star favorites or click **Добавить**. Drop files into the window to import your own sounds. |
+| Arrange parts | **Биты → Аранжировки → В дорожки** places sections on separate instrument tracks. |
+| Play pads | Choose **Jam → Готовый набор → Загрузить на пэды**. Use **Слушать только пэды** to solo the pads or **Записать джем на дорожку** to record clips. |
+| Edit vocals | Choose **Edit vocals**, record or import audio, then try **Спеть фразу**. Compare and click **Применить к клипу**. Allow desktop microphone access in Windows if needed. |
+| Trim | Drag a clip edge or double-click to enter position, length and source offset in milliseconds. **Магнит** toggles snapping. |
+| Make a video | Open **Audio visualizer**, choose a scene, click **Слушать проект**, add layers and save MP4. [Visualizer guide in Russian](docs/VISUALIZER.md) |
+| Export | Export the mix as WAV or 320 kbps MP3. **WAV stems in ZIP** exports aligned tracks or groups. **Pack project into ZIP** includes assets for transfer. Extract before opening the .bcut file. |
+
+Click the logo to return to quick start. **? → Проверить обновления** checks for updates.
+
+## Desktop tools in 6.1
+
+- **Ctrl+K → Напеть** turns humming into notes. **Версии** lists saved takes and recovery copies.
+- **Ctrl+K → Сэмплы** searches a folder, finds similar sounds, makes granular textures and maps slices to free pads. **Звучание** compares mixes.
+- In AutoComposer, adjust instrument replies and the pause before the drop. Set either to zero to disable it. Compare takes in the same key and tempo, borrow bass with **Бас из B**, lock parts and rearrange sections.
+- **Ctrl+K → Агенты** connects Codex and Antigravity via MCP. Start in observer mode (**Наблюдатель**). Give agents distinct `takeName` values, keep the best tracks and save before closing. **Ctrl+Shift+F12** disconnects. [MCP guide in Russian](docs/AI_PLAYGROUND.md)
+
+## Run from source
+
+Install Node.js 22 or 24 x64. Open PowerShell in the repository root.
+
+```powershell
+npm ci
+npm run typecheck
+npm test
+npm run dev
+```
+
+Installation downloads Electron and FFmpeg. The first run or build downloads audio and checks SHA-256 hashes. Packaged sounds work offline.
+
+To build Windows x64 after stopping the dev server, run
+
+```powershell
+npm run build -- --publish never
+```
+
+Find Setup and Portable in `release/<version>/`. Keep the .bcut project beside its corresponding `*_assets` folder. Autosave can recover the last unsaved project.
+
+[Release notes](RELEASE_NOTES.md) · [Changelog](CHANGELOG.md) · [Architecture](docs/ARCHITECTURE.md) · [Mobile roadmap](docs/MOBILE.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)

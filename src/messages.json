@@ -1,0 +1,574 @@
+{
+  "(весь трек)": [
+    "(full track)",
+    "(tema completo)"
+  ],
+  "Язык": [
+    "Language",
+    "Idioma"
+  ],
+  "Текущее место — такт, доля, шаг": [
+    "Position: bar, beat, step",
+    "Posición: compás, pulso, paso"
+  ],
+  "Быстрый старт и шаблоны": [
+    "Quick start and templates",
+    "Inicio rápido y plantillas"
+  ],
+  "Быстрый старт": [
+    "Quick start",
+    "Inicio rápido"
+  ],
+  "Название твоего трека": [
+    "Your track title",
+    "Título de la pista"
+  ],
+  "Название проекта": [
+    "Project name",
+    "Nombre del proyecto"
+  ],
+  "Есть несохранённые изменения": [
+    "Unsaved changes",
+    "Cambios sin guardar"
+  ],
+  "Новый проект": [
+    "New project",
+    "Nuevo proyecto"
+  ],
+  "Открыть проект (.bcut) — Ctrl+O": [
+    "Open project (.bcut) — Ctrl+O",
+    "Abrir proyecto (.bcut) — Ctrl+O"
+  ],
+  "Сохранить проект — Ctrl+S": [
+    "Save project — Ctrl+S",
+    "Guardar proyecto — Ctrl+S"
+  ],
+  "Отменить (Ctrl+Z)": [
+    "Undo (Ctrl+Z)",
+    "Deshacer (Ctrl+Z)"
+  ],
+  "Повторить (Ctrl+Shift+Z / Ctrl+Y)": [
+    "Redo (Ctrl+Shift+Z / Ctrl+Y)",
+    "Rehacer (Ctrl+Mayús+Z / Ctrl+Y)"
+  ],
+  "Пауза (Пробел)": [
+    "Pause (Space)",
+    "Pausa (Espacio)"
+  ],
+  "Играть (Пробел)": [
+    "Play (Space)",
+    "Reproducir (Espacio)"
+  ],
+  "Стоп и в начало": [
+    "Stop and rewind",
+    "Parar y volver al inicio"
+  ],
+  "Повтор участка (Loop)": [
+    "Loop selection",
+    "Repetir selección"
+  ],
+  "Метроном (щёлкает в ритм)": [
+    "Metronome (click on each beat)",
+    "Metrónomo (marca cada pulso)"
+  ],
+  "Темп": [
+    "Tempo",
+    "Tempo"
+  ],
+  "Скорость трека в ударах в минуту (BPM)": [
+    "Tempo in beats per minute (BPM)",
+    "Pulsos por minuto (BPM)"
+  ],
+  "Темп BPM": [
+    "Tempo BPM",
+    "Tempo BPM"
+  ],
+  "Кликай в ритм, чтобы настучать нужный темп": [
+    "Tap along to set the tempo",
+    "Pulsa al ritmo para ajustar el tempo"
+  ],
+  "Настучать": [
+    "Tap",
+    "Marcar"
+  ],
+  "Общее настроение трека — синтезатор и автотюн подстроятся под него": [
+    "The synth and pitch correction follow this setting",
+    "El sintetizador y la afinación siguen este ajuste"
+  ],
+  "Настроение": [
+    "Mood",
+    "Ambiente"
+  ],
+  "Показать / скрыть библиотеку звуков": [
+    "Toggle sound library",
+    "Mostrar u ocultar biblioteca"
+  ],
+  "Показать / скрыть видео-монитор": [
+    "Toggle video monitor",
+    "Mostrar u ocultar monitor de vídeo"
+  ],
+  "BeatCut AutoComposer — автоматически сочинить трек, вариацию или сопровождение": [
+    "BeatCut AutoComposer — generate a track, variation or backing part",
+    "BeatCut AutoComposer — crea un tema, una variación o un acompañamiento"
+  ],
+  "Собираю…": [
+    "Rendering…",
+    "Procesando…"
+  ],
+  "Экспорт": [
+    "Export",
+    "Exportar"
+  ],
+  "Дорожки WAV в ZIP": [
+    "WAV stems in ZIP",
+    "Pistas WAV en ZIP"
+  ],
+  "Экспорт только петли (Loop)": [
+    "Export loop only",
+    "Exportar solo el bucle"
+  ],
+  "Экспорт видео MP4 (со звуком)": [
+    "Export MP4 with sound",
+    "Exportar MP4 con audio"
+  ],
+  "Мягкое сжатие и выравнивание громкости до −14 LUFS с ограничением пиков": [
+    "Gentle compression and normalization to −14 LUFS with peak limiting",
+    "Compresión suave y normalización a −14 LUFS con limitación de picos"
+  ],
+  "Мягкий мастер ·": [
+    "Soft master ·",
+    "Máster suave ·"
+  ],
+  "Упаковать проект в ZIP": [
+    "Pack project into ZIP",
+    "Guardar proyecto en ZIP"
+  ],
+  "Визуализация звука": [
+    "Audio visualizer",
+    "Visualizador de audio"
+  ],
+  "Визуализация": [
+    "Visualizer",
+    "Visualizador"
+  ],
+  "Продюсер": [
+    "Producer",
+    "Productor"
+  ],
+  "Продюсер · Ctrl+Shift+P": [
+    "Producer · Ctrl+Shift+P",
+    "Productor · Ctrl+Mayús+P"
+  ],
+  "Собрать бит": [
+    "Make a beat",
+    "Crear un ritmo"
+  ],
+  "Выбери готовый ритм или собери свой из барабанов и сэмплов.": [
+    "Pick a rhythm or build one with drums and samples.",
+    "Elige un ritmo o crea uno con batería y muestras."
+  ],
+  "Поджемить": [
+    "Jam",
+    "Improvisar"
+  ],
+  "Включай бас, ударные и мелодию на пэдах. Они стартуют в такт.": [
+    "Trigger bass, drums and melodies on the pads. They start on the beat.",
+    "Activa bajos, batería y melodías con los pads. Entran a tiempo."
+  ],
+  "Написать мелодию": [
+    "Write a melody",
+    "Escribir melodía"
+  ],
+  "Выбери тембр, поставь ноты или аккорд в тональность трека.": [
+    "Choose a tone and add notes or chords in the project key.",
+    "Elige un timbre y añade notas o acordes en la tonalidad del proyecto."
+  ],
+  "Обработать голос": [
+    "Edit vocals",
+    "Editar voz"
+  ],
+  "Запиши голос или кидай видео, чтобы спеть фразу в Enjoykin и смонтировать ролик.": [
+    "Record vocals or drop a video into Enjoykin to sing a phrase and edit the clip.",
+    "Graba tu voz o arrastra un vídeo a Enjoykin para cantar una frase y editar el clip."
+  ],
+  "Найдена копия проекта «": [
+    "Backup found for «",
+    "Copia encontrada de «"
+  ],
+  "Восстановить проект": [
+    "Restore project",
+    "Restaurar proyecto"
+  ],
+  "Скрыть копию": [
+    "Dismiss backup",
+    "Ocultar copia"
+  ],
+  "Что соберём?": [
+    "What will you make?",
+    "¿Qué quieres crear?"
+  ],
+  "Создать трек автоматически": [
+    "Generate a track",
+    "Generar un tema"
+  ],
+  "Начни с жанра, своего ритма или записи. Сравни три версии, выбери лучшие партии и продолжи на дорожках.": [
+    "Start with a genre, rhythm or recording. Compare three versions and take your favorite parts to the timeline.",
+    "Empieza con un género, ritmo o grabación. Compara tres versiones y lleva tus partes favoritas a la línea de tiempo."
+  ],
+  "Создать трек": [
+    "Create track",
+    "Crear tema"
+  ],
+  "По примеру": [
+    "Use a reference",
+    "Usar referencia"
+  ],
+  "Пустой проект": [
+    "Blank project",
+    "Proyecto vacío"
+  ],
+  "Открыть": [
+    "Open",
+    "Abrir"
+  ],
+  "Скрывать это предложение при запуске": [
+    "Hide this suggestion at startup",
+    "Ocultar esta sugerencia al iniciar"
+  ],
+  "Скрыть": [
+    "Hide",
+    "Ocultar"
+  ],
+  "Готовые стартовые шаблоны (1 клик для новичков)": [
+    "One-click starter templates",
+    "Plantillas de un clic"
+  ],
+  "Собираю шаблон…": [
+    "Loading template…",
+    "Cargando plantilla…"
+  ],
+  "Добавить свои файлы (аудио или видео)": [
+    "Add audio or video files",
+    "Añadir audio o vídeo"
+  ],
+  "Открыть пустой таймлайн": [
+    "Open empty timeline",
+    "Abrir línea de tiempo vacía"
+  ],
+  "Добавь звуки или стартовый набор": [
+    "Add sounds or a starter pack",
+    "Añade sonidos o un paquete inicial"
+  ],
+  "Поставь бит или сэмпл на дорожку": [
+    "Place a beat or sample on a track",
+    "Coloca un ritmo o muestra en una pista"
+  ],
+  "Напиши мелодию или спой фразу": [
+    "Write a melody or sing a phrase",
+    "Escribe una melodía o canta una frase"
+  ],
+  "Добавь эффект или подкрути EQ": [
+    "Add an effect or adjust the EQ",
+    "Añade un efecto o ajusta el EQ"
+  ],
+  "Помощник новичка": [
+    "Beginner assistant",
+    "Asistente para principiantes"
+  ],
+  "Гид новичка": [
+    "Getting started",
+    "Primeros pasos"
+  ],
+  "Скрыть гид (можно вернуть в Настройках)": [
+    "Hide guide (restore in Settings)",
+    "Ocultar guía (recupérala en Ajustes)"
+  ],
+  "Настройки и оформление": [
+    "Settings and appearance",
+    "Ajustes y aspecto"
+  ],
+  "Настройки программы и редактирование интерфейса": [
+    "App settings and interface",
+    "Ajustes de aplicación e interfaz"
+  ],
+  "Настройки": [
+    "Settings",
+    "Ajustes"
+  ],
+  "Настройки и интерфейс": [
+    "Settings and interface",
+    "Ajustes e interfaz"
+  ],
+  "Закрыть настройки": [
+    "Close settings",
+    "Cerrar ajustes"
+  ],
+  "ИИ и MCP": [
+    "AI and MCP",
+    "IA y MCP"
+  ],
+  "Интерфейс и тема": [
+    "Appearance",
+    "Aspecto"
+  ],
+  "Таймлайн и помощь": [
+    "Timeline and help",
+    "Tiempo y ayuda"
+  ],
+  "Звук и экспорт": [
+    "Audio and export",
+    "Audio y exportación"
+  ],
+  "Панели и клавиши": [
+    "Panels and keys",
+    "Paneles y teclas"
+  ],
+  "Тема оформления": [
+    "Theme",
+    "Tema"
+  ],
+  "Акцентный цвет кнопок": [
+    "Button accent color",
+    "Color de botones"
+  ],
+  "Размер текста и отступы": [
+    "Text size and spacing",
+    "Tamaño del texto y espaciado"
+  ],
+  "Компактный (больше места)": [
+    "Compact (more space)",
+    "Compacto (más espacio)"
+  ],
+  "Стандартный": [
+    "Standard",
+    "Normal"
+  ],
+  "Крупный (удобнее читать)": [
+    "Large (easier to read)",
+    "Grande (lectura fácil)"
+  ],
+  "Высота дорожек": [
+    "Track height",
+    "Altura de pistas"
+  ],
+  "Компактная (64 px)": [
+    "Compact (64 px)",
+    "Compacta (64 px)"
+  ],
+  "Стандартная (82 px)": [
+    "Standard (82 px)",
+    "Normal (82 px)"
+  ],
+  "Крупная (104 px)": [
+    "Large (104 px)",
+    "Grande (104 px)"
+  ],
+  "Рисунок волны на клипах": [
+    "Clip waveform",
+    "Forma de onda"
+  ],
+  "Симметричная (по центру)": [
+    "Mirrored (centered)",
+    "Simétrica (centrada)"
+  ],
+  "Столбиками снизу": [
+    "Bars from bottom",
+    "Barras desde abajo"
+  ],
+  "Плотная волна": [
+    "Solid wave",
+    "Onda sólida"
+  ],
+  "Показывать панель библиотеки": [
+    "Show library",
+    "Mostrar biblioteca"
+  ],
+  "Показывать видео-монитор": [
+    "Show video monitor",
+    "Mostrar monitor de vídeo"
+  ],
+  "Магнитная сетка": [
+    "Snap grid",
+    "Cuadrícula de ajuste"
+  ],
+  "Выключена": [
+    "Off",
+    "Desactivada"
+  ],
+  "1 такт": [
+    "1 bar",
+    "1 compás"
+  ],
+  "Доля": [
+    "Beat",
+    "Pulso"
+  ],
+  "½ доли": [
+    "½ beat",
+    "½ pulso"
+  ],
+  "¼ доли": [
+    "¼ beat",
+    "¼ de pulso"
+  ],
+  "Линейка времени": [
+    "Time ruler",
+    "Regla de tiempo"
+  ],
+  "Такты (музыкально)": [
+    "Bars (musical)",
+    "Compases"
+  ],
+  "Секунды (как в CapCut)": [
+    "Seconds (like CapCut)",
+    "Segundos (como en CapCut)"
+  ],
+  "Притягивать к краям других клипов и курсору": [
+    "Snap to clip edges and playhead",
+    "Ajustar a bordes de clips y cursor"
+  ],
+  "Автопрокрутка таймлайна за курсором при игре": [
+    "Follow playhead during playback",
+    "Seguir el cursor al reproducir"
+  ],
+  "Спрашивать подтверждение перед удалением клипов": [
+    "Confirm before deleting clips",
+    "Confirmar antes de eliminar clips"
+  ],
+  "Показывать экран «Быстрый старт» при запуске": [
+    "Show quick start on launch",
+    "Mostrar inicio rápido al abrir"
+  ],
+  "Помощник новичка (пошаговый чек-лист на экране)": [
+    "Show beginner checklist",
+    "Mostrar guía para principiantes"
+  ],
+  "Частота экспорта": [
+    "Export sample rate",
+    "Frecuencia de muestreo"
+  ],
+  "44 100 Гц (стандарт музыки)": [
+    "44,100 Hz (music)",
+    "44 100 Hz (música)"
+  ],
+  "48 000 Гц (стандарт видео)": [
+    "48,000 Hz (video)",
+    "48 000 Hz (vídeo)"
+  ],
+  "Выравнивание громкости экспорта": [
+    "Export normalization",
+    "Normalización al exportar"
+  ],
+  "Пик до -1 dB (максимально чисто)": [
+    "Peak at −1 dB",
+    "Pico a −1 dB"
+  ],
+  "-14 LUFS (идеально для YouTube / TikTok)": [
+    "−14 LUFS (YouTube / TikTok)",
+    "−14 LUFS (YouTube / TikTok)"
+  ],
+  "Без нормализации (как в миксе)": [
+    "Off (keep mix levels)",
+    "Sin normalizar (mantener mezcla)"
+  ],
+  "Быстрый экспорт (Ctrl+E)": [
+    "Quick export (Ctrl+E)",
+    "Exportación rápida (Ctrl+E)"
+  ],
+  "WAV (без сжатия)": [
+    "WAV (uncompressed)",
+    "WAV (sin compresión)"
+  ],
+  "MP3 (320 кбит/с)": [
+    "MP3 (320 kbps)",
+    "MP3 (320 kbps)"
+  ],
+  "Формат видео по умолчанию": [
+    "Default video format",
+    "Formato de vídeo predeterminado"
+  ],
+  "16:9 (Горизонтальное)": [
+    "16:9 (landscape)",
+    "16:9 (horizontal)"
+  ],
+  "9:16 (Вертикальное Shorts/TikTok)": [
+    "9:16 (portrait, Shorts/TikTok)",
+    "9:16 (vertical, Shorts/TikTok)"
+  ],
+  "1:1 (Квадрат)": [
+    "1:1 (square)",
+    "1:1 (cuadrado)"
+  ],
+  "Громкость метронома": [
+    "Metronome volume",
+    "Volumen del metrónomo"
+  ],
+  "Рабочее пространство": [
+    "Workspace",
+    "Espacio de trabajo"
+  ],
+  "Потяни панель за название к подсвеченному краю или к заголовку другой панели. Отпусти над таймлайном, чтобы оставить её плавающей.": [
+    "Drag a panel by its title to a highlighted edge or another title. Drop it over the timeline to float it.",
+    "Arrastra el título de un panel a un borde resaltado o a otro título. Suéltalo sobre la línea de tiempo para dejarlo flotante."
+  ],
+  "Готовая раскладка": [
+    "Layout preset",
+    "Diseño predefinido"
+  ],
+  "Выбрать готовую раскладку…": [
+    "Choose a layout…",
+    "Elegir diseño…"
+  ],
+  "Студия": [
+    "Studio",
+    "Estudio"
+  ],
+  "Монтаж видео": [
+    "Video editing",
+    "Edición de vídeo"
+  ],
+  "Сочинение музыки": [
+    "Composition",
+    "Composición"
+  ],
+  "Зафиксировать панели от случайного перетаскивания": [
+    "Lock panels in place",
+    "Bloquear paneles"
+  ],
+  "Синтезатор": [
+    "Synthesizer",
+    "Sintetizador"
+  ],
+  "Озвучивать ноту при постановке": [
+    "Play notes when placed",
+    "Escuchar las notas al colocarlas"
+  ],
+  "Играть на клавиатуре, когда выбран синтезатор": [
+    "Play with the computer keyboard when the synth is selected",
+    "Tocar con el teclado al seleccionar el sintetizador"
+  ],
+  "Громкость клавиш и предпросмотра нот": [
+    "Keyboard and note preview volume",
+    "Volumen del teclado y de la escucha previa"
+  ],
+  "Сбросить настройки": [
+    "Reset settings",
+    "Restablecer ajustes"
+  ],
+  "Готово": [
+    "Done",
+    "Listo"
+  ],
+  "Что-то пошло не так. Если повторится — сохрани проект и перезапусти приложение.": [
+    "Something went wrong. If it happens again, save the project and restart BeatCut.",
+    "Algo salió mal. Si se repite, guarda el proyecto y reinicia BeatCut."
+  ],
+  "Отпусти файл — добавлю в «Мои звуки»": [
+    "Drop to add to My sounds",
+    "Suelta para añadir a Mis sonidos"
+  ],
+  "Подойдут звуки и видео (mp4, webm, mkv, mov)": [
+    "Audio and video files (mp4, webm, mkv, mov)",
+    "Audio y vídeo (mp4, webm, mkv, mov)"
+  ]
+}

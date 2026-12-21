@@ -1,3 +1,4 @@
+import { t, useLanguage } from '../../i18n';
 import { StemDialog } from './StemDialog';
 import { openStems } from '../../services/stemService';
 import { lazy, Suspense, useRef, useState } from 'react';
@@ -57,15 +58,17 @@ function formatBarBeat(positionBeat: number, beatsPerBar: number): string {
 }
 
 function TransportPosition({ beatsPerBar }: { beatsPerBar: number }) {
+  useLanguage();
   const step = useTransportStore((s) => Math.floor(s.positionBeat * 4));
   return (
-    <div title="Текущее место — такт, доля, шаг" className="min-w-[56px] px-1 text-center font-mono text-sm font-semibold text-ink">
+    <div title={t("Текущее место — такт, доля, шаг")} className="min-w-[56px] px-1 text-center font-mono text-sm font-semibold text-ink">
       {formatBarBeat(step / 4, beatsPerBar)}
     </div>
   );
 }
 
 export function TopBar() {
+  useLanguage();
   const [visualizer, setVisualizer] = useState(false);
   const { update, check, dismiss } = useWindowsUpdate();
   const project = useProjectStore((s) => s.project);
@@ -120,8 +123,8 @@ export function TopBar() {
         <div className="flex shrink-0 items-center gap-2 pr-0.5">
           <button
             type="button"
-            title="Быстрый старт и шаблоны"
-            aria-label="Быстрый старт"
+            title={t("Быстрый старт и шаблоны")}
+            aria-label={t("Быстрый старт")}
             className="group relative h-8 w-8 shrink-0 rounded-lg"
             onClick={() => useUIStore.getState().setWelcomeOpen(!useUIStore.getState().welcomeOpen)}
           >
@@ -136,32 +139,32 @@ export function TopBar() {
             type="text"
             value={project.name}
             onChange={(e) => setProjectName(e.target.value)}
-            title="Название твоего трека"
-            aria-label="Название проекта"
+            title={t("Название твоего трека")}
+            aria-label={t("Название проекта")}
             className="w-24 rounded-lg border border-line bg-bg px-2.5 py-1.5 text-sm font-medium text-ink focus:border-accent xl:w-32"
           />
           {dirty && (
             <span
-              title="Есть несохранённые изменения"
+              title={t("Есть несохранённые изменения")}
               className="absolute right-2 h-2 w-2 rounded-full bg-track-sfx"
             />
           )}
         </div>
 
         <div className="flex items-center gap-1">
-          <IconButton tip="Новый проект" className="px-2" onClick={() => void createNewProject()}>
+          <IconButton tip={t("Новый проект")} className="px-2" onClick={() => void createNewProject()}>
             <FilePlus size={16} />
           </IconButton>
-          <IconButton tip="Открыть проект (.bcut) — Ctrl+O" className="px-2" onClick={() => void openProjectFromDisk()}>
+          <IconButton tip={t("Открыть проект (.bcut) — Ctrl+O")} className="px-2" onClick={() => void openProjectFromDisk()}>
             <FolderOpen size={16} />
           </IconButton>
-          <IconButton tip="Сохранить проект — Ctrl+S" className="px-2" onClick={() => void saveCurrentProject(false)}>
+          <IconButton tip={t("Сохранить проект — Ctrl+S")} className="px-2" onClick={() => void saveCurrentProject(false)}>
             <Save size={16} />
           </IconButton>
-          <IconButton tip="Отменить (Ctrl+Z)" className="px-2" disabled={!canUndo} onClick={undo}>
+          <IconButton tip={t("Отменить (Ctrl+Z)")} className="px-2" disabled={!canUndo} onClick={undo}>
             <Undo2 size={16} />
           </IconButton>
-          <IconButton tip="Повторить (Ctrl+Shift+Z / Ctrl+Y)" className="px-2" disabled={!canRedo} onClick={redo}>
+          <IconButton tip={t("Повторить (Ctrl+Shift+Z / Ctrl+Y)")} className="px-2" disabled={!canRedo} onClick={redo}>
             <Redo2 size={16} />
           </IconButton>
         </div>
@@ -170,18 +173,18 @@ export function TopBar() {
       <div className="flex shrink-0 items-center gap-1.5 xl:gap-2">
         <div className="flex items-center gap-1 rounded-xl bg-bg p-1">
           <IconButton
-            tip={status === 'playing' ? 'Пауза (Пробел)' : 'Играть (Пробел)'}
+            tip={status === 'playing' ? t('Пауза (Пробел)') : t('Играть (Пробел)')}
             active={status === 'playing'}
             className="h-8 px-3"
             onClick={() => (status === 'playing' ? transportPause() : void transportPlay())}
           >
             {status === 'playing' ? <Pause size={16} /> : <Play size={16} />}
           </IconButton>
-          <IconButton tip="Стоп и в начало" className="h-8 px-2.5" onClick={transportStop}>
+          <IconButton tip={t("Стоп и в начало")} className="h-8 px-2.5" onClick={transportStop}>
             <Square size={15} />
           </IconButton>
           <IconButton
-            tip="Повтор участка (Loop)"
+            tip={t("Повтор участка (Loop)")}
             active={loop.enabled}
             className="h-8 px-2.5"
             onClick={toggleLoop}
@@ -189,7 +192,7 @@ export function TopBar() {
             <Repeat size={15} />
           </IconButton>
           <IconButton
-            tip="Метроном (щёлкает в ритм)"
+            tip={t("Метроном (щёлкает в ритм)")}
             active={metronomeEnabled}
             className="h-8 px-2.5"
             onClick={toggleMetronome}
@@ -200,25 +203,25 @@ export function TopBar() {
         </div>
 
         <div className="flex items-center gap-1 rounded-xl bg-bg px-2 py-1">
-          <span className="hidden text-xs text-mute xl:inline">Темп</span>
+          <span className="hidden text-xs text-mute xl:inline">{t("Темп")}</span>
           <input
             type="number"
             min={MIN_BPM}
             max={MAX_BPM}
             value={project.bpm}
             onChange={(e) => setBpm(Number(e.target.value) || 120)}
-            title="Скорость трека в ударах в минуту (BPM)"
-            aria-label="Темп BPM"
+            title={t("Скорость трека в ударах в минуту (BPM)")}
+            aria-label={t("Темп BPM")}
             className="w-14 rounded bg-panel2 px-1.5 py-1 text-center font-mono text-sm font-semibold text-ink"
           />
-          <IconButton tip="Кликай в ритм, чтобы настучать нужный темп" className="h-7 px-2 text-xs" onClick={handleTapTempo}>
+          <IconButton tip={t("Кликай в ритм, чтобы настучать нужный темп")} className="h-7 px-2 text-xs" onClick={handleTapTempo}>
             <Hand size={14} />
-            <span className="hidden 2xl:inline">Настучать</span>
+            <span className="hidden 2xl:inline">{t("Настучать")}</span>
           </IconButton>
         </div>
 
-        <label className="flex items-center gap-1.5 rounded-xl bg-bg px-2.5 py-1" title="Общее настроение трека — синтезатор и автотюн подстроятся под него">
-          <span className="hidden text-xs text-mute 2xl:inline">Настроение</span>
+        <label className="flex items-center gap-1.5 rounded-xl bg-bg px-2.5 py-1" title={t("Общее настроение трека — синтезатор и автотюн подстроятся под него")}>
+          <span className="hidden text-xs text-mute 2xl:inline">{t("Настроение")}</span>
           <select
             value={scaleKey}
             onChange={(e) => {
@@ -238,16 +241,16 @@ export function TopBar() {
       </div>
 
       <div className="flex shrink-0 items-center gap-1">
-        <IconButton tip="Показать / скрыть библиотеку звуков" active={libraryOpen} className="h-9 px-2" onClick={() => setLibraryOpen(!libraryOpen)}>
+        <IconButton tip={t("Показать / скрыть библиотеку звуков")} active={libraryOpen} className="h-9 px-2" onClick={() => setLibraryOpen(!libraryOpen)}>
           <PanelLeft size={15} />
         </IconButton>
-        <IconButton tip="Показать / скрыть видео-монитор" active={videoPanelOpen} className="h-9 px-2" onClick={() => setVideoPanelOpen(!videoPanelOpen)}>
+        <IconButton tip={t("Показать / скрыть видео-монитор")} active={videoPanelOpen} className="h-9 px-2" onClick={() => setVideoPanelOpen(!videoPanelOpen)}>
           <Film size={15} />
         </IconButton>
         <PeakMeter />
             <button
           type="button"
-          aria-label="AutoComposer" title="BeatCut AutoComposer — автоматически сочинить трек, вариацию или сопровождение"
+          aria-label="AutoComposer" title={t("BeatCut AutoComposer — автоматически сочинить трек, вариацию или сопровождение")}
           onClick={() => openComposer()}
           className="flex h-8 items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/15 px-2.5 text-xs font-bold text-accent hover:bg-accent/25"
         >
@@ -273,7 +276,7 @@ export function TopBar() {
             aria-disabled={exporting}
           >
             <Download size={15} />
-            <span>{exporting ? 'Собираю…' : 'Экспорт'}</span>
+            <span>{exporting ? t('Собираю…') : t('Экспорт')}</span>
             <ChevronDown size={13} />
           </summary>
           <div className="absolute right-0 top-11 z-[60] grid w-56 gap-1 rounded-xl border border-line bg-panel2 p-1.5 shadow-clip">
@@ -288,12 +291,12 @@ export function TopBar() {
                 }}
                 className="rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-ink hover:bg-line"
               >
-                Экспорт {format.toUpperCase()} (весь трек)
+                {t("Экспорт")} {format.toUpperCase()} {t("(весь трек)")}
               </button>
             ))}
             <button type="button" className="rounded-lg px-2.5 py-2 text-left text-xs font-semibold hover:bg-line" disabled={exporting}
               onClick={() => { if (exportMenu.current) exportMenu.current.open = false; openStems(); }}>
-              Дорожки WAV в ZIP
+              {t("Дорожки WAV в ZIP")}
             </button>
             {loop.enabled && (
               <button
@@ -305,7 +308,7 @@ export function TopBar() {
                 }}
                 className="rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-track-jam hover:bg-line"
               >
-                Экспорт только петли (Loop)
+                {t("Экспорт только петли (Loop)")}
               </button>
             )}
             <button
@@ -317,12 +320,12 @@ export function TopBar() {
               }}
               className="rounded-lg border-t border-line px-2.5 py-2 text-left text-xs font-semibold text-track-sfx hover:bg-line"
             >
-              Экспорт видео MP4 (со звуком)
+              {t("Экспорт видео MP4 (со звуком)")}
             </button>
             <button type="button" className="rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-emerald-300 hover:bg-line" disabled={exporting}
-              title="Мягкое сжатие и выравнивание громкости до −14 LUFS с ограничением пиков"
+              title={t("Мягкое сжатие и выравнивание громкости до −14 LUFS с ограничением пиков")}
               onClick={() => { if (exportMenu.current) exportMenu.current.open = false; void exportProjectAudio(useUIStore.getState().preferredExport, false, true); }}>
-              Мягкий мастер · {useUIStore.getState().preferredExport.toUpperCase()}
+              {t("Мягкий мастер ·")} {useUIStore.getState().preferredExport.toUpperCase()}
             </button>
             <button
               type="button"
@@ -333,14 +336,14 @@ export function TopBar() {
               }}
               className="rounded-lg border-t border-line px-2.5 py-2 text-left text-xs font-semibold hover:bg-line disabled:opacity-50"
             >
-              Упаковать проект в ZIP
+              {t("Упаковать проект в ZIP")}
             </button>
           </div>
         </details>
-        <IconButton tip="Визуализация звука" aria-label="Визуализация звука" onClick={() => setVisualizer(true)} className="text-accent">
-          <AudioLines size={17} /><span className="hidden 2xl:inline">Визуализация</span>
+        <IconButton tip={t("Визуализация звука")} aria-label={t("Визуализация звука")} onClick={() => setVisualizer(true)} className="text-accent">
+          <AudioLines size={17} /><span className="hidden 2xl:inline">{t("Визуализация")}</span>
         </IconButton>
-        <IconButton aria-label="Продюсер" tip="Продюсер · Ctrl+Shift+P" className="text-accent" onClick={()=>window.dispatchEvent(new Event('beatcut:producer'))}><Bot size={18}/></IconButton>
+        <IconButton aria-label={t("Продюсер")} tip={t("Продюсер · Ctrl+Shift+P")} className="text-accent" onClick={()=>window.dispatchEvent(new Event('beatcut:producer'))}><Bot size={18}/></IconButton>
         <SettingsMenu />
         <QuickStart onCheckUpdate={() => void check(true)} />
       </div>
