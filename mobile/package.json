@@ -1,12 +1,13 @@
 {
   "name": "beatcut-mobile-core",
-  "version": "4.1.0",
+  "version": "6.1.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "typecheck": "tsc --noEmit",
     "test:rotation": "node tools/test-rotation.mjs",
+    "test:languages": "node tools/test-languages.mjs",
     "test:video": "node tools/test-video.mjs",
     "test:samples": "node tools/test-samples.mjs",
     "test:gemini": "node tools/test-openrouter.mjs Gemini",

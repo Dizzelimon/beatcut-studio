@@ -1,3 +1,4 @@
+import { t } from './language';
 import { AudioEngine } from '@audio/AudioEngine';
 import { useEffect, useRef, useState } from 'react';
 import type { MobileSession } from '../core/session';
@@ -78,23 +79,23 @@ export function VoiceRecorder({ session, disabled, run, onSketch }: { onSketch?:
   };
 
   return <details className="panel project-panel">
-    <summary>Микрофон</summary>
-    <p className="muted">Запиши фразу, прослушай дубль и добавь его на дорожку.</p>
+    <summary>{t("Микрофон")}</summary>
+    <p className="muted">{t("Запиши фразу, прослушай дубль и добавь его на дорожку.")}</p>
     {micError && <p role="alert" className="notice failure">{micError}</p>}
     <div className="toolbar">
       {status === 'recording' ? <button className="danger" onClick={() => {
         if (recorder.current?.state !== 'recording') return;
         setStatus('saving'); recorder.current.stop();
-      }}>Остановить запись</button> : <button className="secondary" disabled={disabled || status !== 'idle'}
-        onClick={() => void start()}>{status === 'permission' ? 'Запрашиваю микрофон…' : take ? 'Перезаписать' : 'Записать голос'}</button>}
+      }}>{t("Остановить запись")}</button> : <button className="secondary" disabled={disabled || status !== 'idle'}
+        onClick={() => void start()}>{status === 'permission' ? t('Запрашиваю микрофон…') : take ? 'Перезаписать' : 'Записать голос'}</button>}
       {take && onSketch && <button className="primary" disabled={disabled} onClick={() => void run(async () =>
-        onSketch(await AudioEngine.instance.decode(new Uint8Array(await take.arrayBuffer()))))}>Разобрать запись</button>}
+        onSketch(await AudioEngine.instance.decode(new Uint8Array(await take.arrayBuffer()))))}>{t("Разобрать запись")}</button>}
       {take && !onSketch && <button className="primary" disabled={disabled} onClick={() => void run(async () => {
         const asset = await session.importSound(take, true);
         setTake(null);
         return `«${asset.name}» добавлена на дорожку «Голос».`;
-      })}>Голос в проект</button>}
+      })}>{t("Голос в проект")}</button>}
     </div>
-    {url && <audio controls controlsList="nodownload" src={url} aria-label="Прослушать дубль" />}
+    {url && <audio controls controlsList="nodownload" src={url} aria-label={t("Прослушать дубль")} />}
   </details>;
 }

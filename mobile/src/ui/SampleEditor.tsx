@@ -34,13 +34,13 @@ export function SampleEditor({ patch, update, session, run }: {
   return <>
     {id && <details>
       <summary>{translate('Своя волна, гранулы и нарезка')}</summary>
-      <Slider label="Позиция в сэмпле" value={position} onValue={setPosition} />
-      <Slider label="Зерно · мс" min={15} max={200} step={1} value={grain} onValue={setGrain} />
+      <Slider label={translate("Позиция в сэмпле")} value={position} onValue={setPosition} />
+      <Slider label={translate("Зерно · мс")} min={15} max={200} step={1} value={grain} onValue={setGrain} />
       <div className="toolbar">
         <button type="button" onClick={() => process('wave')}>{translate('Извлечь волну')}</button>
         <button type="button" onClick={() => process('grains')}>{translate('Гранулы в библиотеку')}</button>
       </div>
-      <NumberField label="Фрагменты" value={count} min={2} max={16} step={1} onValue={v => setCount(Math.round(v))} />
+      <NumberField label={translate("Фрагменты")} value={count} min={2} max={16} step={1} onValue={v => setCount(Math.round(v))} />
       <label className="check-line"><input type="checkbox" checked={grid} onChange={e => setGrid(e.target.checked)} />{translate('Ровная сетка')}</label>
       <div className="toolbar">
         <button onClick={() => process('slice')}>{translate('Нарезать в копии')}</button>
@@ -50,19 +50,19 @@ export function SampleEditor({ patch, update, session, run }: {
     {patch.wavetable && <button onClick={() => update({ wavetable: undefined, sampleLevel: 1 })}>{translate('Убрать свою волну')}</button>}
     <details>
       <summary>{translate('Слои по силе нажатия')} · {zones.length}</summary>
-      <p className="muted">Звучит первый подходящий слой. Вне диапазона играет основной тембр.</p>
+      <p className="muted">{translate("Звучит первый подходящий слой. Вне диапазона играет основной тембр.")}</p>
       {zones.map((zone, i) => {
         const edit = (changes: Partial<typeof zone>) => update({ zones: zones.map((z, j) => j === i ? { ...z, ...changes } : z) });
         return <fieldset key={i}>
           <label>{translate('Сэмпл')}<select value={zone.assetId} onChange={e => edit({ assetId: e.target.value, root: session.tuneSample(e.target.value) ?? 60 })}>
             {project.assets.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select></label>
-          <NumberField label="Основная нота" min={0} max={127} step={1} value={zone.root} onValue={root => edit({ root })} />
+          <NumberField label={translate("Основная нота")} min={0} max={127} step={1} value={zone.root} onValue={root => edit({ root })} />
           <div className="fields">
-            <NumberField label="От MIDI" min={0} max={zone.high} step={1} value={zone.low} onValue={low => edit({ low })} />
-            <NumberField label="До MIDI" min={zone.low} max={127} step={1} value={zone.high} onValue={high => edit({ high })} />
-            <NumberField label="Сила от" min={0} max={zone.maxVelocity} step={.01} value={zone.minVelocity} onValue={minVelocity => edit({ minVelocity })} />
-            <NumberField label="Сила до" min={zone.minVelocity} max={1} step={.01} value={zone.maxVelocity} onValue={maxVelocity => edit({ maxVelocity })} />
+            <NumberField label={translate("От MIDI")} min={0} max={zone.high} step={1} value={zone.low} onValue={low => edit({ low })} />
+            <NumberField label={translate("До MIDI")} min={zone.low} max={127} step={1} value={zone.high} onValue={high => edit({ high })} />
+            <NumberField label={translate("Сила от")} min={0} max={zone.maxVelocity} step={.01} value={zone.minVelocity} onValue={minVelocity => edit({ minVelocity })} />
+            <NumberField label={translate("Сила до")} min={zone.minVelocity} max={1} step={.01} value={zone.maxVelocity} onValue={maxVelocity => edit({ maxVelocity })} />
           </div>
           <button onClick={() => update({ zones: zones.filter((_, j) => i !== j) })}>{translate('Удалить слой')}</button>
         </fieldset>;
@@ -77,10 +77,10 @@ export function SampleEditor({ patch, update, session, run }: {
         const edit = (changes: Partial<Modulation>) => update({ modulations: mods.map((m, j) => j === i ? { ...m, ...changes } : m) });
         return <fieldset key={i}>
           <label>{translate('Цель')}<select value={mod.target} onChange={e => edit({ target: e.target.value as Modulation['target'] })}>
-            <option value="filter">Фильтр</option><option value="pitch">Тон</option><option value="volume">Громкость</option>
+            <option value="filter">{translate("Фильтр")}</option><option value="pitch">{translate("Тон")}</option><option value="volume">{translate("Громкость")}</option>
           </select></label>
-          <NumberField label="Частота · Гц" min={.05} max={16} value={mod.rate} onValue={rate => edit({ rate })} />
-          <Slider label="Глубина" value={mod.depth} onValue={depth => edit({ depth })} />
+          <NumberField label={translate("Частота · Гц")} min={.05} max={16} value={mod.rate} onValue={rate => edit({ rate })} />
+          <Slider label={translate("Глубина")} value={mod.depth} onValue={depth => edit({ depth })} />
           <button onClick={() => update({ modulations: mods.filter((_, j) => i !== j) })}>{translate('Убрать LFO')}</button>
         </fieldset>;
       })}

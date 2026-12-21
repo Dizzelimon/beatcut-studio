@@ -1,3 +1,4 @@
+import { t } from './language';
 import { PRO_BANK_LIBRARY } from '@pro/soundBanks';
 import { useState } from 'react';
 import { Dices, Download, Grid3X3, Play, Plus, Sparkles } from 'lucide-react';
@@ -55,7 +56,7 @@ export function MobileSoundForge({ session, run }: { session: MobileSession; run
   return (
     <section style={{ display: 'flex', flexDirection: 'column', gap: '.75rem', padding: '.5rem' }}>
       <header className="section-heading">
-        <h1><Sparkles size={18} style={{ display: 'inline', verticalAlign: '-3px', marginRight: 6 }} />Генератор звуков (Pro Sound Library)</h1>
+        <h1><Sparkles size={18} style={{ display: 'inline', verticalAlign: '-3px', marginRight: 6 }} />{t("Генератор звуков (Pro Sound Library)")}</h1>
       </header>
 
       {/* Выбор типа звука */}
@@ -82,7 +83,7 @@ export function MobileSoundForge({ session, run }: { session: MobileSession; run
             void preview(next);
           }}
         >
-          <Dices size={14} style={{ display: 'inline', marginRight: 4 }} />Мутация
+          <Dices size={14} style={{ display: 'inline', marginRight: 4 }} />{t("Мутация")}
         </button>
       </div>
 
@@ -100,14 +101,14 @@ export function MobileSoundForge({ session, run }: { session: MobileSession; run
 
       {/* Действия */}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '.4rem' }}>
-        <button type="button" className="primary" onClick={() => void preview()}><Play size={14} /> Слушать</button>
-        <button type="button" onClick={() => void sendTo('timeline')}><Plus size={14} /> В дорожку</button>
-        <button type="button" onClick={() => void sendTo('pads')}><Grid3X3 size={14} /> В джампады</button>
-        <button type="button" onClick={() => void sendTo('library')}>В библиотеку</button>
+        <button type="button" className="primary" onClick={() => void preview()}><Play size={14} /> {t("Слушать")}</button>
+        <button type="button" onClick={() => void sendTo('timeline')}><Plus size={14} /> {t("В дорожку")}</button>
+        <button type="button" onClick={() => void sendTo('pads')}><Grid3X3 size={14} /> {t("В джампады")}</button>
+        <button type="button" onClick={() => void sendTo('library')}>{t("В библиотеку")}</button>
         <button type="button" onClick={() => void exportWav()}><Download size={14} /> WAV</button>
       </div>
 
-      <input aria-label="Поиск пресета" placeholder="Поиск пресета в банке" value={query} onChange={(event) => setQuery(event.target.value)} />
+      <input aria-label={t("Поиск пресета")} placeholder={t("Поиск пресета в банке")} value={query} onChange={(event) => setQuery(event.target.value)} />
       <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: '.5rem', padding: '.7rem' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '.3rem' }}>
           {SOUND_FORGE_CATEGORIES.map((cat) => (

@@ -177,7 +177,7 @@ export function OpenRouterProducer({ session, visible, disabled, run }: {
           refresh();
         }}>{t('Остановить')}</button>}
       </div>}
-      {cooldown && <small>{t('Локальная пауза')} · {Math.ceil(status!.retry / 1000)} с</small>}
+      {cooldown && <small>{t('Локальная пауза')} · {Math.ceil(status!.retry / 1000)} {t("с")}</small>}
     </>}
     {problem && <p role="alert">{t((direct ? directErrors[problem] : undefined) ?? errors[problem] ?? 'Запрос не выполнен. Попробуй другую бесплатную модель.')}</p>}
     {draft && notes && note && <>

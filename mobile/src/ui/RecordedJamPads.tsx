@@ -1,3 +1,4 @@
+import { t } from './language';
 import { useEffect, useRef, useState } from 'react';
 import { Pause, Play, Plus, X } from 'lucide-react';
 import { JAM_BANK_SLOTS, LIVE_ARRANGEMENTS } from '@audio/RecordedSounds';
@@ -25,8 +26,8 @@ export function RecordedJamBank({ session, state, disabled, run }: JamProps) {
   const hasPads = state.project.jamPads.slice(0, 8).some(({ assetId }) => assetId);
 
   return (
-    <section className="panel project-panel jam-bank" aria-label="Готовый набор пэдов">
-      <label>Готовый набор<select value={kitId} disabled={disabled} onChange={(event) => {
+    <section className="panel project-panel jam-bank" aria-label={t("Готовый набор пэдов")}>
+      <label>{t("Готовый набор")}<select value={kitId} disabled={disabled} onChange={(event) => {
         setKitId(event.target.value); setConfirm(false);
       }}><BankOptions /></select></label>
       <div className="toolbar">
@@ -40,8 +41,8 @@ export function RecordedJamBank({ session, state, disabled, run }: JamProps) {
             await session.loadRecordedJamBank(kit, replace);
             return `«${kit.name}» на пэдах. Запусти бит, бас и мелодию.`;
           });
-        }}>{hasPads && confirm ? 'Заменить звуки на 8 пэдах' : 'Загрузить на пэды'}</button>
-        {confirm && <button type="button" className="secondary" onClick={() => setConfirm(false)}>Отмена</button>}
+        }}>{hasPads && confirm ? t('Заменить звуки на 8 пэдах') : t('Загрузить на пэды')}</button>
+        {confirm && <button type="button" className="secondary" onClick={() => setConfirm(false)}>{t("Отмена")}</button>}
       </div>
     </section>
   );
@@ -66,15 +67,15 @@ export function JamSoundPicker({ session, state, disabled, run, pad, onClose }: 
   return (
     <dialog ref={dialog} className="jam-sound-picker" aria-labelledby="jam-sound-title" onClose={onClose}>
       <header className="section-heading jam-picker-header">
-        <h2 id="jam-sound-title">Звук для пэда «{pad.label}»</h2>
-        <button type="button" className="icon-button" aria-label="Закрыть выбор звука" onClick={() => dialog.current?.close()}><X size={19} /></button>
+        <h2 id="jam-sound-title">{t("Звук для пэда «")}{pad.label}»</h2>
+        <button type="button" className="icon-button" aria-label={t("Закрыть выбор звука")} onClick={() => dialog.current?.close()}><X size={19} /></button>
       </header>
       <div className="project-panel jam-picker-body">
         <div className="pack-switch">
           <button type="button" className="secondary" aria-pressed={tab === 'loops'}
-            onClick={() => { stopPreview(); setTab('loops'); }}>Готовые лупы</button>
+            onClick={() => { stopPreview(); setTab('loops'); }}>{t("Готовые лупы")}</button>
           <button type="button" className="secondary" aria-pressed={tab === 'sounds'}
-            onClick={() => { stopPreview(); setTab('sounds'); }}>Пакеты звуков</button>
+            onClick={() => { stopPreview(); setTab('sounds'); }}>{t("Пакеты звуков")}</button>
         </div>
         {tab === 'sounds' ? <RecordedSoundList session={session} state={state} disabled={disabled} run={run}
           addLabel="На пэд" onAdd={async (sound) => {
@@ -82,7 +83,7 @@ export function JamSoundPicker({ session, state, disabled, run, pad, onClose }: 
             dialog.current?.close();
             return `«${sound.name}» назначен на пэд.`;
           }} /> : <>
-          <label>Набор лупов<select value={kitId} onChange={(event) => {
+          <label>{t("Набор лупов")}<select value={kitId} onChange={(event) => {
             stopPreview(); setKitId(event.target.value);
           }}><BankOptions /></select></label>
           {JAM_BANK_SLOTS.map((slot) => {
@@ -100,7 +101,7 @@ export function JamSoundPicker({ session, state, disabled, run, pad, onClose }: 
                     await session.assignRecordedJamLoop(pad.id, kit, slot);
                     dialog.current?.close();
                     return `«${slot.label}» назначен на пэд.`;
-                  })}><Plus size={16} /> На пэд</button>
+                  })}><Plus size={16} /> {t("На пэд")}</button>
                 </div>
               </article>
             );

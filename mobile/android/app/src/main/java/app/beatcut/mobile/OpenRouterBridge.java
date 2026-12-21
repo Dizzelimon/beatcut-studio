@@ -24,6 +24,7 @@ import org.json.JSONObject;
 
 final class OpenRouterBridge {
     private final Activity activity;
+    private final InterfaceLanguage lang;
     private final OpenRouterVault vault;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -34,8 +35,9 @@ final class OpenRouterBridge {
     private List<String> models = new ArrayList<>();
     private boolean closed;
 
-    OpenRouterBridge(Activity activity) {
+    OpenRouterBridge(Activity activity, InterfaceLanguage lang) {
         this.activity = activity;
+        this.lang = lang;
         vault = new OpenRouterVault(activity);
     }
 
@@ -73,7 +75,7 @@ final class OpenRouterBridge {
         ui.post(() -> {
             if (!activity.isDestroyed()) {
                 try { open("https://openrouter.ai/settings/keys"); }
-                catch (RuntimeException ignored) { android.widget.Toast.makeText(activity, "Нет браузера", 0).show(); }
+                catch (RuntimeException ignored) { android.widget.Toast.makeText(activity, lang.text("Нет браузера", "No browser available", "No hay navegador disponible"), 0).show(); }
             }
         });
     }
@@ -100,15 +102,15 @@ final class OpenRouterBridge {
             field.setSaveEnabled(false);
             if (Build.VERSION.SDK_INT >= 26) field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
             dialog = new AlertDialog.Builder(activity).setTitle("OpenRouter")
-                .setMessage(oauth ? "Вставь одноразовый код из браузера в течение 10 минут. Пароль здесь не нужен."
-                    : "Вставь личный API-ключ OpenRouter. Он будет зашифрован на устройстве.")
+                .setMessage(oauth ? lang.text("Вставь одноразовый код из браузера в течение 10 минут. Пароль здесь не нужен.", "Paste the one-time browser code within 10 minutes. You do not need a password here.", "Pega el código de un solo uso del navegador en 10 minutos. Aquí no necesitas contraseña.")
+                    : lang.text("Вставь личный API-ключ OpenRouter. Он будет зашифрован на устройстве.", "Paste your OpenRouter API key. It will be encrypted on this device.", "Pega tu clave API de OpenRouter. Se cifrará en este dispositivo."))
                 .setView(field)
-                .setPositiveButton("Подключить", (d, which) -> {
+                .setPositiveButton(lang.text("Подключить", "Connect", "Conectar"), (d, which) -> {
                     String input = field.getText().toString().trim();
                     field.setText("");
                     verify(task, login, input);
                 })
-                .setNegativeButton("Отмена", (d, which) -> stop(task, "cancelled"))
+                .setNegativeButton(lang.text("Отмена", "Cancel", "Cancelar"), (d, which) -> stop(task, "cancelled"))
                 .setOnCancelListener(d -> stop(task, "cancelled")).create();
             dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
             dialog.show();

@@ -81,7 +81,7 @@ export function ComposerInputs({ session, config, update, run, disabled, onOpenP
           })}>{[translate('Взять грув'), translate('Взять тембр'), translate('Взять форму')][i]}</button>)}
       </div>
       {config.reference && <button onClick={() => update({ reference: undefined, followGroove: false, followTone: false, followForm: false })}>
-        Сбросить референсы</button>}
+        {translate("Сбросить референсы")}</button>}
       <label>{translate('MIDI с таймлайна')}<select value="" onChange={event => {
         const id = event.target.value;
         void run(async () => {
@@ -89,7 +89,7 @@ export function ComposerInputs({ session, config, update, run, disabled, onOpenP
           if (clip) update({ guide: guideFromClip(clip, project), sourcePatch: sequence.patch, bpm: project.bpm, extend: true });
         });
       }}>
-        <option value="">Выбери клип</option>
+        <option value="">{translate("Выбери клип")}</option>
         {project.tracks.flatMap(t => t.clips).filter(c => c.midiData).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
       </select></label>
       {!!guide.length && <>
@@ -119,13 +119,13 @@ export function ComposerInputs({ session, config, update, run, disabled, onOpenP
         <button onClick={() => update({ sourceBeat: structuredClone(project.beatPatterns[activePatternIndex]), bpm: project.bpm, skipIntro: true })}>{translate('Взять текущий бит')}</button>
       </div>
       {config.sourceBeat && <>
-        <p>Паттерн «{config.sourceBeat.name}» войдёт в аранжировку.</p>
+        <p>{translate("Паттерн «")}{config.sourceBeat.name}{translate("» войдёт в аранжировку.")}</p>
         <div className="toolbar">
           <button onClick={() => void run(async () => {
             if (config.sourceBeat) session.addSketchBeat(config.sourceBeat);
             return 'Паттерн добавлен в биты.';
           })}>{translate('Сохранить паттерн')}</button>
-          <button onClick={() => { setTaps([]); update({ sourceBeat: undefined, skipIntro: false }); }}>Сбросить ритм</button>
+          <button onClick={() => { setTaps([]); update({ sourceBeat: undefined, skipIntro: false }); }}>{translate("Сбросить ритм")}</button>
         </div>
       </>}
     </fieldset>

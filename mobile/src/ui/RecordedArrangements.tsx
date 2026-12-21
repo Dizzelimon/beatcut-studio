@@ -1,3 +1,4 @@
+import { t } from './language';
 import { useState } from 'react';
 import { ArrowDownToLine, Pause, Play } from 'lucide-react';
 import { BEAT_GENRES, type BeatGenre } from '@audio/BeatCatalog';
@@ -11,12 +12,12 @@ export function RecordedArrangements({ session, state, disabled, run, onAdded }:
   const [genre, setGenre] = useState<BeatGenre | 'all'>('all');
 
   return (
-    <section className="panel project-panel" aria-label="Готовые аранжировки">
-      <label>Жанр аранжировки<select value={genre} onChange={(event) => setGenre(event.target.value as BeatGenre | 'all')}>
-        <option value="all">Все жанры</option>
+    <section className="panel project-panel" aria-label={t("Готовые аранжировки")}>
+      <label>{t("Жанр аранжировки")}<select value={genre} onChange={(event) => setGenre(event.target.value as BeatGenre | 'all')}>
+        <option value="all">{t("Все жанры")}</option>
         {BEAT_GENRES.map((value) => <option key={value}>{value}</option>)}
       </select></label>
-      <p className="muted">Вступление, основная часть и перебивка на пяти редактируемых дорожках.</p>
+      <p className="muted">{t("Вступление, основная часть и перебивка на пяти редактируемых дорожках.")}</p>
       {LIVE_ARRANGEMENTS.filter(({ preset }) => genre === 'all' || preset.genre === genre).map((kit) => {
         const playing = state.previewId === 'arrangement-preview:' + kit.id;
         return (
@@ -31,7 +32,7 @@ export function RecordedArrangements({ session, state, disabled, run, onAdded }:
                 if (playing) session.stop();
                 onAdded(await session.addRecordedArrangement(kit));
                 return `«${kit.name}» добавлен на пять дорожек.`;
-              })}><ArrowDownToLine size={16} /> В дорожки</button>
+              })}><ArrowDownToLine size={16} /> {t("В дорожки")}</button>
             </div>
           </article>
         );

@@ -344,17 +344,17 @@ export function InstrumentPanel({
 
   return <div className="mobile-instrument-content" ref={root}
     onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) releaseAll(); }}>
-    <section className="panel project-panel" aria-label="Инструмент">
+    <section className="panel project-panel" aria-label={translate("Инструмент")}>
       <div className="fields">
-        <label>Пресет<select aria-label="Пресет инструмента" value="" disabled={disabled} onChange={(e) => setPreset(Number(e.target.value))}>
-          <option value="" disabled>Выбрать тембр</option>
+        <label>{translate("Пресет")}<select aria-label={translate("Пресет инструмента")} value="" disabled={disabled} onChange={(e) => setPreset(Number(e.target.value))}>
+          <option value="" disabled>{translate("Выбрать тембр")}</option>
           {INSTRUMENT_PRESETS.map(({ name }, index) => <option key={name} value={index}>{name}</option>)}
         </select></label>
-        <label>Название<input value={sequence.name} disabled={disabled} maxLength={80}
+        <label>{translate("Название")}<input value={sequence.name} disabled={disabled} maxLength={80}
           onChange={(e) => setSequence({ ...sequence, name: e.target.value })} /></label>
       </div>
       <div className="toolbar">
-        <input hidden ref={midiFile} type="file" accept=".mid,.midi,audio/midi,audio/x-midi" aria-label="Файл MIDI"
+        <input hidden ref={midiFile} type="file" accept=".mid,.midi,audio/midi,audio/x-midi" aria-label={translate("Файл MIDI")}
           onChange={event => {
             const file = event.currentTarget.files?.[0];
             event.currentTarget.value = '';
@@ -372,22 +372,22 @@ export function InstrumentPanel({
             });
           }} />
         <button className="secondary" disabled={disabled} onClick={() => midiFile.current?.click()}>{translate('Импорт MIDI')}</button>
-        <button className="secondary" disabled={disabled} onClick={example}>Пример</button>
-        <label style={{ minWidth: 130 }}><select aria-label="Штамп аккордов" value="" disabled={disabled}
+        <button className="secondary" disabled={disabled} onClick={example}>{translate("Пример")}</button>
+        <label style={{ minWidth: 130 }}><select aria-label={translate("Штамп аккордов")} value="" disabled={disabled}
           onChange={(e) => stampChords(e.target.value as 'triad' | 'seventh' | 'arp')}>
-          <option value="" disabled>Штамп аккордов…</option>
-          <option value="triad">Аккорды</option>
-          <option value="seventh">Септаккорды (лоу-фай)</option>
-          <option value="arp">Арпеджио</option>
+          <option value="" disabled>{translate("Штамп аккордов…")}</option>
+          <option value="triad">{translate("Аккорды")}</option>
+          <option value="seventh">{translate("Септаккорды (лоу-фай)")}</option>
+          <option value="arp">{translate("Арпеджио")}</option>
         </select></label>
         <button type="button" className="secondary" aria-pressed={scaleLock}
-          onClick={() => setScaleLock((v) => !v)}><Lock size={15} /> Только в тон</button>
+          onClick={() => setScaleLock((v) => !v)}><Lock size={15} /> {translate("Только в тон")}</button>
         <button className="primary" disabled={disabled || !sequence.notes.length}
           onClick={() => void run(() => session.previewInstrument(sequence))}>
           {previewId === 'instrument' ? <Square size={16} /> : <Play size={16} />}
-          {previewId === 'instrument' ? 'Стоп' : 'Слушать мелодию'}
+          {previewId === 'instrument' ? translate('Стоп') : translate('Слушать мелодию')}
         </button>
-        <button className="secondary" disabled={disabled || !sequence.notes.length} onClick={() => addToTrack()}><Plus size={16} /> В проект</button>
+        <button className="secondary" disabled={disabled || !sequence.notes.length} onClick={() => addToTrack()}><Plus size={16} /> {translate("В проект")}</button>
         {(clip?.midiData || selectedAsset?.instrument) && <button className="secondary" disabled={disabled} onClick={() => reopen(selected)}>{translate('Открыть ноты клипа')}</button>}
         {editing && findClip(project, editing) && <button className="secondary" disabled={disabled || !sequence.notes.length}
           onClick={() => addToTrack(editing)}>{translate('Обновить клип')}</button>}
@@ -399,9 +399,9 @@ export function InstrumentPanel({
       </div>
     </section>
 
-    <section className="panel project-panel" aria-label="Редактор нот">
-      <h2>Ноты</h2>
-      <p className="muted">Проведи пальцем по клавишам. Чтобы записать ноты, коснись сетки или включи кисть.</p>
+    <section className="panel project-panel" aria-label={translate("Редактор нот")}>
+      <h2>{translate("Ноты")}</h2>
+      <p className="muted">{translate("Проведи пальцем по клавишам. Чтобы записать ноты, коснись сетки или включи кисть.")}</p>
       <div className="toolbar">
         <button type="button" className="secondary" aria-pressed={tool === 'draw'} disabled={disabled}
           onClick={() => switchTool('draw')}>{translate('Рисовать ноты')}</button>
@@ -409,7 +409,7 @@ export function InstrumentPanel({
           onClick={() => switchTool('brush')}><Paintbrush size={15} /> {translate('Кисть')}</button>
         <button type="button" className="secondary" aria-pressed={tool === 'select'} disabled={disabled}
           onClick={() => switchTool('select')}>{translate('Выделение нот')}</button>
-        <button type="button" className="secondary" disabled={disabled} onClick={onImport}><Upload size={15} /> Добавить свой звук</button>
+        <button type="button" className="secondary" disabled={disabled} onClick={onImport}><Upload size={15} /> {translate("Добавить свой звук")}</button>
       </div>
       {tool === 'select' && <fieldset disabled={disabled}>
         <p className="muted" role="status">{translate('Выбрано нот')} · {selectedNotes.size}</p>
@@ -437,12 +437,12 @@ export function InstrumentPanel({
             .map((note) => ({ ...note, lengthSteps: Math.min(note.lengthSteps, end - note.startStep) })) });
         }}>{[...new Set([1, 2, 4, 8, 16, 32, 64, sequence.bars])].sort((a, b) => a - b).map((b) => <option key={b} value={b}>{b}</option>)}</select></label>
       </div>
-      {sequence.bars > 1 && <div className="toolbar" aria-label="Такт редактора">
-        <button type="button" className="secondary" disabled={bar <= 0} onClick={() => setBar((b) => Math.max(0, b - 1))}>« Пред.</button>
-        <span style={{ fontSize: '.82rem', fontWeight: 700, padding: '0 .4rem' }}>Такт {bar + 1} / {sequence.bars}</span>
-        <button type="button" className="secondary" disabled={bar >= sequence.bars - 1} onClick={() => setBar((b) => Math.min(sequence.bars - 1, b + 1))}>След. »</button>
+      {sequence.bars > 1 && <div className="toolbar" aria-label={translate("Такт редактора")}>
+        <button type="button" className="secondary" disabled={bar <= 0} onClick={() => setBar((b) => Math.max(0, b - 1))}>{translate("« Пред.")}</button>
+        <span style={{ fontSize: '.82rem', fontWeight: 700, padding: '0 .4rem' }}>{translate("Такт")} {bar + 1} / {sequence.bars}</span>
+        <button type="button" className="secondary" disabled={bar >= sequence.bars - 1} onClick={() => setBar((b) => Math.min(sequence.bars - 1, b + 1))}>{translate("След. »")}</button>
       </div>}
-      <div className={`piano-scroll ${brush ? 'piano-paint' : ''}`} aria-label="Сетка нот"
+      <div className={`piano-scroll ${brush ? 'piano-paint' : ''}`} aria-label={translate("Сетка нот")}
         onPointerDown={beginPaint} onPointerMove={movePaint} onPointerUp={endPaint} onPointerCancel={endPaint} onLostPointerCapture={endPaint}>
         <div className="piano-board">
           <div className="piano-row piano-header"><span />{Array.from({ length: STEPS_PER_BAR }, (_, index) =>
@@ -511,13 +511,13 @@ export function InstrumentPanel({
       </div>
       <fieldset disabled={disabled}>
         <div className="fields">
-          <label>Длина ноты<select value={chosen?.lengthSteps ?? noteLength} onChange={(e) => {
+          <label>{translate("Длина ноты")}<select value={chosen?.lengthSteps ?? noteLength} onChange={(e) => {
             const lengthSteps = Number(e.target.value);
             setNoteLength(lengthSteps);
             updateNote({ lengthSteps });
           }}>{[...new Set([...NOTE_LENGTHS, chosen?.lengthSteps ?? noteLength])].sort((a, b) => a - b)
-            .map((length) => <option value={length} key={length}>{length} шаг.</option>)}</select></label>
-          <Slider label="Сила ноты" min={0.05} value={chosen?.velocity ?? velocity} onValue={(value) => {
+            .map((length) => <option value={length} key={length}>{length} {translate("шаг.")}</option>)}</select></label>
+          <Slider label={translate("Сила ноты")} min={0.05} value={chosen?.velocity ?? velocity} onValue={(value) => {
             setVelocity(value);
             if (tool === 'select' && selectedNotes.size) {
               const next = new Set<InstrumentNote>();
@@ -538,12 +538,12 @@ export function InstrumentPanel({
               ? { slideTo: Math.min(127, chosen.midi + 7), slideMs: 120 }
               : { slideTo: undefined, slideMs: undefined })}>{translate('Слайд 808')}</button>}
           {chosen?.slideTo !== undefined && <>
-            <NumberField label="До ноты MIDI" min={0} max={127} step={1} value={chosen.slideTo}
+            <NumberField label={translate("До ноты MIDI")} min={0} max={127} step={1} value={chosen.slideTo}
               onValue={value => updateNote({ slideTo: Math.round(value) })} />
-            <NumberField label="Слайд · мс" min={10} max={2000} step={10} value={chosen.slideMs ?? 120}
+            <NumberField label={translate("Слайд · мс")} min={10} max={2000} step={10} value={chosen.slideMs ?? 120}
               onValue={slideMs => updateNote({ slideMs })} />
           </>}
-          {chosen && <button className="secondary" onClick={removeNote}>Удалить ноту</button>}
+          {chosen && <button className="secondary" onClick={removeNote}>{translate("Удалить ноту")}</button>}
           <button type="button" className="secondary" disabled={!sequence.notes.length} onClick={() => {
             setSequence({ ...sequence, notes: sequence.notes.map((n) => ({ ...n, startStep: Math.round(n.startStep), lengthSteps: Math.max(1, Math.round(n.lengthSteps)) })) });
           }}>Quantize</button>
@@ -577,31 +577,31 @@ export function InstrumentPanel({
             session.loadGeneratedProject(proj);
             const top = detectedScales[0];
             return `Сопровождение готово! (${top.root} ${top.mode})`;
-          })}>AI Сопровождение</button>
+          })}>{translate("AI Сопровождение")}</button>
           <button className="secondary" disabled={!sequence.notes.length} onClick={() => {
             setSequence({ ...sequence, notes: [] }); setActive(null);
-          }}>Очистить сетку</button>
+          }}>{translate("Очистить сетку")}</button>
         </div>
       </fieldset>
     </section>
 
     <details className="panel project-panel">
-      <summary>Свой сэмпл и тембр</summary>
+      <summary>{translate("Свой сэмпл и тембр")}</summary>
       <fieldset disabled={disabled}>
-        <label>Слой сэмпла<select value={sequence.patch.sampleAssetId ?? ''} onChange={(e) => assignSample(e.target.value || null)}>
-          <option value="">Без сэмпла</option>
+        <label>{translate("Слой сэмпла")}<select value={sequence.patch.sampleAssetId ?? ''} onChange={(e) => assignSample(e.target.value || null)}>
+          <option value="">{translate("Без сэмпла")}</option>
           {project.assets.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
         </select></label>
         {sequence.patch.sampleAssetId && <>
           <div className="fields">
-            <label>Основная нота сэмпла<select value={Math.round(sequence.patch.sampleRootMidi)}
+            <label>{translate("Основная нота сэмпла")}<select value={Math.round(sequence.patch.sampleRootMidi)}
               onChange={(e) => updatePatch({ sampleRootMidi: Number(e.target.value) })}>
               {Array.from({ length: 97 }, (_, i) => i + 12).map((midi) => <option key={midi} value={midi}>{midiToNoteName(midi)}</option>)}
             </select></label>
-            <NumberField label="Подстройка · центы" min={-49} max={49} step={1}
+            <NumberField label={translate("Подстройка · центы")} min={-49} max={49} step={1}
               value={Math.round((sequence.patch.sampleRootMidi - Math.round(sequence.patch.sampleRootMidi)) * 100)}
               onValue={(cents) => updatePatch({ sampleRootMidi: Math.round(sequence.patch.sampleRootMidi) + cents / 100 })} />
-            <Slider label="Уровень слоя" value={sequence.patch.sampleLevel} onValue={(sampleLevel) => updatePatch({ sampleLevel })} />
+            <Slider label={translate("Уровень слоя")} value={sequence.patch.sampleLevel} onValue={(sampleLevel) => updatePatch({ sampleLevel })} />
           </div>
           <button type="button" className="secondary" onClick={() => {
             const id = sequence.patch.sampleAssetId;
@@ -611,9 +611,9 @@ export function InstrumentPanel({
               updatePatch({ sampleRootMidi: midi });
               setPitchHint(`Основная нота — ${midiToNoteName(midi)}.`);
             }
-          }}>Определить ноту</button>
+          }}>{translate("Определить ноту")}</button>
           <label className="check-line"><input type="checkbox" checked={sequence.patch.sampleLoop}
-            onChange={(e) => updatePatch({ sampleLoop: e.target.checked })} /> Повторять сэмпл внутри ноты</label>
+            onChange={(e) => updatePatch({ sampleLoop: e.target.checked })} /> {translate("Повторять сэмпл внутри ноты")}</label>
         </>}
         <SampleEditor patch={sequence.patch} update={updatePatch} session={session} run={run} />
         {sequence.patch.oscillators.map((osc, index) => <Oscillator key={index} index={index} osc={osc} set={(patch) => {
@@ -621,15 +621,15 @@ export function InstrumentPanel({
           oscillators[index] = { ...osc, ...patch };
           updatePatch({ oscillators });
         }} />)}
-        <label>Фильтр<select value={sequence.patch.filter} onChange={(e) => updatePatch({ filter: e.target.value as InstrumentPatch['filter'] })}>
+        <label>{translate("Фильтр")}<select value={sequence.patch.filter} onChange={(e) => updatePatch({ filter: e.target.value as InstrumentPatch['filter'] })}>
           {Object.entries(FILTERS).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
         </select></label>
         <div className="fields">{PARAMETERS.map(([id, label, min, max, step]) =>
           <NumberField key={id} label={label} value={sequence.patch[id]} min={min} max={max} step={step}
             onValue={(value) => updatePatch({ [id]: value })} />)}</div>
-        <Slider label="Удержание" value={sequence.patch.sustain} onValue={(sustain) => updatePatch({ sustain })} />
-        <Slider label="Насыщение" value={sequence.patch.drive} onValue={(drive) => updatePatch({ drive })} />
-        <Slider label="Громкость инструмента" value={sequence.patch.volume} onValue={(volume) => updatePatch({ volume })} />
+        <Slider label={translate("Удержание")} value={sequence.patch.sustain} onValue={(sustain) => updatePatch({ sustain })} />
+        <Slider label={translate("Насыщение")} value={sequence.patch.drive} onValue={(drive) => updatePatch({ drive })} />
+        <Slider label={translate("Громкость инструмента")} value={sequence.patch.volume} onValue={(volume) => updatePatch({ volume })} />
       </fieldset>
     </details>
   </div>;
@@ -637,13 +637,13 @@ export function InstrumentPanel({
 
 function Oscillator({ index, osc, set }: { index: number; osc: OscillatorSettings; set: (patch: Partial<OscillatorSettings>) => void }) {
   return <div className="panel project-panel">
-    <label>Генератор {index + 1}<select value={osc.wave} onChange={(e) => set({ wave: e.target.value as OscillatorSettings['wave'] })}>
+    <label>{translate("Генератор")} {index + 1}<select value={osc.wave} onChange={(e) => set({ wave: e.target.value as OscillatorSettings['wave'] })}>
       {Object.entries(WAVES).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
     </select></label>
     <div className="fields">
-      <NumberField label="Октава генератора" value={osc.octave} min={-3} max={3} step={1} onValue={(octave) => set({ octave: Math.round(octave) })} />
-      <NumberField label="Расстройка · центы" value={osc.detune} min={-100} max={100} step={1} onValue={(detune) => set({ detune })} />
+      <NumberField label={translate("Октава генератора")} value={osc.octave} min={-3} max={3} step={1} onValue={(octave) => set({ octave: Math.round(octave) })} />
+      <NumberField label={translate("Расстройка · центы")} value={osc.detune} min={-100} max={100} step={1} onValue={(detune) => set({ detune })} />
     </div>
-    <Slider label="Уровень генератора" value={osc.level} onValue={(level) => set({ level })} />
+    <Slider label={translate("Уровень генератора")} value={osc.level} onValue={(level) => set({ level })} />
   </div>;
 }

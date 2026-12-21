@@ -44,7 +44,7 @@ export function MixTools({ track, session, run }: {track: Track; session: Mobile
       <label>{translate('Параметр')}<select value={param} onChange={e => { setParam(e.target.value as AutomationParam); setValue(.5); }}>
         {Object.entries(params).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
       </select></label>
-      <label>Значение · {value}<input type="range" min={param === 'pan' ? -1 : 0} max={param === 'volume' ? 1.5 : 1}
+      <label>{translate("Значение ·")} {value}<input type="range" min={param === 'pan' ? -1 : 0} max={param === 'volume' ? 1.5 : 1}
         step=".01" value={value} onChange={e => setValue(+e.target.value)} /></label>
       <button className="secondary" disabled={points.length >= 8192} onClick={() => edit()}>{translate('Точка у курсора')}</button>
       {lane && <button className="secondary" aria-pressed={lane.enabled} onClick={() =>
@@ -57,6 +57,6 @@ export function MixTools({ track, session, run }: {track: Track; session: Mobile
     <div className="toolbar">{[translate('A · без обработки'), translate('B · с обработкой')].map((title, i) =>
       <button key={i} className="secondary" aria-pressed={session.getSnapshot().previewId === 'mix-' + track.id + i}
         onClick={() => void run(() => compare(i))}>{title}</button>)}</div>
-    {levels && <p className="muted">Исходный RMS L/R, дБFS · {levels}</p>}
+    {levels && <p className="muted">{translate("Исходный RMS L/R, дБFS ·")} {levels}</p>}
   </details>;
 }

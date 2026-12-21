@@ -454,7 +454,7 @@ export function App() {
             {MOBILE_TEMPLATES.map((tpl) => (
               <button key={tpl.id} type="button" className="secondary" disabled={busy || recording}
                 onClick={() => applyTemplate(tpl)}>
-                {tpl.title}
+                {t(tpl.title)}
               </button>
             ))}
           </div>
@@ -464,7 +464,7 @@ export function App() {
               {update.checking ? t('Проверяю…') : t('Проверить обновления')}
             </button>
           </div>
-          {update.message && <p className="muted" role="status">{update.message}</p>}
+          {update.message && <p className="muted" role="status">{t(update.message)}</p>}
         </section>}
         {details && <section className="panel project-panel">
           <LanguagePicker />
@@ -481,13 +481,13 @@ export function App() {
               {NOTE_NAMES.map((note) => <option key={note}>{note}</option>)}</select></label>
             <label>{t("Лад")}<select value={project.musicalScale.mode} disabled={busy || recording}
               onChange={(event) => changeScale(project.musicalScale.root, event.target.value as ScaleMode)}>
-              {Object.entries(SCALES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
+              {Object.entries(SCALES).map(([id, label]) => <option key={id} value={id}>{t(label)}</option>)}</select></label>
           </div>
           <label>{t("Готовая тональность")}<select value={project.musicalScale.label} disabled={busy || recording} onChange={(event) => {
             const mood = MOOD_PRESETS.find(({ label }) => label === event.target.value);
             if (mood) session.setScale(mood);
-          }}><option value={project.musicalScale.label}>{project.musicalScale.label}</option>
-            {MOOD_PRESETS.filter(({ label }) => label !== project.musicalScale.label).map(({ label }) => <option key={label}>{label}</option>)}
+          }}><option value={project.musicalScale.label}>{t(project.musicalScale.label)}</option>
+            {MOOD_PRESETS.filter(({ label }) => label !== project.musicalScale.label).map(({ label }) => <option key={label} value={label}>{t(label)}</option>)}
           </select></label>
           <fieldset disabled={busy}><Slider label={t("Общая громкость")} value={project.masterVolume ?? 1} max={1.5}
             onValue={(value) => session.setMasterVolume(value)} /></fieldset>
@@ -571,8 +571,8 @@ export function App() {
             </fieldset>
           </details>
         </section>}
-        {notice && <div role="status" className="notice">{notice}<button className="dismiss" aria-label={t("Скрыть сообщение")} onClick={() => setNotice('')}>×</button></div>}
-        {failure && <div role="alert" className="notice failure">{failure}<button className="dismiss" aria-label={t("Скрыть ошибку")} onClick={() => setFailure('')}>×</button></div>}
+        {notice && <div role="status" className="notice">{t(notice)}<button className="dismiss" aria-label={t("Скрыть сообщение")} onClick={() => setNotice('')}>×</button></div>}
+        {failure && <div role="alert" className="notice failure">{t(failure)}<button className="dismiss" aria-label={t("Скрыть ошибку")} onClick={() => setFailure('')}>×</button></div>}
 
         <div ref={dockRoot} className="mobile-workspace" data-layout={effectiveLayout}
           style={{ '--dock-width': `${(dockPreview ?? preferences.workspaceWidth) * 100}%` } as CSSProperties}>
@@ -751,7 +751,7 @@ export function App() {
                     <button
                       type="button" className="pad-trigger" aria-pressed={phase !== 'idle'}
                       disabled={!pad.assetId || busy} onClick={() => void report(() => session.togglePad(pad))}
-                    ><span>{pad.label}</span><small>{status}</small></button>
+                    ><span>{pad.label}</span><small>{t(status)}</small></button>
                     <div className="pad-actions">
                       <button className="secondary" aria-label={`Послушать пэд ${pad.label}`}
                         disabled={!pad.assetId || busy || recording} aria-pressed={state.previewId === pad.assetId && !!pad.assetId}
@@ -867,7 +867,7 @@ export function App() {
                   {MOBILE_TEMPLATES.map((tpl) => (
                     <button key={tpl.id} type="button" className="secondary" disabled={busy || recording}
                       onClick={() => applyTemplate(tpl)}>
-                      {tpl.title}
+                      {t(tpl.title)}
                     </button>
                   ))}
                 </div>

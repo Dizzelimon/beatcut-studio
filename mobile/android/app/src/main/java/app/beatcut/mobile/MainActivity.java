@@ -91,11 +91,13 @@ public final class MainActivity extends Activity {
         webView.addJavascriptInterface(exporter, "BeatCutAndroid");
         visualExporter = new AndroidVisualizerExport(this, exporter);
         webView.addJavascriptInterface(visualExporter, "BeatCutVideo");
-        router = new OpenRouterBridge(this);
+        InterfaceLanguage language = new InterfaceLanguage();
+        webView.addJavascriptInterface(language, "BeatCutLanguage");
+        router = new OpenRouterBridge(this, language);
         webView.addJavascriptInterface(router, "BeatCutRouter");
-        gemini = new KeyProviderBridge(this, new GeminiProvider());
+        gemini = new KeyProviderBridge(this, language, new GeminiProvider());
         webView.addJavascriptInterface(gemini, "BeatCutGemini");
-        groq = new KeyProviderBridge(this, new GroqProvider());
+        groq = new KeyProviderBridge(this, language, new GroqProvider());
         webView.addJavascriptInterface(groq, "BeatCutGroq");
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -379,6 +381,7 @@ public final class MainActivity extends Activity {
         if (webView != null) {
             webView.removeJavascriptInterface("BeatCutAndroid");
             webView.removeJavascriptInterface("BeatCutVideo");
+            webView.removeJavascriptInterface("BeatCutLanguage");
             webView.removeJavascriptInterface("BeatCutRouter");
             webView.removeJavascriptInterface("BeatCutGemini");
             webView.removeJavascriptInterface("BeatCutGroq");

@@ -194,27 +194,27 @@ export function MobileVisualizer({ session, state, preferences, disabled }: {
     }
   }
 
-  return <section className="mobile-viz panel" aria-label="Визуализация звука">
+  return <section className="mobile-viz panel" aria-label={translate("Визуализация звука")}>
     <header className="mobile-viz-title">
-      <div><AudioLines size={23} /><span><strong>Визуализация звука</strong><small>{scene.title}</small></span></div>
+      <div><AudioLines size={23} /><span><strong>{translate("Визуализация звука")}</strong><small>{scene.title}</small></span></div>
       <div>
-        <button className="icon-button" title="Отменить" aria-label="Отменить визуализацию"
+        <button className="icon-button" title={translate("Отменить")} aria-label={translate("Отменить визуализацию")}
           disabled={blocked || !state.canUndo} onClick={() => session.undo()}><Undo2 size={17} /></button>
-        <button className="icon-button" title="Повторить" aria-label="Повторить визуализацию"
+        <button className="icon-button" title={translate("Повторить")} aria-label={translate("Повторить визуализацию")}
           disabled={blocked || !state.canRedo} onClick={() => session.redo()}><Redo2 size={17} /></button>
       </div>
     </header>
     <div className="mobile-viz-workarea">
       <div className="mobile-viz-preview">
         <div className="mobile-viz-preview-head">
-          <div className="viz-aspects" aria-label="Формат кадра">{VISUAL_ASPECTS.map((aspect) =>
+          <div className="viz-aspects" aria-label={translate("Формат кадра")}>{VISUAL_ASPECTS.map((aspect) =>
             <button type="button" key={aspect} aria-pressed={scene.aspect === aspect} disabled={blocked}
               onClick={() => update({ aspect })}>{aspect}</button>)}</div>
           <div>
             <button type="button" className="secondary" aria-pressed={tool === 'move'} disabled={blocked || !layer}
-              onClick={() => setTool((current) => current === 'move' ? 'preview' : 'move')}><Move size={16} /><span>Двигать</span></button>
+              onClick={() => setTool((current) => current === 'move' ? 'preview' : 'move')}><Move size={16} /><span>{translate("Двигать")}</span></button>
             <button type="button" className="secondary" aria-pressed={tool === 'draw'} disabled={blocked || (full && tool !== 'draw')}
-              onClick={() => { setRedraw(undefined); setTool((current) => current === 'draw' ? 'preview' : 'draw'); }}><Pencil size={16} /><span>Рисовать</span></button>
+              onClick={() => { setRedraw(undefined); setTool((current) => current === 'draw' ? 'preview' : 'draw'); }}><Pencil size={16} /><span>{translate("Рисовать")}</span></button>
           </div>
         </div>
         <div className="mobile-viz-stage" data-aspect={scene.aspect}>
@@ -222,35 +222,35 @@ export function MobileVisualizer({ session, state, preferences, disabled }: {
             demo={demo} suspended={exporting} source={source} bpm={project.bpm} closeContour={closed} mobile
             onDraw={commitPath} onMove={(id, x, y) => patchLayer(id, { x, y }, 'position')} />
         </div>
-        {tool === 'draw' && <div className="viz-canvas-tip"><span>Проведи пальцем по кадру.</span>
-          <label><input type="checkbox" checked={closed} onChange={(event) => setClosed(event.target.checked)} /> Замкнуть</label></div>}
-        {tool === 'move' && <div className="viz-canvas-tip">Потяни выбранный слой по кадру.</div>}
+        {tool === 'draw' && <div className="viz-canvas-tip"><span>{translate("Проведи пальцем по кадру.")}</span>
+          <label><input type="checkbox" checked={closed} onChange={(event) => setClosed(event.target.checked)} /> {translate("Замкнуть")}</label></div>}
+        {tool === 'move' && <div className="viz-canvas-tip">{translate("Потяни выбранный слой по кадру.")}</div>}
         <div className="toolbar mobile-viz-play">
           <button type="button" className="primary" disabled={blocked} onClick={() => void session.togglePlayback('project')
             .catch((error: Error) => notify(error.message))}>
-            {mode === 'project' ? <Square size={16} /> : <Play size={16} />} {mode === 'project' ? 'Стоп' : 'Слушать проект'}
+            {mode === 'project' ? <Square size={16} /> : <Play size={16} />} {mode === 'project' ? translate('Стоп') : translate('Слушать проект')}
           </button>
-          <button type="button" className="secondary" aria-pressed={demo} disabled={blocked} onClick={() => setDemo(!demo)}>Демо</button>
+          <button type="button" className="secondary" aria-pressed={demo} disabled={blocked} onClick={() => setDemo(!demo)}>{translate("Демо")}</button>
         </div>
       </div>
 
       <div className="mobile-viz-information">
-        <nav className="mobile-viz-tabs" aria-label="Панели визуализатора">
+        <nav className="mobile-viz-tabs" aria-label={translate("Панели визуализатора")}>
           {([['layers', 'Слои'], ['settings', 'Настройки'], ['export', 'Экспорт']] as const).map(([id, label]) =>
             <button key={id} type="button" className="secondary" aria-pressed={section === id} onClick={() => setSection(id)}>{label}</button>)}
         </nav>
         {section === 'layers' && <div className="mobile-viz-layers">
           <div className="toolbar mobile-viz-files">
-            <label className="mobile-viz-add"><Plus size={15} /><select aria-label="Добавить слой" value="" disabled={blocked || full}
+            <label className="mobile-viz-add"><Plus size={15} /><select aria-label={translate("Добавить слой")} value="" disabled={blocked || full}
               onChange={(event) => add(newVisualLayer(event.target.value as VisualType))}>
-              <option value="" disabled>Добавить слой</option>
+              <option value="" disabled>{translate("Добавить слой")}</option>
               {NEW_LAYERS.map((id) => <option key={id} value={id}>{VISUAL_LAYER_NAMES[id]}</option>)}
             </select></label>
             <button type="button" className="secondary" disabled={blocked || full}
-              onClick={() => { replacedImage.current = null; imageFile.current?.click(); }}><ImagePlus size={16} /> Фото</button>
+              onClick={() => { replacedImage.current = null; imageFile.current?.click(); }}><ImagePlus size={16} /> {translate("Фото")}</button>
             <button type="button" className="secondary" disabled={blocked || full} onClick={() => svgFile.current?.click()}><Upload size={15} /> SVG</button>
           </div>
-          <div className="viz-layer-list" aria-label="Слои визуализации">
+          <div className="viz-layer-list" aria-label={translate("Слои визуализации")}>
             {[...scene.layers].reverse().map((item) => <div key={item.id} className={`viz-layer ${item.id === selection ? 'is-active' : ''}`}>
               <button type="button" aria-pressed={item.id === selection} onClick={() => select(item.id)}>
                 <i style={{ background: item.color }} /><span><strong>{item.name || VISUAL_LAYER_NAMES[item.type]}</strong>
@@ -260,21 +260,21 @@ export function MobileVisualizer({ session, state, preferences, disabled }: {
                 onClick={() => patchLayer(item.id, { visible: !item.visible })}>{item.visible ? <Eye size={18} /> : <EyeOff size={18} />}</button>
             </div>)}
             <button type="button" className={`viz-background-layer ${selection === null ? 'is-active' : ''}`} onClick={() => select(null)}>
-              <i style={{ background: scene.background }} /> Фон
+              <i style={{ background: scene.background }} /> {translate("Фон")}
             </button>
           </div>
           <div className="toolbar mobile-viz-layer-actions">
-            <button className="icon-button" aria-label="Слой выше" disabled={blocked || !layer || scene.layers.at(-1)?.id === layer.id}
+            <button className="icon-button" aria-label={translate("Слой выше")} disabled={blocked || !layer || scene.layers.at(-1)?.id === layer.id}
               onClick={() => layer && shift(layer.id, 1)}><ArrowUp size={17} /></button>
-            <button className="icon-button" aria-label="Слой ниже" disabled={blocked || !layer || scene.layers[0]?.id === layer.id}
+            <button className="icon-button" aria-label={translate("Слой ниже")} disabled={blocked || !layer || scene.layers[0]?.id === layer.id}
               onClick={() => layer && shift(layer.id, -1)}><ArrowDown size={17} /></button>
-            <button className="icon-button" aria-label="Копировать слой" disabled={blocked || !layer || full}
+            <button className="icon-button" aria-label={translate("Копировать слой")} disabled={blocked || !layer || full}
               onClick={() => layer && add({ ...layer, id: newVisualLayer(layer.type).id, name: layer.name + ' · копия' })}><Copy size={17} /></button>
-            <button className="icon-button" aria-label="Удалить слой" disabled={blocked || !layer}
+            <button className="icon-button" aria-label={translate("Удалить слой")} disabled={blocked || !layer}
               onClick={() => { update({ layers: current().layers.filter(({ id }) => id !== layer?.id) }); select(null); }}><Trash2 size={17} /></button>
-            <button className="secondary" onClick={() => setSection('settings')}>Настроить</button>
+            <button className="secondary" onClick={() => setSection('settings')}>{translate("Настроить")}</button>
           </div>
-          <div className="mobile-viz-presets" aria-label="Готовые сцены">
+          <div className="mobile-viz-presets" aria-label={translate("Готовые сцены")}>
             {DEFAULTS.map((preset) => <button key={preset.id} type="button" disabled={blocked} className="secondary"
               onClick={() => {
                 const next = { ...visualPreset(preset.id), aspect: scene.aspect };
@@ -284,7 +284,7 @@ export function MobileVisualizer({ session, state, preferences, disabled }: {
         </div>}
         {section === 'settings' && <fieldset disabled={blocked}>
           <label>{translate('Шаг нарезки')}<select value={step} onChange={e => setStep(+e.target.value)}>
-            <option value={0}>{translate('Целиком')}</option>{[1, 2, 4, 8, 16].map(n => <option value={n} key={n}>{n} дол.</option>)}
+            <option value={0}>{translate('Целиком')}</option>{[1, 2, 4, 8, 16].map(n => <option value={n} key={n}>{n} {translate("дол.")}</option>)}
           </select></label>
           <input type="file" hidden ref={picker} accept="video/*,.webm,.mp4,.mov,.mkv,.m4v" onChange={async e => {
             const file = e.target.files?.[0];
@@ -301,7 +301,7 @@ export function MobileVisualizer({ session, state, preferences, disabled }: {
           <p className="muted">{translate('До 48 МБ и 180 с. В местах наложения видна верхняя дорожка. Используй фон с таймлайна.')}</p>
           <details>
             <summary>{translate('Ключевые кадры')} · {(scene.keyframes ?? []).length}</summary>
-            <label>Масштаб · {zoom}×<input type="range" min={.6} max={2} step={.05} value={zoom}
+            <label>{translate("Масштаб ·")} {zoom}×<input type="range" min={.6} max={2} step={.05} value={zoom}
               onChange={e => setZoom(+e.target.value)} /></label>
             <button type="button" className="secondary" disabled={(scene.keyframes?.length ?? 0) >= 4096} onClick={() => {
               const timeSec = Math.round(session.getPosition() * 60000 / project.bpm) / 1000;
@@ -312,8 +312,8 @@ export function MobileVisualizer({ session, state, preferences, disabled }: {
               update({ keyframes: [...keys.filter(k => k !== old), key].sort((a, b) => a.timeSec - b.timeSec) });
             }}>{translate('Кадр у курсора')}</button>
             {scene.keyframes?.map(k => <div key={k.id} className="toolbar">
-              <button className="secondary" onClick={() => { session.seek(k.timeSec * project.bpm / 60); setZoom(k.zoom); }}>{k.timeSec} с · {k.zoom}×</button>
-              <button className="secondary" onClick={() => update({ keyframes: scene.keyframes?.filter(x => x !== k) })}>Удалить</button>
+              <button className="secondary" onClick={() => { session.seek(k.timeSec * project.bpm / 60); setZoom(k.zoom); }}>{k.timeSec} {translate("с ·")} {k.zoom}×</button>
+              <button className="secondary" onClick={() => update({ keyframes: scene.keyframes?.filter(x => x !== k) })}>{translate("Удалить")}</button>
             </div>)}
           </details>
           <VisualizerInspector tracks={project.tracks} hasTimelineVideo={videos.length > 0} key={selection ?? 'background'} scene={scene} layer={layer} updateScene={update}
@@ -324,10 +324,10 @@ export function MobileVisualizer({ session, state, preferences, disabled }: {
         </fieldset>}
         {section === 'export' && <div className="mobile-viz-export">
           <div className="toolbar">
-            <button type="button" className="secondary" disabled={blocked} onClick={() => templateFile.current?.click()}><Upload size={16} /> Открыть VIZ</button>
-            <button type="button" className="secondary" disabled={blocked} onClick={() => void downloadPreset()}><Download size={16} /> Сохранить VIZ</button>
+            <button type="button" className="secondary" disabled={blocked} onClick={() => templateFile.current?.click()}><Upload size={16} /> {translate("Открыть VIZ")}</button>
+            <button type="button" className="secondary" disabled={blocked} onClick={() => void downloadPreset()}><Download size={16} /> {translate("Сохранить VIZ")}</button>
           </div>
-          <p className="muted">MP4 · H.264 + AAC · 720p · 30 кадров/с</p>
+          <p className="muted">{translate("MP4 · H.264 + AAC · 720p · 30 кадров/с")}</p>
           <label className="check-line"><input type="checkbox" disabled={blocked || !state.loop.enabled} checked={state.loop.enabled && loopOnly}
             onChange={(event) => setLoopOnly(event.target.checked)} /> {translate('Экспортировать только петлю')}</label>
           {!exporting && <button type="button" className="primary" disabled={blocked} onClick={() => void exportVideo()}><Download size={16} /> {translate('Экспорт MP4')}</button>}
@@ -335,9 +335,9 @@ export function MobileVisualizer({ session, state, preferences, disabled }: {
       </div>
     </div>
     {exporting && <div className="mobile-viz-progress" role="status">
-      <progress max={1} value={progress} aria-label="Прогресс MP4" />
-      <span>{progress === 0 ? 'Подготовка' : Math.round((progress ?? 0) * 100) + '%'}</span>
-      <button type="button" className="secondary" onClick={() => abort.current?.abort()}>Отменить</button>
+      <progress max={1} value={progress} aria-label={translate("Прогресс MP4")} />
+      <span>{progress === 0 ? translate('Подготовка') : Math.round((progress ?? 0) * 100) + '%'}</span>
+      <button type="button" className="secondary" onClick={() => abort.current?.abort()}>{translate("Отменить")}</button>
     </div>}
     {notice && <p className="muted mobile-viz-notice" role="status">{notice}</p>}
     <input ref={imageFile} type="file" hidden accept="image/png,image/jpeg,image/webp" onChange={(event) => void importFile(event, 'photo')} />

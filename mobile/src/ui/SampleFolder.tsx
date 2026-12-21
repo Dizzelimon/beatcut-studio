@@ -44,12 +44,12 @@ export function SampleFolder({ session, run, disabled, added }: {
     {files.length > 0 && <fieldset disabled={disabled || busy}>
       <label>{translate('Имя, BPM или нота')}<input value={query} onChange={e => filter(e.target.value)} /></label>
       <label>{translate('Тип по длине')}<select value={type} onChange={e => select(e.target.value)}>
-        <option value="">Все</option><option>Удар</option><option>Фраза</option><option>Запись</option>
+        <option value="">{translate("Все")}</option><option>{translate("Удар")}</option><option>{translate("Фраза")}</option><option>{translate("Запись")}</option>
       </select></label>
       {reference && <button className="secondary" onClick={() => like(undefined)}>{translate('Сбросить сходство')} · {reference.file.name}</button>}
       {hits.map(s => <div key={s.hash}>
         <strong style={{ overflowWrap: 'anywhere' }}>{s.file.name}</strong>
-        <p className="muted">{s.type} · {s.duration.toFixed(2)} с · {s.key} {s.bpm ? Math.round(s.bpm) + ' BPM' : ''}</p>
+        <p className="muted">{s.type} · {s.duration.toFixed(2)} {translate("с ·")} {s.key} {s.bpm ? Math.round(s.bpm) + ' BPM' : ''}</p>
         <div className="toolbar">
           <button className="secondary" onClick={() => void run(async () => {
             const id = 'folder-' + s.hash;

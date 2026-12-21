@@ -24,6 +24,7 @@ import org.json.JSONObject;
 /** Implements RouterBridge for a personal key. Each instance owns its key, probe, job and cooldown. */
 final class KeyProviderBridge {
     private final Activity activity;
+    private final InterfaceLanguage lang;
     private final KeyProvider provider;
     private final OpenRouterVault vault;
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -34,8 +35,9 @@ final class KeyProviderBridge {
     private long checked, cooldown;
     private boolean closed;
 
-    KeyProviderBridge(Activity activity, KeyProvider provider) {
+    KeyProviderBridge(Activity activity, InterfaceLanguage lang, KeyProvider provider) {
         this.activity = activity;
+        this.lang = lang;
         this.provider = provider;
         vault = new OpenRouterVault(activity, "beatcut." + provider.name + ".v1");
     }
@@ -57,7 +59,7 @@ final class KeyProviderBridge {
         ui.post(() -> {
             if (activity.isDestroyed()) return;
             try { activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)); }
-            catch (RuntimeException e) { android.widget.Toast.makeText(activity, "Нет браузера", 0).show(); }
+            catch (RuntimeException e) { android.widget.Toast.makeText(activity, lang.text("Нет браузера", "No browser available", "No hay navegador disponible"), 0).show(); }
         });
     }
 
@@ -132,19 +134,20 @@ final class KeyProviderBridge {
         field.setSaveEnabled(false);
         if (Build.VERSION.SDK_INT >= 26) field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         CheckBox free = new CheckBox(activity);
-        free.setText("Проверил в консоли · тариф Free");
+        free.setText(lang.text("Проверил в консоли · тариф Free", "I checked the console · Free plan", "He verificado el plan Free en la consola"));
         free.setSaveEnabled(false);
         LinearLayout form = new LinearLayout(activity);
         form.setOrientation(LinearLayout.VERTICAL);
         if (entering) form.addView(field);
         form.addView(free);
-        String action = prompt == null ? "Проверка вызова инструмента" : "Создание MIDI";
-        AlertDialog.Builder builder = new AlertDialog.Builder(activity).setTitle(provider.name + " · Только бесплатно")
-            .setMessage(provider.model + "\n" + action + " расходует квоту (1 запрос).\n"
-                + "Приложение не видит тариф. Подтверди, что в консоли для этого ключа указан Free без оплаты. "
-                + "На платном тарифе возможны списания. Если не уверен, нажми «Отмена».")
+        String action = prompt == null ? lang.text("Проверка вызова инструмента", "Tool test", "Prueba de herramienta") : lang.text("Создание MIDI", "MIDI generation", "Generación MIDI");
+        AlertDialog.Builder builder = new AlertDialog.Builder(activity).setTitle(provider.name + lang.text(" · Только бесплатно", " · Free only", " · Solo gratis"))
+            .setMessage(provider.model + "\n" + action + lang.text(
+                " расходует квоту (1 запрос).\nПриложение не видит тариф. Проверь Free для этого ключа. На платном тарифе возможны списания. Если не уверен, нажми «Отмена».",
+                " uses one request.\nThe app cannot see your plan. Check that this key is on the Free plan. Paid plans may incur charges. If unsure, tap Cancel.",
+                " consume una solicitud.\nLa app no ve tu plan. Verifica que esta clave use el plan Free. Los planes de pago pueden generar cargos. Si tienes dudas, pulsa Cancelar."))
             .setView(form)
-            .setPositiveButton("Отправить", (d, which) -> {
+            .setPositiveButton(lang.text("Отправить", "Send", "Enviar"), (d, which) -> {
                 boolean confirmed = free.isChecked();
                 String input = entering ? field.getText().toString().trim() : null;
                 field.setText("");
@@ -165,7 +168,7 @@ final class KeyProviderBridge {
                     }
                 });
             })
-            .setNegativeButton("Отмена", (d, which) -> finish(task, "cancelled"))
+            .setNegativeButton(lang.text("Отмена", "Cancel", "Cancelar"), (d, which) -> finish(task, "cancelled"))
             .setOnCancelListener(d -> finish(task, "cancelled"));
         dialog = builder.create();
         dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);

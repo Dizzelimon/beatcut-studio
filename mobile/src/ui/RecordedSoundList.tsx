@@ -1,3 +1,4 @@
+import { t } from './language';
 import { useMemo, useState } from 'react';
 import { ArrowUpRight, Pause, Play, Plus, Star } from 'lucide-react';
 import { RECORDED_SOUNDS, SOUND_CATEGORIES, type RecordedSound } from '@audio/RecordedSounds';
@@ -47,28 +48,28 @@ export function RecordedSoundList({ session, state, disabled, run, addLabel, onA
   };
 
   return (
-    <section className="panel project-panel sound-pack" aria-label="Пакеты звуков">
-      <label>Поиск по пакетам<input type="search" value={query} placeholder="Бочка, гитара, 808…"
+    <section className="panel project-panel sound-pack" aria-label={t("Пакеты звуков")}>
+      <label>{t("Поиск по пакетам")}<input type="search" value={query} placeholder={t("Бочка, гитара, 808…")}
         onChange={(event) => { setQuery(event.target.value); setLimit(PAGE_SIZE); }} /></label>
       <div className="pack-filters">
-        <select aria-label="Категория пакета" value={category} onChange={(event) => {
+        <select aria-label={t("Категория пакета")} value={category} onChange={(event) => {
           setCategory(event.target.value); setLimit(PAGE_SIZE);
         }}>
-          <option value="all">Все звуки</option>
+          <option value="all">{t("Все звуки")}</option>
           {SOUND_CATEGORIES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
         </select>
         <button type="button" className="secondary" aria-pressed={starred} onClick={() => {
           setStarred(!starred); setLimit(PAGE_SIZE);
-        }}><Star size={16} fill={starred ? 'currentColor' : 'none'} /> Избранное</button>
+        }}><Star size={16} fill={starred ? 'currentColor' : 'none'} /> {t("Избранное")}</button>
       </div>
-      <p className="muted">{visible.length ? `Звуков: ${visible.length}` : 'По этому фильтру звуков нет.'}</p>
+      <p className="muted">{visible.length ? `Звуков: ${visible.length}` : t('По этому фильтру звуков нет.')}</p>
       {visible.slice(0, limit).map((sound) => {
         const playing = state.previewId === 'recording-preview:' + sound.id;
         return (
           <article className="recorded-row" key={sound.id}>
             <div className="recorded-title">
               <strong>{sound.name}</strong>
-              {sound.loop && <small>{sound.loop.bpm} BPM · {sound.loop.beats} долей{sound.loop.key ? ` · ${sound.loop.key}` : ''}</small>}
+              {sound.loop && <small>{sound.loop.bpm} BPM · {sound.loop.beats} {t("долей")}{sound.loop.key ? ` · ${sound.loop.key}` : ''}</small>}
             </div>
             <button type="button" className="secondary" aria-label={`Избранное: ${sound.name}`}
               aria-pressed={favorites.includes(sound.id)} onClick={() => favorite(sound.id)}>
@@ -88,7 +89,7 @@ export function RecordedSoundList({ session, state, disabled, run, addLabel, onA
           </article>
         );
       })}
-      {limit < visible.length && <button type="button" className="secondary fill" onClick={() => setLimit(limit + PAGE_SIZE)}>Показать ещё</button>}
+      {limit < visible.length && <button type="button" className="secondary fill" onClick={() => setLimit(limit + PAGE_SIZE)}>{t("Показать ещё")}</button>}
     </section>
   );
 }

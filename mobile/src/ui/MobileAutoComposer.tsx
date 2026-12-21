@@ -167,13 +167,13 @@ export function MobileAutoComposer({
 
       {/* Локальный парсер текстового описания */}
       <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: '.5rem', padding: '.75rem' }}>
-        <strong style={{ fontSize: '.85rem' }}><Sparkles size={14} style={{ display: 'inline', marginRight: 4 }} />Опиши трек словами (офлайн)</strong>
+        <strong style={{ fontSize: '.85rem' }}><Sparkles size={14} style={{ display: 'inline', marginRight: 4 }} />{translate("Опиши трек словами (офлайн)")}</strong>
         <div style={{ display: 'flex', gap: '.4rem' }}>
           <input
             type="text"
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
-            placeholder="Мрачный агрессивный Dubstep 145 BPM, 2 минуты…"
+            placeholder={translate("Мрачный агрессивный Dubstep 145 BPM, 2 минуты…")}
             style={{ flex: 1 }}
           />
           <button
@@ -184,7 +184,7 @@ export function MobileAutoComposer({
               update({ ...parsed, title: prompt.trim().slice(0, 36) });
             }}
           >
-            Разобрать
+            {translate("Разобрать")}
           </button>
         </div>
       </div>
@@ -193,33 +193,33 @@ export function MobileAutoComposer({
         disabled={generating || busy} onOpenProject={onOpenProject} />
       <div className="toolbar">
         {[8, 16, 32, 64].map(bars => <button key={bars} className="secondary" aria-pressed={config.targetBars === bars}
-          onClick={() => update({ targetBars: bars })}>{bars} такт.</button>)}
+          onClick={() => update({ targetBars: bars })}>{bars} {translate("такт.")}</button>)}
       </div>
       <details className="panel project-panel">
-        <summary>Диалог, пауза перед дропом и живые ударные</summary>
+        <summary>{translate("Диалог, пауза перед дропом и живые ударные")}</summary>
         {([['dialogue', 'Диалог'], ['breath', 'Пауза перед дропом'], ['memory', 'Повтор мотива']] as const).map(([field, label]) =>
           <label key={field}>{label} · {Math.round((config[field] ?? 0) * 100)}%
             <input type="range" min="0" max="1" step=".05" value={config[field] ?? 0}
               onChange={event => update({ [field]: event.currentTarget.valueAsNumber })} />
           </label>)}
         <label className="check-line"><input type="checkbox" checked={!!config.naturalKit}
-          onChange={event => update({ naturalKit: event.currentTarget.checked })} />Записанные ударные с разной силой</label>
+          onChange={event => update({ naturalKit: event.currentTarget.checked })} />{translate("Записанные ударные с разной силой")}</label>
       </details>
       {/* Жанр, Темп, Длительность, Режим */}
       <div className="card" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: '.6rem', padding: '.75rem' }}>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <span style={{ fontSize: '.78rem', opacity: .75 }}>Жанр ({GENRE_LIST.length})</span>
+          <span style={{ fontSize: '.78rem', opacity: .75 }}>{translate("Жанр (")}{GENRE_LIST.length})</span>
           <select value={config.genre} onChange={(e) => update({ genre: e.target.value as GenreId })}>
             {GENRE_LIST.map((g) => <option key={g.id} value={g.id}>{g.label} ({g.defaultBpm})</option>)}
           </select>
         </label>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <span style={{ fontSize: '.78rem', opacity: .75 }}>Смешать с жанром</span>
+          <span style={{ fontSize: '.78rem', opacity: .75 }}>{translate("Смешать с жанром")}</span>
           <select
             value={config.secondaryGenre ?? ''}
             onChange={(e) => update({ secondaryGenre: (e.target.value || undefined) as GenreId | undefined, genreBlend: e.target.value ? 0.4 : 0 })}
           >
-            <option value="">Без смешивания</option>
+            <option value="">{translate("Без смешивания")}</option>
             {GENRE_LIST.map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
           </select>
         </label>
@@ -227,7 +227,7 @@ export function MobileAutoComposer({
           <span style={{ fontSize: '.78rem', opacity: .75 }}>BPM ({activeGenre.bpmRange[0]}–{activeGenre.bpmRange[1]})</span>
           <div style={{ display: 'flex', gap: 4 }}>
             <button type="button" onClick={() => update({ bpm: config.bpm === 'auto' ? activeGenre.defaultBpm : 'auto' })}>
-              {config.bpm === 'auto' ? 'Авто' : 'Ручн.'}
+              {config.bpm === 'auto' ? translate('Авто') : translate('Ручн.')}
             </button>
             <input
               type="number"
@@ -241,13 +241,13 @@ export function MobileAutoComposer({
           </div>
         </label>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <span style={{ fontSize: '.78rem', opacity: .75 }}>Режим</span>
+          <span style={{ fontSize: '.78rem', opacity: .75 }}>{translate("Режим")}</span>
           <select value={config.mode} onChange={(e) => update({ mode: e.target.value as GenerationMode })}>
-            <option value="fast">Быстрый</option>
-            <option value="balanced">Сбалансированный</option>
-            <option value="creative">Творческий</option>
-            <option value="pro">Профессиональный</option>
-            <option value="experimental">Экспериментальный</option>
+            <option value="fast">{translate("Быстрый")}</option>
+            <option value="balanced">{translate("Сбалансированный")}</option>
+            <option value="creative">{translate("Творческий")}</option>
+            <option value="pro">{translate("Профессиональный")}</option>
+            <option value="experimental">{translate("Экспериментальный")}</option>
           </select>
         </label>
       </div>
@@ -255,7 +255,7 @@ export function MobileAutoComposer({
       {/* Длительность и Настроения */}
       <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: '.5rem', padding: '.75rem' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '.35rem', alignItems: 'center' }}>
-          <span style={{ fontSize: '.78rem', opacity: .75, marginRight: 4 }}>Длительность:</span>
+          <span style={{ fontSize: '.78rem', opacity: .75, marginRight: 4 }}>{translate("Длительность:")}</span>
           {DURATIONS.map((d) => (
             <button
               key={d.sec}
@@ -281,30 +281,30 @@ export function MobileAutoComposer({
           ))}
         </div>
         <button type="button" onClick={() => setShowTheory((v) => !v)} style={{ alignSelf: 'flex-start', fontSize: '.78rem' }}>
-          {showTheory ? 'Скрыть теорию и Seed' : 'Теория музыки и Seed ▾'}
+          {showTheory ? translate('Скрыть теорию и Seed') : translate('Теория музыки и Seed ▾')}
         </button>
         {showTheory && (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: '.5rem' }}>
-            <label>Вступление <select value={config.intro ?? ''} onChange={(event) => update({ intro: (event.target.value || undefined) as IntroId | undefined })}>
-              <option value="">Авто</option>
+            <label>{translate("Вступление")} <select value={config.intro ?? ''} onChange={(event) => update({ intro: (event.target.value || undefined) as IntroId | undefined })}>
+              <option value="">{translate("Авто")}</option>
               {Object.entries(INTRO_PLANS).map(([id, plan]) => <option key={id} value={id}>{plan.label}</option>)}
             </select></label>
             <select value={config.rootNote} onChange={(e) => update({ rootNote: e.target.value as NoteName | 'auto' })}>
-              <option value="auto">Тоника: Авто</option>
+              <option value="auto">{translate("Тоника: Авто")}</option>
               {NOTE_NAMES.map((n) => <option key={n} value={n}>{n}</option>)}
             </select>
             <select value={config.scaleMode} onChange={(e) => update({ scaleMode: e.target.value as ScaleMode | 'auto' })}>
-              <option value="auto">Лад: Авто</option>
-              <option value="minor">Минор</option>
-              <option value="major">Мажор</option>
-              <option value="phrygian">Фригийский</option>
-              <option value="harmonic_minor">Гарм. минор</option>
-              <option value="dorian">Дорийский</option>
-              <option value="lydian">Лидийский</option>
+              <option value="auto">{translate("Лад: Авто")}</option>
+              <option value="minor">{translate("Минор")}</option>
+              <option value="major">{translate("Мажор")}</option>
+              <option value="phrygian">{translate("Фригийский")}</option>
+              <option value="harmonic_minor">{translate("Гарм. минор")}</option>
+              <option value="dorian">{translate("Дорийский")}</option>
+              <option value="lydian">{translate("Лидийский")}</option>
             </select>
             <div style={{ display: 'flex', gap: 4 }}>
               <input value={config.seed} onChange={(e) => update({ seed: e.target.value })} style={{ width: '100%' }} />
-              <button type="button" onClick={() => update({ seed: `bc-${Math.random().toString(36).slice(2, 8)}` })} title="Новый Seed">
+              <button type="button" onClick={() => update({ seed: `bc-${Math.random().toString(36).slice(2, 8)}` })} title={translate("Новый Seed")}>
                 <Dices size={14} />
               </button>
             </div>
@@ -316,12 +316,12 @@ export function MobileAutoComposer({
       <div style={{ display: 'flex', gap: '.5rem', flexWrap: 'wrap' }}>
         <button type="button" className="primary" disabled={generating || busy} onClick={() => void generate(config)} style={{ flex: 1 }}>
           {generating ? <Loader2 size={15} /> : <Wand2 size={15} />}
-          {generating ? ` ${progress?.stage ?? 'Генерация…'} (${progress?.percent ?? 0}%)` : ' Сгенерировать трек'}
+          {generating ? ` ${progress?.stage ?? 'Генерация…'} (${progress?.percent ?? 0}%)` : translate(' Сгенерировать трек')}
         </button>
         {!generating && <button type="button" className="secondary" disabled={busy}
           onClick={() => void generate(config, false, true)}>{translate('Сравнить три варианта')}</button>}
         {generating && (
-          <button type="button" onClick={() => abortRef.current?.abort()}>Отмена</button>
+          <button type="button" onClick={() => abortRef.current?.abort()}>{translate("Отмена")}</button>
         )}
       </div>
 
@@ -334,22 +334,22 @@ export function MobileAutoComposer({
             <div style={{ display: 'flex', gap: '.3rem' }}>
               {variants.map((v, i) => (
                 <button key={v.id} type="button" className={i === activeIdx ? 'primary' : ''} disabled={busy} onClick={() => { if (previewing) { session.stop(); setPreviewing(false); } setActiveIdx(i); }}>
-                  Вар. {String.fromCharCode(65 + i)} ({v.evaluation.overall})
+                  {translate("Вар.")} {String.fromCharCode(65 + i)} ({v.evaluation.overall})
                 </button>
               ))}
               {variants.length < 3 && (
                 <button type="button" onClick={() => void generate({ ...config, seed: `bc-${Math.random().toString(36).slice(2, 8)}` }, true)}>
-                  + Вар.
+                  {translate("+ Вар.")}
                 </button>
               )}
             </div>
             <span style={{ fontSize: '.8rem', opacity: .85 }}>
-              {activeSong.resolvedBpm} BPM · {activeSong.resolvedRoot} {activeSong.resolvedScale} · {activeSong.totalBars} такт.
+              {activeSong.resolvedBpm} BPM · {activeSong.resolvedRoot} {activeSong.resolvedScale} · {activeSong.totalBars} {translate("такт.")}
             </span>
           </div>
 
           <button type="button" disabled={busy} onClick={() => setVariants((items) => items.map((item, index) =>
-            index === activeIdx ? regenerateSongPart(item, 'intro') : item))}>Другое вступление</button>
+            index === activeIdx ? regenerateSongPart(item, 'intro') : item))}>{translate("Другое вступление")}</button>
           <ComposerSoundControls song={activeSong} overrides={overrides} onOverrides={setOverrides} />
           {/* Визуальная энергетическая кривая */}
           <div style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: 64 }}>
@@ -422,7 +422,7 @@ export function MobileAutoComposer({
 
           <div style={{ display: 'flex', gap: '.5rem' }}>
             <button type="button" disabled={busy} onClick={() => void togglePreview()} style={{ flex: 1 }}>
-              {previewing ? <Square size={14} /> : <Play size={14} />} {previewing ? 'Стоп' : 'Слушать'}
+              {previewing ? <Square size={14} /> : <Play size={14} />} {previewing ? translate('Стоп') : translate('Слушать')}
             </button>
             <button type="button" className="primary" disabled={busy} onClick={() => void openInEditor()} style={{ flex: 1 }}>
               <Check size={14} /> {translate('Открыть в редакторе')}

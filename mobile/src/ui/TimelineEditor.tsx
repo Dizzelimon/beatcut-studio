@@ -90,7 +90,7 @@ const ClipTile = memo(function ClipTile({ clip, asset, zoom, bpm, view, selected
     </button>
     {controls && (['trimLeft', 'trimRight'] as const).map((kind) =>
       <button type="button" className={`clip-edge ${kind}`} key={kind}
-        aria-label={kind === 'trimLeft' ? 'Перетащить левый край клипа' : 'Перетащить правый край клипа'}
+        aria-label={kind === 'trimLeft' ? t('Перетащить левый край клипа') : t('Перетащить правый край клипа')}
         onPointerDown={(event) => { clearHold(); controls.begin(event, clip, kind); }} onPointerMove={controls.move}
         onPointerUp={(event) => controls.end(event, true)} onPointerCancel={(event) => controls.end(event, false)}>⋮</button>)}
   </div>;
@@ -341,7 +341,7 @@ export function TimelineEditor({ session, state, disabled, run, selected, setSel
         </div>
         {loop.enabled && <div className="loop-strip" style={{ left: loop.startBeat * zoom, width: (loop.endBeat - loop.startBeat) * zoom }}>
           {(['startBeat', 'endBeat'] as const).map((edge) => <button key={edge} type="button" disabled={disabled}
-            aria-label={edge === 'startBeat' ? 'Левая граница петли' : 'Правая граница петли'}
+            aria-label={edge === 'startBeat' ? t('Левая граница петли') : t('Правая граница петли')}
             onPointerDown={(event) => event.currentTarget.setPointerCapture(event.pointerId)}
             onPointerUp={(event) => handleLoop(event, edge)}>⋮</button>)}
         </div>}
@@ -378,7 +378,7 @@ export function TimelineEditor({ session, state, disabled, run, selected, setSel
               scroll.current.scrollLeft = Math.max(0, c.startBeat * zoom - 72);
               scroll.current.querySelectorAll('.clip-row')[i]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
             }
-          }}>{c.name} · {(c.startBeat * 60 / project.bpm).toFixed(3)} с</button>)}
+          }}>{c.name} · {(c.startBeat * 60 / project.bpm).toFixed(3)} {t("с")}</button>)}
         </div>;
       })}
     </details>
@@ -406,23 +406,23 @@ export function TimelineEditor({ session, state, disabled, run, selected, setSel
     </div>}
     {multiMode && activeIds.length > 1 && <div className="multi-bar">
       <div className="section-heading">
-        <h2>Выбрано клипов: {activeIds.length}</h2>
-        <button type="button" className="secondary" onClick={() => { setMultiMode(false); setMultiIds([]); setSelected(''); }}>Готово</button>
+        <h2>{t("Выбрано клипов:")} {activeIds.length}</h2>
+        <button type="button" className="secondary" onClick={() => { setMultiMode(false); setMultiIds([]); setSelected(''); }}>{t("Готово")}</button>
       </div>
       <div className="toolbar">
-        <button type="button" className="secondary" disabled={disabled} onClick={() => session.moveClipsByDelta(activeIds, -0.25)}>← ¼ доли</button>
-        <button type="button" className="secondary" disabled={disabled} onClick={() => session.moveClipsByDelta(activeIds, 0.25)}>¼ доли →</button>
+        <button type="button" className="secondary" disabled={disabled} onClick={() => session.moveClipsByDelta(activeIds, -0.25)}>{t("← ¼ доли")}</button>
+        <button type="button" className="secondary" disabled={disabled} onClick={() => session.moveClipsByDelta(activeIds, 0.25)}>{t("¼ доли →")}</button>
         <button type="button" className="secondary" disabled={disabled} onClick={() => void run(async () => {
           const created = session.duplicateClips(activeIds);
           if (created.length) { setMultiIds(created); setSelected(created[0]); }
           return `Скопировано клипов: ${created.length}`;
-        })}>Копировать ({activeIds.length})</button>
+        })}>{t("Копировать (")}{activeIds.length})</button>
         <button type="button" className="danger" disabled={disabled} onClick={() => {
           session.removeClips(activeIds);
           setMultiIds([]);
           setSelected('');
           setMultiMode(false);
-        }}>Удалить ({activeIds.length})</button>
+        }}>{t("Удалить (")}{activeIds.length})</button>
       </div>
     </div>}
     </div>
@@ -433,20 +433,20 @@ export function TimelineEditor({ session, state, disabled, run, selected, setSel
         <div className="toolbar">
           {!selection.clip.midiData && <><button className="secondary" onClick={() => void run(async () => {
             session.reverseClip(selection.clip.id); return 'Клип развёрнут. Исходник остался в звуках.';
-          })}>Развернуть звук</button>
+          })}>{t("Развернуть звук")}</button>
           <button className="secondary" onClick={() => void run(async () => {
             session.normalizeClip(selection.clip.id); return 'Громкость клипа выровнена.';
-          })}>Выровнять громкость</button></>}
+          })}>{t("Выровнять громкость")}</button></>}
           {(selection.clip.midiData || assets.get(selection.clip.assetId)?.instrument) && <button className="primary"
             onClick={() => onInstrument(selection.clip.id)}>{t('Открыть ноты клипа')}</button>}
           {assets.get(selection.clip.assetId)?.beatPattern && onBeatPattern && <button className="primary"
-            onClick={() => onBeatPattern(selection.clip.id)}>Открыть бит клипа</button>}
-          <button className="secondary" onClick={() => void run(async () => { session.splitClip(selection.clip.id); })}>Разрезать у курсора</button>
-          <button className="secondary" onClick={() => void run(async () => session.duplicateClip(selection.clip.id))}>Копировать рядом</button>
-          {!selection.clip.midiData && <button className="secondary" onClick={() => void run(async () => session.trimSilence(selection.clip.id))}>Убрать тишину</button>}
-          <button className="danger" onClick={() => session.removeClip(selection.clip.id)}>Удалить клип</button>
+            onClick={() => onBeatPattern(selection.clip.id)}>{t("Открыть бит клипа")}</button>}
+          <button className="secondary" onClick={() => void run(async () => { session.splitClip(selection.clip.id); })}>{t("Разрезать у курсора")}</button>
+          <button className="secondary" onClick={() => void run(async () => session.duplicateClip(selection.clip.id))}>{t("Копировать рядом")}</button>
+          {!selection.clip.midiData && <button className="secondary" onClick={() => void run(async () => session.trimSilence(selection.clip.id))}>{t("Убрать тишину")}</button>}
+          <button className="danger" onClick={() => session.removeClip(selection.clip.id)}>{t("Удалить клип")}</button>
         </div>
-        <label>Дорожка<select value={selection.track.id} onChange={(event) => session.moveClipToTrack(selection.clip.id, event.target.value)}>
+        <label>{t("Дорожка")}<select value={selection.track.id} onChange={(event) => session.moveClipToTrack(selection.clip.id, event.target.value)}>
           {project.tracks.map(({ id, name }) => <option value={id} key={id}>{name}</option>)}
         </select></label>
         <ClipSettings clip={selection.clip} bpm={project.bpm} session={session} run={run} />
@@ -472,32 +472,32 @@ function ClipSettings({ clip, bpm, session, run }: { clip: AudioClip; bpm: numbe
   ] as const;
   const milliseconds = 60_000 / bpm;
   return <>
-    <details><summary>Точное время · мс</summary>
+    <details><summary>{t("Точное время · мс")}</summary>
       <div className="fields">
-        <NumberField label="Позиция клипа · мс" value={Math.round(clip.startBeat * milliseconds)} min={0}
+        <NumberField label={t("Позиция клипа · мс")} value={Math.round(clip.startBeat * milliseconds)} min={0}
           max={Math.floor((1024 - clip.durationBeats) * milliseconds)} step={1}
           onValue={(value) => session.editClipMilliseconds(clip.id, 'start', value)} />
-        <NumberField label="Длина клипа · мс" value={Math.round(clip.durationBeats * milliseconds)} min={1}
+        <NumberField label={t("Длина клипа · мс")} value={Math.round(clip.durationBeats * milliseconds)} min={1}
           max={Math.floor((1024 - clip.startBeat) * milliseconds)} step={1}
           onValue={(value) => session.editClipMilliseconds(clip.id, 'length', value)} />
-        <NumberField label="Начало в источнике · мс" value={Math.round(clip.offsetSeconds * 1000)} min={0}
+        <NumberField label={t("Начало в источнике · мс")} value={Math.round(clip.offsetSeconds * 1000)} min={0}
           max={180_000} step={1} onValue={(value) => session.editClipMilliseconds(clip.id, 'offset', value)} />
       </div>
     </details>
-    <button className="secondary" aria-pressed={clip.loop} onClick={() => session.updateClip(clip.id, { loop: !clip.loop })}>Повтор клипа</button>
-    <details><summary>Скорость, тон, громкость и затухание</summary>
+    <button className="secondary" aria-pressed={clip.loop} onClick={() => session.updateClip(clip.id, { loop: !clip.loop })}>{t("Повтор клипа")}</button>
+    <details><summary>{t("Скорость, тон, громкость и затухание")}</summary>
     <div className="fields">{fields.map(([key, label, min, max]) =>
       <NumberField key={key} label={label} value={clip[key]} min={min} max={max}
         onValue={(value) => session.updateClip(clip.id, { [key]: value })} />)}</div>
-    <Slider label="Громкость клипа" value={clip.gain} max={2} onValue={(gain) => session.updateClip(clip.id, { gain }, 'gain')} />
+    <Slider label={t("Громкость клипа")} value={clip.gain} max={2} onValue={(gain) => session.updateClip(clip.id, { gain }, 'gain')} />
     <Slider label={`Тон (${(clip.pitchSemitones ?? 0) > 0 ? '+' : ''}${Math.round(clip.pitchSemitones ?? 0)} пт)`}
       value={clip.pitchSemitones ?? 0} min={-12} max={12} step={1}
       onValue={(val) => session.updateClip(clip.id, { pitchSemitones: Math.round(val) }, 'pitch')} />
     <div className="toolbar">
       <button type="button" className="secondary" aria-pressed={clip.preservePitch ?? true}
-        onClick={() => session.updateClip(clip.id, { preservePitch: !(clip.preservePitch ?? true) })}>Сохранять тон при скорости</button>
+        onClick={() => session.updateClip(clip.id, { preservePitch: !(clip.preservePitch ?? true) })}>{t("Сохранять тон при скорости")}</button>
       <button type="button" className="secondary" aria-pressed={Boolean(clip.formantPreserve)}
-        onClick={() => session.patchClipProperties(clip.id, { formantPreserve: !clip.formantPreserve, preservePitch: true })}>Форманты (без бурундука)</button>
+        onClick={() => session.patchClipProperties(clip.id, { formantPreserve: !clip.formantPreserve, preservePitch: true })}>{t("Форманты (без бурундука)")}</button>
       <button type="button" className="secondary" onClick={() => void run(async () => {
         const buf = AudioEngine.instance.getBuffer(clip.assetId);
         if (!buf) throw new Error('Звук клипа не загружен.');
@@ -515,7 +515,7 @@ function ClipSettings({ clip, bpm, session, run }: { clip: AudioClip; bpm: numbe
           onClick={() => session.patchClipProperties(clip.id, { playbackRate: spd })}>{spd}×</button>
       ))}
     </div>
-    <Slider label="Панорама клипа" value={clip.pan ?? 0} min={-1} max={1} step={0.05}
+    <Slider label={t("Панорама клипа")} value={clip.pan ?? 0} min={-1} max={1} step={0.05}
       onValue={(pan) => session.patchClipProperties(clip.id, { pan })} />
     <div className="toolbar">
       <button type="button" className="secondary" aria-pressed={Boolean(clip.reverse)}
@@ -523,7 +523,7 @@ function ClipSettings({ clip, bpm, session, run }: { clip: AudioClip; bpm: numbe
       <button type="button" className="secondary" aria-pressed={Boolean(clip.mono)}
         onClick={() => session.patchClipProperties(clip.id, { mono: !clip.mono })}>Mono</button>
       <button type="button" className="secondary" aria-pressed={Boolean(clip.phaseInvert)}
-        onClick={() => session.patchClipProperties(clip.id, { phaseInvert: !clip.phaseInvert })}>Ø Фаза</button>
+        onClick={() => session.patchClipProperties(clip.id, { phaseInvert: !clip.phaseInvert })}>{t("Ø Фаза")}</button>
       <button type="button" className="secondary" aria-pressed={Boolean(clip.muted)}
         onClick={() => session.patchClipProperties(clip.id, { muted: !clip.muted })}>Mute</button>
     </div>
@@ -531,7 +531,7 @@ function ClipSettings({ clip, bpm, session, run }: { clip: AudioClip; bpm: numbe
       {([['instrumental', 'Минус'], ['vocal', 'Вокал'], ['drums', 'Ударные'], ['bass', 'Бас']] as [StemMode, string][]).map(([mode, lbl]) => (
         <button key={mode} type="button" className="secondary"
           onClick={() => void run(() => session.splitClipToStem(clip.id, mode))}>
-          Стем: {lbl}
+          {t("Стем:")} {lbl}
         </button>
       ))}
     </div>
@@ -543,29 +543,29 @@ function ClipSettings({ clip, bpm, session, run }: { clip: AudioClip; bpm: numbe
         const buffer = await stretchClipAudio(extractClipAudio(source, clip, session.getSnapshot().project.bpm, 180), clip.playbackRate, clip.pitchSemitones);
         session.saveProcessedClip(clip.id, clip.name, buffer, { playbackRate: 1, pitchSemitones: 0, preservePitch: true });
         return 'Скорость применена с сохранением тона.';
-      })}>Применить скорость без смены тона</button>
+      })}>{t("Применить скорость без смены тона")}</button>
     </div>
   </details>
-  {clip.video && <details><summary>Видео-настройки (перенос с ПК)</summary>
+  {clip.video && <details><summary>{t("Видео-настройки (перенос с ПК)")}</summary>
     <div className="toolbar">
       <button type="button" className="secondary" aria-pressed={!!clip.video.muted}
         onClick={() => session.updateClip(clip.id, { video: { ...clip.video!, muted: !clip.video!.muted } })}>
-        {clip.video.muted ? 'Звук видео выкл' : 'Приглушить звук видео'}
+        {clip.video.muted ? t('Звук видео выкл') : t('Приглушить звук видео')}
       </button>
       <button type="button" className="secondary" aria-pressed={!!clip.video.pulseToBeat}
         onClick={() => session.updateClip(clip.id, { video: { ...clip.video!, pulseToBeat: !clip.video!.pulseToBeat } })}>
         Beat Pulse
       </button>
     </div>
-    <label>Видеофильтр<select value={clip.video.filter ?? 'none'}
+    <label>{t("Видеофильтр")}<select value={clip.video.filter ?? 'none'}
       onChange={(e) => session.updateClip(clip.id, { video: { ...clip.video!, filter: e.target.value as NonNullable<AudioClip['video']>['filter'] } })}>
-      <option value="none">Оригинал</option>
-      <option value="bw">Ч/Б</option>
-      <option value="warm">Тёплый</option>
-      <option value="cool">Холодный</option>
-      <option value="contrast">Контраст</option>
-      <option value="vivid">Насыщенный</option>
-      <option value="vignette">Виньетка</option>
+      <option value="none">{t("Оригинал")}</option>
+      <option value="bw">{t("Ч/Б")}</option>
+      <option value="warm">{t("Тёплый")}</option>
+      <option value="cool">{t("Холодный")}</option>
+      <option value="contrast">{t("Контраст")}</option>
+      <option value="vivid">{t("Насыщенный")}</option>
+      <option value="vignette">{t("Виньетка")}</option>
     </select></label>
   </details>}</>;
 }
@@ -575,26 +575,26 @@ function Mixer({ track, session, disabled, assets, run }: {
 }) {
   const source = session.getSnapshot().project.tracks.some(t => t.frozenSource?.id === track.id);
   return <details className="mixer">
-    <summary>{track.name} · микшер</summary>
+    <summary>{track.name} {t("· микшер")}</summary>
     <fieldset disabled={disabled}>
-      <label>Дорожка<input value={track.name} onChange={(event) => session.updateTrack(track.id, { name: event.target.value }, 'name')} /></label>
-      <label>Добавить звук<select value="" onChange={(event) => {
+      <label>{t("Дорожка")}<input value={track.name} onChange={(event) => session.updateTrack(track.id, { name: event.target.value }, 'name')} /></label>
+      <label>{t("Добавить звук")}<select value="" onChange={(event) => {
         const asset = assets.find(({ id }) => id === event.target.value);
         if (asset) void run(async () => session.addAssetClip(asset, track.id));
-      }}><option value="">Выбери звук</option>{assets.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select></label>
+      }}><option value="">{t("Выбери звук")}</option>{assets.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select></label>
       <div className="fields">
-        <Slider label="Громкость дорожки" value={track.volume} max={2} onValue={(volume) => session.updateTrack(track.id, { volume }, 'volume')} />
-        <Slider label="Баланс лево / право" value={track.pan} min={-1} onValue={(pan) => session.updateTrack(track.id, { pan }, 'pan')} />
+        <Slider label={t("Громкость дорожки")} value={track.volume} max={2} onValue={(volume) => session.updateTrack(track.id, { volume }, 'volume')} />
+        <Slider label={t("Баланс лево / право")} value={track.pan} min={-1} onValue={(pan) => session.updateTrack(track.id, { pan }, 'pan')} />
       </div>
       <div className="toolbar">
-        <button className="secondary" aria-pressed={track.muted} onClick={() => session.updateTrack(track.id, { muted: !track.muted })}>Приглушить</button>
-        <button className="secondary" aria-pressed={track.solo} onClick={() => session.updateTrack(track.id, { solo: !track.solo })}>Соло</button>
+        <button className="secondary" aria-pressed={track.muted} onClick={() => session.updateTrack(track.id, { muted: !track.muted })}>{t("Приглушить")}</button>
+        <button className="secondary" aria-pressed={track.solo} onClick={() => session.updateTrack(track.id, { solo: !track.solo })}>{t("Соло")}</button>
         <button className="secondary" disabled={source || track.locked} onClick={() => void run(() => session.freeze(track))}>
           {track.frozenSource ? t('Разморозить') : source ? t('Исходник сохранён') : t('Заморозить')}</button>
-        <button className="danger" disabled={source || !!track.frozenSource || track.locked} onClick={() => session.removeTrack(track.id)}>Удалить дорожку</button>
+        <button className="danger" disabled={source || !!track.frozenSource || track.locked} onClick={() => session.removeTrack(track.id)}>{t("Удалить дорожку")}</button>
       </div>
       <MixTools session={session} track={track} run={run} />
-      <h2>Эффекты в один клик</h2>
+      <h2>{t("Эффекты в один клик")}</h2>
       <div className="effects">{EFFECT_PRESETS.map((preset) => {
         const effect = track.effects.find(({ presetId }) => presetId === preset.id);
         return <div key={preset.id}>
@@ -604,7 +604,7 @@ function Mixer({ track, session, disabled, assets, run }: {
           } />}
         </div>;
       })}</div>
-      <h2>Эквалайзер и компрессор (FL)</h2>
+      <h2>{t("Эквалайзер и компрессор (FL)")}</h2>
       {(() => {
         const eq = track.eq ?? DEFAULT_TRACK_EQ;
         const comp = track.compressor ?? DEFAULT_TRACK_COMPRESSOR;
@@ -612,19 +612,19 @@ function Mixer({ track, session, disabled, assets, run }: {
           <div className="toolbar">
             <button type="button" className="secondary" aria-pressed={eq.enabled}
               onClick={() => session.updateTrackEq(track.id, { enabled: !eq.enabled })}>
-              Эквалайзер {eq.enabled ? 'вкл' : 'выкл'}
+              {t("Эквалайзер")} {eq.enabled ? t('вкл') : t('выкл')}
             </button>
             <button type="button" className="secondary" aria-pressed={comp.enabled}
               onClick={() => session.updateTrackCompressor(track.id, { enabled: !comp.enabled })}>
-              Компрессор {comp.enabled ? 'вкл' : 'выкл'}
+              {t("Компрессор")} {comp.enabled ? t('вкл') : t('выкл')}
             </button>
           </div>
           {eq.enabled && <div className="eq-box">
-            <label>Пресет EQ<select value="" onChange={(e) => {
+            <label>{t("Пресет EQ")}<select value="" onChange={(e) => {
               const preset = EQ_PRESETS.find((item) => item.id === e.target.value);
               if (preset) session.updateTrackEq(track.id, preset.settings);
             }}>
-              <option value="">Выбери пресет...</option>
+              <option value="">{t("Выбери пресет...")}</option>
               {EQ_PRESETS.map((item) => <option key={item.id} value={item.id}>{item.name} — {item.hint}</option>)}
             </select></label>
             <div className="fields">
@@ -646,7 +646,7 @@ function Mixer({ track, session, disabled, assets, run }: {
             <Slider label={`Сила сжатия (${Math.round(comp.amount * 100)}%)`} value={comp.amount} min={0} max={1} step={0.05}
               onValue={(amount) => session.updateTrackCompressor(track.id, { amount })} />
             <div className="fields" style={{ marginTop: '.4rem' }}>
-              <label>Шина (Bus)
+              <label>{t("Шина (Bus)")}
                 <select value={track.routing?.busGroup ?? 'master'}
                   onChange={(e) => session.updateTrackRouting(track.id, { busGroup: e.target.value as TrackBusGroup })}>
                   <option value="master">Master</option>
@@ -656,13 +656,13 @@ function Mixer({ track, session, disabled, assets, run }: {
                   <option value="synth">Synth Bus</option>
                 </select>
               </label>
-              <label>Sidechain от
+              <label>{t("Sidechain от")}
                 <select value={track.routing?.sidechainSourceTrackId ?? ''}
                   onChange={(e) => session.updateTrackRouting(track.id, {
                     sidechainSourceTrackId: e.target.value || null,
                     sidechainAmount: e.target.value ? (track.routing?.sidechainAmount || 0.65) : 0,
                   })}>
-                  <option value="">Выкл</option>
+                  <option value="">{t("Выкл")}</option>
                   {session.getSnapshot().project.tracks.filter((other) => other.id !== track.id).map((other) => (
                     <option key={other.id} value={other.id}>{other.name}</option>
                   ))}
