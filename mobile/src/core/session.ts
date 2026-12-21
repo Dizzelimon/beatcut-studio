@@ -1,3 +1,4 @@
+import { videoDuration, cutVideo } from './videoTimeline';
 import { checkFreeze, frozenTracks, thawedTracks } from './mix';
 import type { VisualizerScene } from '@shared/visualizer';
 import { detectSampleRoot } from '@audio/SamplePitch';
@@ -875,6 +876,34 @@ export class MobileSession {
     });
     if (additions.length) this.change({ ...project, assets, jamPads });
     return additions.length;
+  }
+
+  trackAnalyser = (id: string) => this.scheduler.trackAnalyser(id);
+
+  async importVideo(file: File, step: number, scene: VisualizerScene) {
+    const { project } = this.snapshot;
+    const ext = file.name.toLowerCase().match(/[.](mp4|mov|webm|m4v|mkv)$/)?.[1];
+    if (!ext || file.size > MAX_AUDIO_BYTES) throw Error('Нужно видео MP4, MOV, WebM, M4V или MKV до 48 МБ.');
+    if ([...this.bundle().files.values()].reduce((n, b) => n + b.length, file.size) > MAX_PROJECT_BYTES - 1024 * 1024)
+      throw Error('Не хватает места в проекте для оригинала видео.');
+    const durationSeconds = await videoDuration(file);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const decoded = await this.audio.decode(bytes).catch(() => undefined);
+    const buffer = decoded && decoded.numberOfChannels <= 2 && decoded.duration <= MAX_AUDIO_SECONDS ? decoded : undefined;
+    if (this.snapshot.project !== project || this.snapshot.recording) throw Error('Проект изменился. Повтори импорт.');
+    const id = createId('ast');
+    const asset: MediaAsset = {
+      id, name: file.name.slice(0, 80), path: '', originalPath: '', sourceKind: 'video', bundledFile: id + '.' + ext,
+      durationSeconds, sampleRate: buffer?.sampleRate ?? 44100, channels: buffer?.numberOfChannels ?? 2,
+      ...(buffer ? computePeaks(buffer) : { peaks: [], peaksPerSecond: 1 }),
+    };
+    const track = createTrack('video', asset.name);
+    track.clips = cutVideo(asset, project.bpm, step, !buffer);
+    if (buffer) this.audio.registerBuffer(id, buffer);
+    this.files.set(id, bytes);
+    this.change({ ...project, assets: [...project.assets, asset], tracks: [track, ...project.tracks],
+      visualizer: { ...scene, backgroundMode: 'timeline' } });
+    return track.clips.length + ' фрагм. на таймлайне' + (buffer ? '' : ' · звук видео недоступен, используй отдельную аудиодорожку');
   }
 
   async importSound(file: File, voice = false): Promise<MediaAsset> {

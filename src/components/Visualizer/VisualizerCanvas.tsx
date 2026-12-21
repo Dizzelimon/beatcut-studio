@@ -5,6 +5,7 @@ import type { VisualLayer, VisualPoint, VisualizerScene } from '@shared/visualiz
 
 export interface VisualPreviewSource {
   analyser: () => AnalyserNode;
+  timelineVideo?: (time: number) => { url: string; time: number; rate: number } | undefined;
   trackAnalyser?: (id: string) => AnalyserNode | undefined;
   transport: () => { playing: boolean; previewing: boolean; positionBeat: number };
 }
@@ -94,7 +95,25 @@ export function VisualizerCanvas({
 
       // Sync background video playback with transport or demo mode
       const vid = videoRef.current;
-      if (vid && vid.src && (current.scene.backgroundMode === 'video' || current.scene.backgroundMode === 'timeline')) {
+      let background = vid;
+      if (vid && source.timelineVideo && current.scene.backgroundMode === 'timeline') {
+        const part = source.timelineVideo(showExample ? time : timelineTime);
+        if (!part) {
+          vid.pause();
+          background = null;
+        } else {
+          if (vid.src !== part.url) vid.src = part.url;
+          vid.loop = false;
+          const play = transport.playing || showExample;
+          if (!play) vid.pause();
+          if (vid.readyState >= 1 && !vid.seeking && Math.abs(vid.currentTime - part.time) > (play ? .09 : .001))
+            vid.currentTime = Math.min(part.time, Math.max(0, vid.duration - .001));
+          if (play && vid.paused && vid.readyState >= 2 && !vid.ended) {
+            vid.playbackRate = part.rate;
+            void vid.play().catch(() => undefined);
+          }
+        }
+      } else if (vid && vid.src && (current.scene.backgroundMode === 'video' || current.scene.backgroundMode === 'timeline')) {
         const shouldPlay = transport.playing || showExample;
         if (shouldPlay && vid.paused && vid.readyState >= 2) {
           void vid.play().catch(() => undefined);
@@ -152,7 +171,7 @@ export function VisualizerCanvas({
         node.height,
         showExample ? time : timelineTime,
         elapsed,
-        { backgroundVideo: vid, duration: current.duration },
+        { backgroundVideo: background, duration: current.duration },
       );
       if (editing?.type === 'draw') renderContourGuide(ctx, editing.points, node.width, node.height, current.closeContour);
       if (current.mode === 'move' && current.selected) {

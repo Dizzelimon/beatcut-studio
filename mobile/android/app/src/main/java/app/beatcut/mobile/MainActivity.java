@@ -146,7 +146,8 @@ public final class MainActivity extends Activity {
                 open.addCategory(Intent.CATEGORY_OPENABLE);
                 choosingMedia = false;
                 for (String type : params.getAcceptTypes()) {
-                    if (type.contains("audio/") || type.contains("video/")) choosingMedia = true;
+                    // Only the audio picker extracts a soundtrack. Timeline import needs the original container.
+                    if (type.contains("audio/")) choosingMedia = true;
                 }
                 if (choosingMedia) {
                     open.setType("*/*");

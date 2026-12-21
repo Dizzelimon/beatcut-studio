@@ -1,4 +1,6 @@
-import { encodeWav16, renderProjectToBuffer } from '@audio/WavExporter';
+import { trackSignals } from '@visualizer/trackSignals';
+import { stereoPcm, videoFrames } from './videoTimeline';
+import { renderProjectToBuffer } from '@audio/WavExporter';
 import type { AudioClip, Project } from '@shared/types/project';
 import type { ExportLoudnessMode, LoopRegion } from '@shared/types/audio';
 import { visualDimensions, type VisualizerScene } from '@shared/visualizer';
@@ -32,7 +34,7 @@ function frameImage(canvas: HTMLCanvasElement): Promise<string> {
 }
 
 export async function saveVisualVideo(project: Project, scene: VisualizerScene, config: {
-  fps: 24 | 30 | 60; quality: 720 | 1080; loop?: LoopRegion; normalize: ExportLoudnessMode;
+  fps: 30; quality: 720; resolveVideo: (id: string) => string | undefined; loop?: LoopRegion; normalize: ExportLoudnessMode;
 }, signal: AbortSignal, update: (value: number) => void): Promise<boolean> {
   const bridge = window.BeatCutVideo;
   if (!bridge) throw new Error('Экспорт MP4 доступен в приложении BeatCut для Android.');
@@ -45,22 +47,26 @@ export async function saveVisualVideo(project: Project, scene: VisualizerScene, 
   if ((end - start) * 60 / project.bpm > MOBILE_VISUAL_DURATION) {
     throw new Error('На Android можно экспортировать до трёх минут за раз. Включи петлю на нужном участке.');
   }
+  if (scene.backgroundMode === 'video') throw Error('Для экспорта добавь видео на таймлайн и выбери фон с таймлайна.');
+  if (scene.backgroundMode === 'transparent') throw Error('Для MP4 нужен цветной фон или видео.');
+  const video = scene.backgroundMode === 'timeline' ? videoFrames(project, config.resolveVideo, signal) : null;
   let started = false;
   try {
     signal.throwIfAborted();
     const audio = await renderProjectToBuffer(project, { range, normalize: config.normalize, tailSeconds: 0 });
+    signal.throwIfAborted();
+    const stems = await trackSignals(project, scene, audio, 44100, start, end, signal, 8_000_000);
     signal.throwIfAborted();
     const frames = Math.min(config.fps * MOBILE_VISUAL_DURATION, Math.ceil(audio.duration * config.fps));
     const [w, h] = visualDimensions(scene.aspect, config.quality);
     const unsupported = bridge.start(w, h, config.fps, frames, audio.sampleRate, audio.length);
     if (unsupported) throw new Error(unsupported);
     started = true;
-    const pcm = encodeWav16(audio, false).subarray(44);
-    const chunkSize = 48 * 1024;
-    for (let offset = 0; offset < pcm.length; offset += chunkSize) {
+    let chunk = 0;
+    for (const pcm of stereoPcm(audio)) {
       signal.throwIfAborted();
-      if (!bridge.audio(base64Chunk(pcm.subarray(offset, offset + chunkSize)))) throw new Error('Не удалось передать звук на кодирование.');
-      if (offset % (chunkSize * 12) === 0) await new Promise((resolve) => setTimeout(resolve, 0));
+      if (!bridge.audio(base64Chunk(pcm))) throw new Error('Не удалось передать звук на кодирование.');
+      if (++chunk % 12 === 0) await new Promise(resolve => setTimeout(resolve, 0));
     }
 
     const canvas = document.createElement('canvas');
@@ -74,7 +80,14 @@ export async function saveVisualVideo(project: Project, scene: VisualizerScene, 
     for (let i = 0; i < frames; i++) {
       signal.throwIfAborted();
       const time = i / config.fps;
-      renderer.draw(context, scene, analysis(time), w, h, time + start * 60 / project.bpm, 1 / config.fps);
+      const timestamp = time + start * 60 / project.bpm;
+      const data = analysis(time);
+      data.tracks ??= new Map();
+      for (const [id, sample] of stems) data.tracks.set(id, sample(time));
+      const backgroundVideo = await video?.frame(timestamp);
+      signal.throwIfAborted();
+      renderer.draw(context, scene, data, w, h, timestamp, 1 / config.fps,
+        { backgroundVideo, duration: audio.duration, progressTime: time });
       const image = await frameImage(canvas);
       signal.throwIfAborted();
       const failed = bridge.frame(image);
@@ -90,6 +103,7 @@ export async function saveVisualVideo(project: Project, scene: VisualizerScene, 
     if (signal.aborted) return false;
     throw error;
   } finally {
+    video?.close();
     if (started) bridge.cancel();
   }
 }

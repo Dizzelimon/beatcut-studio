@@ -12,6 +12,8 @@ import type { MobileSession, SessionSnapshot } from '../core/session';
 import type { EditorPreferences } from '../core/editorPreferences';
 import { safeName } from '../core/projectArchive';
 import { saveFile } from '../core/storage';
+import { videoTimeline } from '../core/videoTimeline';
+import { createId } from '@shared/defaults';
 import { saveVisualVideo } from '../core/visualVideo';
 import '@viz-ui/studio.css';
 import './visualizer.css';
@@ -37,8 +39,25 @@ export function MobileVisualizer({ session, state, preferences, disabled }: {
   const [demo, setDemo] = useState(false);
   const [closed, setClosed] = useState(true);
   const [redraw, setRedraw] = useState<string | undefined>();
-  const [quality, setQuality] = useState<720 | 1080>(720);
-  const [fps, setFps] = useState<24 | 30 | 60>(30);
+  const [step, setStep] = useState(4);
+  const [zoom, setZoom] = useState(1);
+  const [importing, setImporting] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
+  const clips = useMemo(() => videoTimeline(project), [project]);
+  const videos = useMemo(() => project.assets.filter(a => a.sourceKind === 'video'), [project.assets]);
+  const urls = useRef(new Map<string, string>());
+  useEffect(() => {
+    const cache = urls.current;
+    const files = session.bundle().files;
+    for (const asset of videos) {
+      const bytes = files.get(asset.id);
+      if (!bytes) continue;
+      const ext = asset.bundledFile?.split('.').pop()?.toLowerCase();
+      const type = ext === 'webm' ? 'video/webm' : ext === 'mov' ? 'video/quicktime' : ext === 'mkv' ? 'video/x-matroska' : 'video/mp4';
+      cache.set(asset.id, URL.createObjectURL(new Blob([bytes.slice().buffer], { type })));
+    }
+    return () => { for (const url of cache.values()) URL.revokeObjectURL(url); cache.clear(); };
+  }, [session, videos]);
   const [loopOnly, setLoopOnly] = useState(false);
   const [progress, setProgress] = useState<number | undefined>();
   const [notice, notify] = useState('');
@@ -51,13 +70,19 @@ export function MobileVisualizer({ session, state, preferences, disabled }: {
   const pending = useRef(false);
   const source = useMemo(() => ({
     analyser: () => AudioEngine.instance.getVisualizerAnalyser(),
+    trackAnalyser: session.trackAnalyser,
+    timelineVideo: (time: number) => {
+      const part = clips(time);
+      const url = part && urls.current.get(part.id);
+      if (part && url) return { ...part, url };
+    },
     transport: () => {
       const current = session.getSnapshot();
       return { playing: current.mode !== null, previewing: current.previewId !== null, positionBeat: session.getPosition() };
     },
-  }), [session]);
+  }), [session, clips]);
   const exporting = progress !== undefined;
-  const blocked = disabled || exporting;
+  const blocked = disabled || exporting || importing;
   const full = scene.layers.length >= VISUAL_MAX_LAYERS;
 
   useEffect(() => {
@@ -157,7 +182,7 @@ export function MobileVisualizer({ session, state, preferences, disabled }: {
     setProgress(0);
     try {
       const done = await saveVisualVideo(project, scene, {
-        quality, fps, normalize: preferences.exportNormalize, loop: loopOnly ? state.loop : undefined,
+        quality: 720, fps: 30, resolveVideo: id => urls.current.get(id), normalize: preferences.exportNormalize, loop: loopOnly ? state.loop : undefined,
       }, active.signal, setProgress);
       if (done && alive.current) notify('Выбери папку для MP4.');
     } catch (error) {
@@ -257,7 +282,40 @@ export function MobileVisualizer({ session, state, preferences, disabled }: {
           </div>
         </div>}
         {section === 'settings' && <fieldset disabled={blocked}>
-          <VisualizerInspector key={selection ?? 'background'} scene={scene} layer={layer} updateScene={update}
+          <label>Шаг нарезки<select value={step} onChange={e => setStep(+e.target.value)}>
+            <option value={0}>Целиком</option>{[1, 2, 4, 8, 16].map(n => <option value={n} key={n}>{n} дол.</option>)}
+          </select></label>
+          <input type="file" hidden ref={picker} accept="video/*,.webm,.mp4,.mov,.mkv,.m4v" onChange={async e => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (!file || blocked) return;
+            setImporting(true);
+            try {
+              notify(await session.importVideo(file, step, scene));
+              select(null);
+            } catch (error) { notify(error instanceof Error ? error.message : 'Ошибка импорта видео.'); }
+            finally { setImporting(false); }
+          }} />
+          <button type="button" className="secondary" onClick={() => picker.current?.click()}>Видео на таймлайн</button>
+          <p className="muted">До 48 МБ и 180 с. В местах наложения видна верхняя дорожка. Используй фон с таймлайна.</p>
+          <details>
+            <summary>Ключевые кадры · {(scene.keyframes ?? []).length}</summary>
+            <label>Масштаб · {zoom}×<input type="range" min={.6} max={2} step={.05} value={zoom}
+              onChange={e => setZoom(+e.target.value)} /></label>
+            <button type="button" className="secondary" disabled={(scene.keyframes?.length ?? 0) >= 4096} onClick={() => {
+              const timeSec = Math.round(session.getPosition() * 60000 / project.bpm) / 1000;
+              const keys = scene.keyframes ?? [];
+              const old = keys.find(k => k.timeSec === timeSec);
+              const key = old ? { ...old, zoom } : { id: createId('key'), timeSec, zoom, rotation: 0,
+                bloom: scene.fxBloom ?? 0, glitch: scene.fxGlitch ?? 0, shake: scene.fxShake ?? 0 };
+              update({ keyframes: [...keys.filter(k => k !== old), key].sort((a, b) => a.timeSec - b.timeSec) });
+            }}>Кадр у курсора</button>
+            {scene.keyframes?.map(k => <div key={k.id} className="toolbar">
+              <button className="secondary" onClick={() => { session.seek(k.timeSec * project.bpm / 60); setZoom(k.zoom); }}>{k.timeSec} с · {k.zoom}×</button>
+              <button className="secondary" onClick={() => update({ keyframes: scene.keyframes?.filter(x => x !== k) })}>Удалить</button>
+            </div>)}
+          </details>
+          <VisualizerInspector tracks={project.tracks} hasTimelineVideo={videos.length > 0} key={selection ?? 'background'} scene={scene} layer={layer} updateScene={update}
             updateLayer={(patch, group) => layer && patchLayer(layer.id, patch, group)}
             replaceImage={() => { replacedImage.current = selection; imageFile.current?.click(); }}
             redraw={() => { if (layer) { setRedraw(layer.id); setTool('draw'); } }}
@@ -268,14 +326,7 @@ export function MobileVisualizer({ session, state, preferences, disabled }: {
             <button type="button" className="secondary" disabled={blocked} onClick={() => templateFile.current?.click()}><Upload size={16} /> Открыть VIZ</button>
             <button type="button" className="secondary" disabled={blocked} onClick={() => void downloadPreset()}><Download size={16} /> Сохранить VIZ</button>
           </div>
-          <div className="fields">
-            <label>Разрешение<select value={quality} disabled={blocked} onChange={(event) => setQuality(Number(event.target.value) as 720 | 1080)}>
-              <option value={720}>720p</option><option value={1080}>1080p</option>
-            </select></label>
-            <label>Кадры в секунду<select value={fps} disabled={blocked} onChange={(event) => setFps(Number(event.target.value) as 24 | 30 | 60)}>
-              <option value={24}>24</option><option value={30}>30</option><option value={60}>60</option>
-            </select></label>
-          </div>
+          <p className="muted">MP4 · H.264 + AAC · 720p · 30 кадров/с</p>
           <label className="check-line"><input type="checkbox" disabled={blocked || !state.loop.enabled} checked={state.loop.enabled && loopOnly}
             onChange={(event) => setLoopOnly(event.target.checked)} /> Экспортировать только петлю</label>
           {!exporting && <button type="button" className="primary" disabled={blocked} onClick={() => void exportVideo()}><Download size={16} /> Экспорт MP4</button>}

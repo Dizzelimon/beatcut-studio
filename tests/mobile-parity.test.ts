@@ -175,3 +175,35 @@ test('thaw restores solo and source notes, sidechain cannot freeze and A/B match
   const [dry, wet] = matchLevels(channel(.25), channel(1));
   assert.deepEqual(dry.buffer.getChannelData(0), wet.buffer.getChannelData(0));
 });
+
+import { cutVideo, stereoPcm, videoTimeline } from '../mobile/src/core/videoTimeline';
+import { encodeWav16 } from '../mobile/src/audio/WavExporter';
+
+test('video cuts use absolute loop time, trimmed offsets, rates and half-open clip boundaries', () => {
+  const p = createEmptyProject();
+  p.bpm = 120;
+  const asset = { id: 'vid', sourceKind: 'video', durationSeconds: 2.25, name: 'test',
+    originalPath: 'ignored', path: '', sampleRate: 44100, channels: 2, peaks: [], peaksPerSecond: 1 } as const;
+  p.assets = [{ ...asset, peaks: [] }];
+  p.tracks = [createTrack('video')];
+  const clips = p.tracks[0].clips = cutVideo(p.assets[0], p.bpm, 2, false);
+  assert.deepEqual(clips.map(c => c.durationBeats), [2, 2, .5]);
+  clips[1].playbackRate = .5;
+  clips[1].offsetSeconds = .25;
+  const at = videoTimeline(p);
+  assert.deepEqual(at(1), { id: 'vid', time: .25, rate: .5 });
+  assert.equal(at(1.5)?.time, .5);
+  assert.equal(at(2)?.time, 2);
+  assert.equal(at(2.25), undefined);
+  p.tracks[0].muted = true;
+  assert.equal(videoTimeline(p)(.1), undefined);
+});
+
+test('streamed video audio matches WAV PCM across 48 KiB boundaries', () => {
+  const left = Float32Array.from({ length: 24579 }, (_, i) => 1.1 * Math.sin(i / 10));
+  const right = left.map(x => -x);
+  const buffer = { length: left.length, numberOfChannels: 2, sampleRate: 44100,
+    getChannelData: (n: number) => n ? right : left } as AudioBuffer;
+  const bytes = Buffer.concat(Array.from(stereoPcm(buffer), c => Buffer.from(c)));
+  assert.deepEqual(bytes, Buffer.from(encodeWav16(buffer, false).subarray(44)));
+});

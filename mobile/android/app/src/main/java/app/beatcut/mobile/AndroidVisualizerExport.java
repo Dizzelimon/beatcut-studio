@@ -44,6 +44,10 @@ public final class AndroidVisualizerExport {
             frames < 1 || frames > MAX_SECONDS * fps || Math.abs((double) audioFrames * fps / sampleRate - frames) > 1.01) {
             return "Недопустимая длительность или формат видео.";
         }
+        // PCM, encoded video, AAC, final mux and working space coexist in cache.
+        long bitrate = Math.min(18_000_000L, (long) width * height * fps / 7);
+        long estimate = audioFrames * 4L + (bitrate + 256_000L) * frames / (4L * fps) + 16L * 1024 * 1024;
+        if (activity.getCacheDir().getUsableSpace() < estimate) return "Недостаточно места для MP4. Сократи петлю.";
         try {
             render = new Render(activity.getCacheDir(), width, height, fps, frames, sampleRate, audioFrames);
             return null;
