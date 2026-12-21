@@ -2,7 +2,7 @@ name: Android APK build & release
 
 on:
   push:
-    branches: [main]
+    branches: [main, feat/mobile-6.1-parity]
     paths:
       - 'mobile/**'
       - '.github/workflows/android.yml'
@@ -15,6 +15,8 @@ permissions:
 
 jobs:
   android:
+    # Only the release commit following the tested mobile source may publish from this branch.
+    if: github.ref != 'refs/heads/feat/mobile-6.1-parity' || (github.event.before == '89af4e929e2ff1865e181d36f03ae691bf9da428' && github.event.head_commit.message == 'Publish BeatCut Mobile 6.1.0 for Android')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -45,7 +47,7 @@ jobs:
           path: mobile/out/*.apk
           if-no-files-found: error
       - name: Publish GitHub Release for BeatCut Mobile
-        if: startsWith(github.ref, 'refs/tags/mobile-v') || github.ref == 'refs/heads/main'
+        if: startsWith(github.ref, 'refs/tags/mobile-v') || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feat/mobile-6.1-parity'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -60,7 +62,14 @@ jobs:
             fi
           else
             gh release create "$TAG" "$APK" \
+              --latest=false \
               --target "${GITHUB_SHA}" \
               --title "BeatCut Mobile $VER · Android" \
               --notes-file mobile/RELEASE_NOTES.md
+          fi
+          if [[ "$GITHUB_REF" == "refs/heads/feat/mobile-6.1-parity" ]]; then
+            gh release download "$TAG" --pattern "$(basename "$APK")" --dir "$RUNNER_TEMP/verify"
+            cmp "$APK" "$RUNNER_TEMP/verify/$(basename "$APK")"
+            sha256sum "$APK"
+            gh release view "$TAG" --json url,isDraft,assets
           fi
