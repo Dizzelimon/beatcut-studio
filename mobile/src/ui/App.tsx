@@ -1,3 +1,4 @@
+import { Versions } from './Versions';
 import { StemExport } from './StemExport';
 import { LanguagePicker, t, useLanguage } from './language';
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
@@ -872,6 +873,7 @@ export function App() {
                   <Download size={17} /> {t("Экспорт звука")}</button>
                 {formatPicker}
               </div>
+              <Versions key={project.id} state={state} session={session} run={run} disabled={busy || recording} />
               <StemExport session={session} run={run} disabled={busy || recording || !hasClips} />
             </section>}
             {state.unavailable > 0 && <p className="muted">{t("Недоступных звуков:")} {state.unavailable}{t(". Для переноса с ПК используй упакованный ZIP.")}</p>}

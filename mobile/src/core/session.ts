@@ -1,3 +1,5 @@
+import { changeVersions, readVersion } from './storage';
+import { checkRevision, comparisonRange, prepareVersion } from './versions';
 import { videoDuration, cutVideo } from './videoTimeline';
 import { checkFreeze, frozenTracks, thawedTracks } from './mix';
 import type { VisualizerScene } from '@shared/visualizer';
@@ -46,6 +48,7 @@ async function encode(buffer: AudioBuffer, format: AudioFormat): Promise<Uint8Ar
 }
 
 export interface SessionSnapshot {
+  revision: number;
   project: Project;
   mode: Mode | null;
   pads: Readonly<Record<string, PadRuntimeState>>;
@@ -90,7 +93,7 @@ export class MobileSession {
   constructor() {
     registerAllEffectPresets();
     this.snapshot = {
-      project: newProject(),
+      revision: 0, project: newProject(),
       mode: null, pads: {}, recording: false, recordedCount: 0, unavailable: 0,
       canUndo: false, canRedo: false, soloPadId: null, previewId: null, cursor: 0,
       loop: NO_LOOP, metronome: false, beatLive: false, jamIsolated: true, activePatternIndex: 0,
@@ -165,7 +168,7 @@ export class MobileSession {
     const previous = this.snapshot.project;
     this.audio.setMasterVolume(project.masterVolume ?? 1);
     const activePatternIndex = clamp(this.snapshot.activePatternIndex, 0, Math.max(0, project.beatPatterns.length - 1));
-    this.publish({ project, activePatternIndex, canUndo: this.past.length > 0, canRedo: this.future.length > 0,
+    this.publish({ project, revision: this.snapshot.revision + 1, activePatternIndex, canUndo: this.past.length > 0, canRedo: this.future.length > 0,
       unavailable: project.assets.filter(({ id }) => !this.audio.hasBuffer(id)).length });
     if (this.snapshot.mode === 'project' && !project.tracks.some((track) => track.clips.length)) this.stop();
     else if (this.snapshot.mode && (project.tracks !== previous.tracks || project.bpm !== previous.bpm ||
@@ -1490,13 +1493,75 @@ export class MobileSession {
   }
 
 
+  async saveVersion(name: string, before = false) {
+    const { project, revision } = this.snapshot;
+    await changeVersions(project.id, { bundle: this.bundle(), name, before, current: () => revision === this.snapshot.revision });
+    checkRevision(revision, this.snapshot.revision);
+  }
+
+  private versionBusy = false;
+  async useVersion(id: string, revision: number, action: 'current' | 'compare' | 'apply', ids?: string[]) {
+    const { project, loop } = this.snapshot;
+    const check = () => {
+      checkRevision(revision, this.snapshot.revision);
+      if (this.snapshot.recording) throw Error('Сначала останови запись.');
+    };
+    check();
+    if (this.versionBusy) throw Error('Идёт другая операция с версией. Пересчитай после завершения.');
+    this.versionBusy = true;
+    const staged = new Map<string, { bytes: Uint8Array; buffer?: AudioBuffer }>();
+    try {
+      const copy = action === 'current' ? this.bundle() : await readVersion(id);
+      check();
+      const next = action === 'current' ? project : prepareVersion(project, copy, ids);
+      let total = 0, decoded = 0;
+      for (const asset of next.assets) {
+        const existing = this.files.get(asset.id);
+        const saved = copy.files.get(asset.id);
+        if (existing && saved && saved !== existing &&
+          (saved.length !== existing.length || saved.some((b, i) => b !== existing[i])))
+          throw Error('Разные файлы с одним ID. Открой исходный ZIP как отдельный проект.');
+        const bytes = existing ?? saved;
+        if (!bytes) continue;
+        total += bytes.length;
+        if (total > MAX_PROJECT_BYTES) throw Error('Объединённый проект превышает 96 МБ.');
+        let buffer = this.audio.getBuffer(asset.id);
+        if (!existing) {
+          buffer = await this.audio.decode(bytes).catch(() => undefined);
+          check();
+          if (!buffer && asset.sourceKind !== 'video') throw Error('Не удалось восстановить звук ' + asset.name);
+          staged.set(asset.id, { bytes, buffer });
+        }
+        if (buffer) decoded += buffer.length * buffer.numberOfChannels * 4;
+        if (decoded > 128 * 1024 * 1024) throw Error('Декодированные звуки превышают 128 МБ.');
+      }
+      if (action === 'apply') {
+        await this.saveVersion('До применения', true);
+        check();
+      }
+      for (const [assetId, { bytes, buffer }] of staged) {
+        this.files.set(assetId, bytes);
+        if (buffer) this.audio.registerBuffer(assetId, buffer);
+      }
+      if (action === 'apply') {
+        this.stop();
+        this.change(next);
+        return;
+      }
+      const range = comparisonRange(next, loop.enabled ? loop.startBeat : 0, loop.enabled ? loop.endBeat : 4);
+      const rendered = await renderProjectToBuffer(next, { range, tailSeconds: 0, normalize: 'off' });
+      check();
+      await this.preview('version-' + action + id, rendered);
+    } finally {
+      if (staged.size) this.rollbackStagedSounds();
+      this.versionBusy = false;
+    }
+  }
+
   loadGeneratedProject(project: Project): void {
     if (!project.beatPatterns.length) project = { ...project, beatPatterns: [createDefaultBeatPattern()] };
     if (!project.jamPads.length) project = { ...project, jamPads: createDefaultJamPads() };
     this.stop();
-    this.past = [];
-    this.future = [];
-    this.coalesce = null;
     for (const asset of project.assets) {
       const buf = this.audio.getBuffer(asset.id);
       if (buf && !this.files.has(asset.id)) {
@@ -1504,7 +1569,7 @@ export class MobileSession {
       }
     }
     this.publish({ pads: {}, recordedCount: 0, cursor: 0, loop: NO_LOOP, beatLive: false, unavailable: 0 });
-    this.setProject(project);
+    this.change(project);
   }
 
   addSampleCopies(name: string, buffers: AudioBuffer[], pads: boolean): MediaAsset[] {

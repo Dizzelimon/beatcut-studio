@@ -207,3 +207,37 @@ test('streamed video audio matches WAV PCM across 48 KiB boundaries', () => {
   const bytes = Buffer.concat(Array.from(stereoPcm(buffer), c => Buffer.from(c)));
   assert.deepEqual(bytes, Buffer.from(encodeWav16(buffer, false).subarray(44)));
 });
+
+import { checkRevision, comparisonRange, prepareVersion } from '../mobile/src/core/versions';
+
+test('partial restore keeps unrelated edits and checks tempo, locks and dependency edges', () => {
+  const p = createEmptyProject();
+  const copy = { project: structuredClone(p), files: new Map() };
+  const [a, b] = copy.project.tracks;
+  a.name = 'Restored';
+  b.name = 'Skipped';
+  const restored = prepareVersion(p, copy, [a.id]);
+  assert.equal(restored.tracks[0].name, a.name);
+  assert.equal(restored.tracks[1], p.tracks[1]);
+  assert.notEqual(p.tracks[0].name, a.name);
+  p.tracks[0].locked = true;
+  assert.throws(() => prepareVersion(p, copy, [a.id]), /защищена/);
+  assert.throws(() => prepareVersion(p, copy), /защищена/);
+  p.tracks[0].locked = false;
+  copy.project.bpm++;
+  assert.throws(() => prepareVersion(p, copy, [a.id]), /темп/);
+  copy.project.bpm--;
+  a.frozenSource = { id: 'missing', solo: false, muted: false };
+  assert.throws(() => prepareVersion(p, copy, [a.id]), /оригинал/);
+});
+
+test('two operations on one revision cannot both commit, even if an undo restores the same project', () => {
+  const first = 5, second = 5;
+  let revision = 5;
+  checkRevision(first, revision++);
+  assert.throws(() => checkRevision(second, revision), /Пересчитай/);
+  assert.throws(() => checkRevision(second, revision + 1), /Пересчитай/);
+  const p = createEmptyProject();
+  assert.deepEqual(comparisonRange(p, 8, 12), { startBeat: 8, endBeat: 12 });
+  assert.throws(() => comparisonRange(p, 0, 256), /30/);
+});

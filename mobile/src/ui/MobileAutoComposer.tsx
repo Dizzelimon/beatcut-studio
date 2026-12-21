@@ -114,7 +114,7 @@ export function MobileAutoComposer({
     try {
       await run(async () => {
         const project = await assembleProjectFromSong(activeSong, overrides, ctrl.signal);
-        if (session.getSnapshot().project !== current.project) {
+        if (session.getSnapshot().revision !== current.revision) {
           releaseComposerPreview(project);
           throw Error('Проект изменился во время подготовки. Открой вариант повторно.');
         }
@@ -332,7 +332,7 @@ export function MobileAutoComposer({
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '.4rem', justifyContent: 'space-between', alignItems: 'center' }}>
             <div style={{ display: 'flex', gap: '.3rem' }}>
               {variants.map((v, i) => (
-                <button key={v.id} type="button" className={i === activeIdx ? 'primary' : ''} onClick={() => setActiveIdx(i)}>
+                <button key={v.id} type="button" className={i === activeIdx ? 'primary' : ''} disabled={busy} onClick={() => { if (previewing) { session.stop(); setPreviewing(false); } setActiveIdx(i); }}>
                   Вар. {String.fromCharCode(65 + i)} ({v.evaluation.overall})
                 </button>
               ))}

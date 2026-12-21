@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { Download, Lock, Paintbrush, Play, Plus, Square, Upload } from 'lucide-react';
 import { INSTRUMENT_PRESETS, initialSequence, STEPS_PER_BAR } from '@audio/InstrumentEngine';
 import { parseMidiFile, exportMidiFile } from '@audio/MidiFileIO';
-import { accompanyMelodyAsync, assembleProjectFromSong } from '@audio/autocomposer/engine';
+import { accompanyMelodyAsync, assembleProjectFromSong, releaseComposerPreview } from '@audio/autocomposer/engine';
 import { defaultCompositionConfig } from '@audio/autocomposer/types';
 import { getScaleNotesInRange, getScalePitchClasses, midiToNoteName, scaleDegreeToMidi } from '@audio/dsp/MusicTheory';
 import type { InstrumentNote, InstrumentPatch, OscillatorSettings } from '@shared/types/instrument';
@@ -516,6 +516,10 @@ export function InstrumentPanel({
             const cfg = defaultCompositionConfig({ title: `${sequence.name || 'Мелодия'} (AI)`, bpm: project.bpm, genre: 'melodic_dubstep', mode: 'balanced' });
             const { song, detectedScales } = await accompanyMelodyAsync(sequence.notes, cfg);
             const proj = await assembleProjectFromSong(song);
+            if (session.getSnapshot().revision !== state.revision) {
+              releaseComposerPreview(proj);
+              throw Error('Проект изменился. Пересчитай сопровождение.');
+            }
             session.loadGeneratedProject(proj);
             const top = detectedScales[0];
             return `Сопровождение готово! (${top.root} ${top.mode})`;

@@ -91,3 +91,69 @@ export async function saveFile(name: string, mime: ExportMime, bytes: Uint8Array
     throw error;
   }
 }
+
+export interface VersionInfo {
+  id: string;
+  name: string;
+  saved: number;
+  before: boolean;
+  bytes: number;
+  tracks: { id: string; name: string }[];
+}
+
+async function getEntry<T>(key: string): Promise<T | undefined> {
+  const db = await openDatabase();
+  try {
+    return await new Promise<T | undefined>((resolve, reject) => {
+      const read = db.transaction(STORE).objectStore(STORE).get(key);
+      read.onsuccess = () => resolve(read.result);
+      read.onerror = () => reject(Error('Не удалось прочитать версию.'));
+    });
+  } finally { db.close(); }
+}
+
+export const listVersions = async (id: string) => await getEntry<VersionInfo[]>('versions/' + id) ?? [];
+export async function readVersion(id: string) {
+  const copy = await getEntry<ProjectBundle>('copy/' + id);
+  if (!copy) throw Error('Версия уже недоступна. Обнови список.');
+  return copy;
+}
+
+// Read and update the index in the same transaction as the payload, including quota failures.
+export async function changeVersions(projectId: string, operation:
+  { bundle: ProjectBundle; name: string; before: boolean; current: () => boolean } | { remove: string }) {
+  const db = await openDatabase();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE, 'readwrite');
+      const store = tx.objectStore(STORE);
+      const key = 'versions/' + projectId;
+      const read = store.get(key);
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(Error('Версия не записана. Проверь свободное место.'));
+      read.onsuccess = () => {
+        try {
+          const list: VersionInfo[] = read.result ?? [];
+          const remove = 'remove' in operation ? operation.remove :
+            operation.before ? list.find(v => v.before)?.id : undefined;
+          const keep = list.filter(v => v.id !== remove);
+          if (remove && keep.length < list.length) store.delete('copy/' + remove);
+          if ('bundle' in operation) {
+            const { name, before, bundle, current } = operation;
+            if (!current() || bundle.project.id !== projectId) throw Error('Проект изменился. Пересчитай вариант.');
+            if (!before && keep.filter(v => !v.before).length >= 5) throw Error('Сохранено 5 версий. Удали ненужную.');
+            const bytes = [...bundle.files.values()].reduce((s, data) => s + data.length, 0) +
+              new TextEncoder().encode(JSON.stringify(bundle.project)).length;
+            if (keep.reduce((n, v) => n + v.bytes, bytes) > 288 * 1024 * 1024)
+              throw Error('Для версий этого проекта выделено 288 МБ. Удали ненужную версию.');
+            const id = crypto.randomUUID();
+            store.add(bundle, 'copy/' + id);
+            keep.unshift({ id, name, before, saved: Date.now(), bytes,
+              tracks: bundle.project.tracks.map(({ id, name }) => ({ id, name })) });
+          }
+          store.put(keep, key);
+        } catch (e) { reject(e); tx.abort(); }
+      };
+    });
+  } finally { db.close(); }
+}
