@@ -1,3 +1,4 @@
+import { t } from './language';
 import { WaveformCanvas } from '@wave-ui';
 import { memo, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { AudioEngine } from '@audio/AudioEngine';
@@ -144,20 +145,48 @@ export function TimelineEditor({ session, state, disabled, run, selected, setSel
   const drag = useRef<{ pointerId: number; x: number; clip: AudioClip; tile: HTMLDivElement; kind: ClipGesture } | null>(null);
   const ruler = useRef<HTMLDivElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
+  const inspector = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const panel = inspector.current;
+    if (!panel) return;
+    // The inspector scrolls independently only while it is beside the timeline.
+    let top = 0;
+    panel.scrollTop = 0;
+    const remember = () => {
+      if (panel.scrollHeight > panel.clientHeight) top = panel.scrollTop;
+    };
+    const observer = new ResizeObserver(() => {
+      if (panel.scrollHeight > panel.clientHeight) panel.scrollTop = top;
+    });
+    observer.observe(panel);
+    panel.addEventListener('scroll', remember, { passive: true });
+    return () => { observer.disconnect(); panel.removeEventListener('scroll', remember); };
+  }, [selected, project.id]);
   const [view, setView] = useState({ left: 0, right: 512 });
   useEffect(() => {
     const container = scroll.current;
     if (!container) return;
+    // A wider viewport can clamp scrollLeft to zero. Keep the requested position
+    // until the user actually pans, so returning to portrait restores the same bar.
+    let requested = container.scrollLeft;
     const measure = () => {
       const left = Math.max(0, Math.floor(container.scrollLeft / 256) * 256 - 256);
       const right = Math.ceil((container.scrollLeft + container.clientWidth) / 256) * 256 + 256;
       setView((current) => current.left === left && current.right === right ? current : { left, right });
     };
     measure();
-    const observer = new ResizeObserver(measure);
+    const observer = new ResizeObserver(() => {
+      container.scrollLeft = requested;
+      measure();
+    });
+    const onScroll = () => {
+      const limit = container.scrollWidth - container.clientWidth;
+      if (container.scrollLeft !== Math.min(limit, requested)) requested = container.scrollLeft;
+      measure();
+    };
     observer.observe(container);
-    container.addEventListener('scroll', measure, { passive: true });
-    return () => { observer.disconnect(); container.removeEventListener('scroll', measure); };
+    container.addEventListener('scroll', onScroll, { passive: true });
+    return () => { observer.disconnect(); container.removeEventListener('scroll', onScroll); };
   }, []);
   const allClipIds = useMemo(() => project.tracks.flatMap((track) => track.clips.map((clip) => clip.id)), [project.tracks]);
   const existingSet = useMemo(() => new Set(allClipIds), [allClipIds]);
@@ -290,27 +319,12 @@ export function TimelineEditor({ session, state, disabled, run, selected, setSel
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   });
-  return <section className="panel project-panel">
-    <div className="section-heading"><h2>Таймлайн</h2><span className="muted">
-      {preferences.ruler === 'time' ? `${Math.round(cursor * 60000 / project.bpm)} мс` : `Доля ${cursor.toFixed(2)}`}
+  return <section className="panel timeline-panel">
+    <div className="timeline-main">
+    <div className="section-heading"><h2>{t('Таймлайн')}</h2><span className="muted">
+      {preferences.ruler === 'time' ? `${Math.round(cursor * 60000 / project.bpm)} мс` : `${t('Доля')} ${cursor.toFixed(2)}`}
     </span></div>
-    <p className="muted">Коснись клипа, тяни за середину или край. Долгое нажатие на клип включает мультивыделение.</p>
-    <div className="toolbar">
-      <button type="button" className="secondary" aria-pressed={multiMode} onClick={toggleMultiMode}>Выбор нескольких</button>
-      <button type="button" className="secondary" disabled={!allClipIds.length} onClick={handleSelectAll}>Выделить всё</button>
-      {activeIds.length > 0 && <button type="button" className="secondary" disabled={disabled}
-        onClick={splitSelection}>Разрезать у курсора ({activeIds.length})</button>}
-      {activeIds.length > 0 && <button type="button" className="secondary" onClick={() => {
-        setMultiMode(false); setMultiIds([]); setSelected('');
-      }}>Снять ({activeIds.length})</button>}
-    </div>
-    <div className="fields">
-      <button type="button" className="secondary field-button" aria-pressed={preferences.snap}
-        onClick={() => onPreferences({ snap: !preferences.snap })}>Магнит</button>
-      <Slider label="Масштаб" value={Math.log2(zoom / 16)} min={0} max={Math.log2(MAX_TIMELINE_ZOOM / 16)}
-        onValue={(level) => onPreferences({ zoom: Math.round(16 * 2 ** level) })} />
-    </div>
-    <div ref={scroll} className="timeline-scroll" aria-label="Шкала времени">
+    <div ref={scroll} className="timeline-scroll" aria-label={t('Шкала времени')}>
       <div className="timeline-grid" style={{ width: gridWidth, backgroundSize: `${bar * zoom}px 100%` }}>
         <div className="timeline-ruler" ref={ruler} onPointerUp={(event) => {
           if (!disabled && (event.target === event.currentTarget || (event.target as HTMLElement).classList.contains('bar-label'))) {
@@ -344,14 +358,25 @@ export function TimelineEditor({ session, state, disabled, run, selected, setSel
       </div>
     </div>
     <div className="toolbar">
-      <button type="button" className="secondary" disabled={disabled} aria-pressed={loop.enabled} onClick={() => session.setLoop({ ...loop, enabled: !loop.enabled })}>Петля</button>
-      <button type="button" className="secondary" disabled={disabled} aria-pressed={state.metronome} onClick={() => session.setMetronome(!state.metronome)}>Метроном</button>
-      <button type="button" className="secondary" disabled={disabled} onClick={() => session.seek(0)}>В начало</button>
+      <button type="button" className="secondary" aria-pressed={multiMode} onClick={toggleMultiMode}>{t('Выбор нескольких')}</button>
+      <button type="button" className="secondary" disabled={!allClipIds.length} onClick={handleSelectAll}>{t('Выделить всё')}</button>
+      {activeIds.length > 0 && <button type="button" className="secondary" disabled={disabled}
+        onClick={splitSelection}>{t('Разрезать у курсора')} ({activeIds.length})</button>}
+      {activeIds.length > 0 && <button type="button" className="secondary" onClick={() => {
+        setMultiMode(false); setMultiIds([]); setSelected('');
+      }}>{t('Снять')} ({activeIds.length})</button>}
+      <button type="button" className="secondary" disabled={disabled} aria-pressed={state.metronome} onClick={() => session.setMetronome(!state.metronome)}>{t('Метроном')}</button>
+    </div>
+    <div className="fields">
+      <button type="button" className="secondary field-button" aria-pressed={preferences.snap}
+        onClick={() => onPreferences({ snap: !preferences.snap })}>{t('Магнит')}</button>
+      <Slider label={t('Масштаб')} value={Math.log2(zoom / 16)} min={0} max={Math.log2(MAX_TIMELINE_ZOOM / 16)}
+        onValue={(level) => onPreferences({ zoom: Math.round(16 * 2 ** level) })} />
     </div>
     {loop.enabled && <div className="fields">
-      <NumberField label="Начало петли · доля" value={loop.startBeat} min={0} max={loop.endBeat - 0.5}
+      <NumberField label={t('Начало петли · доля')} value={loop.startBeat} min={0} max={loop.endBeat - 0.5}
         onValue={(startBeat) => session.setLoop({ ...loop, startBeat })} />
-      <NumberField label="Конец петли · доля" value={loop.endBeat} min={loop.startBeat + 0.5} max={1024}
+      <NumberField label={t('Конец петли · доля')} value={loop.endBeat} min={loop.startBeat + 0.5} max={1024}
         onValue={(endBeat) => session.setLoop({ ...loop, endBeat })} />
     </div>}
     {multiMode && activeIds.length > 1 && <div className="multi-bar">
@@ -375,8 +400,10 @@ export function TimelineEditor({ session, state, disabled, run, selected, setSel
         }}>Удалить ({activeIds.length})</button>
       </div>
     </div>}
+    </div>
+    <aside ref={inspector} className="timeline-inspector" aria-label={t('Свойства и микшер')}>
     {selection && (!multiMode || activeIds.length === 1) && <div className="clip-editor">
-      <div className="section-heading"><h2>{selection.clip.name}</h2><button className="secondary" onClick={() => setSelected('')}>Свернуть</button></div>
+      <div className="section-heading"><h2>{selection.clip.name}</h2><button className="secondary" onClick={() => setSelected('')}>{t('Свернуть')}</button></div>
       <fieldset disabled={disabled}>
         <div className="toolbar">
           <button className="secondary" onClick={() => void run(async () => {
@@ -402,12 +429,13 @@ export function TimelineEditor({ session, state, disabled, run, selected, setSel
       <Enjoykin key={selected} session={session} state={state} clip={selection.clip} disabled={disabled} run={run} />
     </div>}
     <div className="fields">
-      <label>Тип дорожки<select value={addType} onChange={(event) => setAddType(event.target.value as TrackType)}>
+      <label>{t('Тип дорожки')}<select value={addType} onChange={(event) => setAddType(event.target.value as TrackType)}>
         {Object.entries(TRACK_TYPE_META).map(([id, { label }]) => <option key={id} value={id}>{label}</option>)}
       </select></label>
-      <button className="secondary field-button" type="button" disabled={disabled} onClick={() => session.addTrack(addType)}>Добавить дорожку</button>
+      <button className="secondary field-button" type="button" disabled={disabled} onClick={() => session.addTrack(addType)}>{t('Добавить дорожку')}</button>
     </div>
     {project.tracks.map((track) => <Mixer key={track.id} track={track} session={session} disabled={disabled} assets={project.assets} run={run} />)}
+    </aside>
   </section>;
 }
 

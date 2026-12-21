@@ -1,5 +1,27 @@
 import { useSyncExternalStore } from 'react';
 const messages = {
+  "Новый проект": ["New project", "Nuevo proyecto"],
+  "Готовый пример": ["Try a demo", "Probar un ejemplo"],
+  "Инструменты": ["Tools", "Instrumentos"],
+  "Продюсер": ["Producer", "Productor"],
+  "Ещё": ["More", "Más"],
+  "Воспроизведение": ["Playback", "Reproducción"],
+  "В начало": ["Go to start", "Ir al inicio"],
+  "Петля": ["Loop", "Bucle"],
+  "Метроном": ["Metronome", "Metrónomo"],
+  "Таймлайн": ["Timeline", "Línea de tiempo"],
+  "Шкала времени": ["Time ruler", "Regla de tiempo"],
+  "Выбор нескольких": ["Multi-select", "Selección múltiple"],
+  "Выделить всё": ["Select all", "Seleccionar todo"],
+  "Разрезать у курсора": ["Split at cursor", "Cortar en el cursor"],
+  "Снять": ["Deselect", "Deseleccionar"],
+  "Масштаб": ["Zoom", "Zoom"],
+  "Начало петли · доля": ["Loop start · beat", "Inicio del bucle · pulso"],
+  "Конец петли · доля": ["Loop end · beat", "Fin del bucle · pulso"],
+  "Свойства и микшер": ["Properties and mixer", "Propiedades y mezclador"],
+  "Свернуть": ["Collapse", "Contraer"],
+  "Тип дорожки": ["Track type", "Tipo de pista"],
+  "Добавить дорожку": ["Add track", "Añadir pista"],
   "Лимитер мастер-шины защищает от клиппинга": [
     "Master limiter prevents clipping",
     "El limitador evita la saturación"

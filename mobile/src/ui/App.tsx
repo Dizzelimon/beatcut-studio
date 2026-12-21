@@ -1,6 +1,7 @@
 import { LanguagePicker, t, useLanguage } from './language';
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
-import { AudioLines, Circle, Download, Drum, FolderOpen, Grid3X3, Headphones, HelpCircle, Library, Music2, PanelLeft, Piano, Play, Plus, Redo2, Save, Settings, Sparkles, Square, Undo2, Upload, Wand2 } from 'lucide-react';
+import { Circle, Download, FolderOpen, Headphones, Music2, PanelLeft, Play, Plus, Redo2, Repeat, Save, Settings, SkipBack, Square, Undo2, Upload } from 'lucide-react';
+import { PAGES, WorkspaceNav } from './WorkspaceNav';
 import { BEAT_GENRES, BEAT_PRESETS, type BeatGenre } from '@audio/BeatCatalog';
 import { AudioEngine } from '@audio/AudioEngine';
 import { NOTE_NAMES } from '@audio/dsp/MusicTheory';
@@ -34,16 +35,7 @@ const PAD_STATUS = {
   queued_off: 'Стоп со следующего такта',
 };
 
-const PAGES = [
-  { id: 'composer', label: 'AI Трек', icon: Wand2 },
-  { id: 'beat', label: 'Биты', icon: Drum },
-  { id: 'instrument', label: 'Синт', icon: Piano },
-  { id: 'forge', label: 'Звуки+', icon: Sparkles },
-  { id: 'pads', label: 'Пэды', icon: Grid3X3 },
-  { id: 'project', label: 'Проект', icon: FolderOpen },
-  { id: 'sounds', label: 'База', icon: Library },
-  { id: 'visualizer', label: 'Визуал', icon: AudioLines },
-] as const;
+const DOCK_QUERY = '(min-width: 820px) and (min-height: 500px)';
 
 function PeakMeter() {
   useLanguage();
@@ -162,7 +154,7 @@ export function App() {
   const { project, mode, pads, recording } = state;
   const activePatternIdx = Math.min(state.activePatternIndex, Math.max(0, project.beatPatterns.length - 1));
   const pattern = project.beatPatterns[activePatternIdx] ?? project.beatPatterns[0];
-  const [page, setPage] = useState<Page>('beat');
+  const [page, setPage] = useState<Page>('project');
   const [beatView, setBeatView] = useState<'patterns' | 'arrangements'>('patterns');
   const [padPickerId, setPadPickerId] = useState<string | null>(null);
   const pickerPad = project.jamPads.find(({ id }) => id === padPickerId);
@@ -174,22 +166,32 @@ export function App() {
   const [stepVelMode, setStepVelMode] = useState(false);
   const [adaptTempo, setAdaptTempo] = useState(false);
   const [preferences, setPreferences] = useState(readPreferences);
-  const [wide, setWide] = useState(() => window.matchMedia('(min-width: 820px)').matches);
+  const [wide, setWide] = useState(() => window.matchMedia(DOCK_QUERY).matches);
   const [floatingOpen, setFloatingOpen] = useState(false);
   const [dockPreview, setDockPreview] = useState<number | null>(null);
   const dockRoot = useRef<HTMLDivElement>(null);
   const dockDrag = useRef<{ pointer: number; width: number } | null>(null);
-  const effectiveLayout = page !== 'project' ? 'single'
-    : preferences.workspaceMode === 'floating' && floatingOpen ? 'floating'
-      : wide && (preferences.workspaceMode === 'right' || preferences.workspaceMode === 'left') ? preferences.workspaceMode : 'single';
-  const isDocked = effectiveLayout === 'left' || effectiveLayout === 'right';
-  const toolPage = page === 'project' && effectiveLayout !== 'single' ? preferences.workspaceTool : page;
+  const panel = preferences.workspaceMode;
+  const sidePanel = panel === 'left' || panel === 'right';
+  const isDocked = page === 'project' && sidePanel && wide;
+  const canFloat = page === 'project' && (panel === 'floating' || (sidePanel && !wide));
+  const effectiveLayout = isDocked ? panel : canFloat && floatingOpen ? 'floating' : 'single';
+  // Keep the selected tool mounted when the dock folds. Unmounting cancels active renders.
+  const toolPage = page === 'project' && (sidePanel || (canFloat && floatingOpen)) ? preferences.workspaceTool : page;
+  const toolsVisible = page !== 'project' || effectiveLayout !== 'single';
+  const content = useRef<HTMLElement>(null);
+  const [filesOpen, setFilesOpen] = useState(false);
   useEffect(() => {
-    const media = window.matchMedia('(min-width: 820px)');
-    const change = () => setWide(media.matches);
+    const media = window.matchMedia(DOCK_QUERY);
+    const change = () => {
+      dockDrag.current = null;
+      setDockPreview(null);
+      if (sidePanel) setFloatingOpen(false);
+      setWide(media.matches);
+    };
     media.addEventListener('change', change);
     return () => media.removeEventListener('change', change);
-  }, []);
+  }, [sidePanel]);
   const format = preferences.format;
   const [instrumentRequest, setInstrumentRequest] = useState<{ id: string } | null>(null);
   const [instrumentSample, setInstrumentSample] = useState<string | null>(null);
@@ -319,10 +321,10 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (mode !== 'beat' || page !== 'beat' || beatView !== 'patterns') { setStep(-1); return; }
+    if (mode !== 'beat' || !toolsVisible || toolPage !== 'beat' || beatView !== 'patterns') { setStep(-1); return; }
     const timer = window.setInterval(() => setStep(session.getStep()), 35);
     return () => window.clearInterval(timer);
-  }, [mode, page, beatView]);
+  }, [mode, toolsVisible, toolPage, beatView]);
 
   useEffect(() => {
     if (busy || wasSaved === project) return;
@@ -365,16 +367,50 @@ export function App() {
     <option value="wav">WAV</option><option value="mp3">{t("MP3 · 320 кбит/с")}</option>
   </select></label>;
   const hideHelp = () => { setHelp(false); localStorage.setItem('beatcut-tutorial', '1'); };
-  const changeScale = (root: NoteName, mode: ScaleMode) => session.setScale({ root, mode, label: `${root} · ${SCALES[mode]}` });
+  const navigate = (next: Page) => {
+    setFloatingOpen(false);
+    setDetails(false);
+    setFilesOpen(false);
+    hideHelp();
+    setPage(next);
+    content.current?.scrollTo(0, 0);
+  };
   const mayReplace = () => {
     if (wasSaved === project) return true;
     return window.confirm('Последние изменения ещё сохраняются. Заменить текущий проект?');
   };
+  const openProject = () => {
+    if (mayReplace()) projectFile.current?.click();
+  };
+  const createProject = () => {
+    if (mayReplace()) void run(async () => {
+      await session.reset();
+      setSelected('');
+      navigate('project');
+      return 'Новый проект открыт.';
+    });
+  };
+  const applyTemplate = (template: typeof MOBILE_TEMPLATES[number]) => {
+    if (!mayReplace()) return;
+    void run(async () => {
+      await session.applyTemplate(template);
+      setSelected('');
+      navigate('project');
+      return `Шаблон «${template.title}» готов! Нажми «Слушать проект».`;
+    });
+  };
+  const changeScale = (root: NoteName, mode: ScaleMode) => session.setScale({ root, mode, label: `${root} · ${SCALES[mode]}` });
 
   return (
     <div className="app">
       <header className="topbar">
-        <div className="brand"><span className="brand-icon"><AudioLines size={20} /></span><div><strong>BeatCut</strong><small>Mobile {mobileVersion}</small></div></div>
+        <button type="button" className="project-title" aria-label={`${t("Проект")} · ${project.name}`} aria-expanded={filesOpen} onClick={() => {
+          const open = !filesOpen;
+          navigate('project');
+          setFilesOpen(open);
+        }}>
+          <FolderOpen aria-hidden size={19} /><span>{project.name || t('Проект')}</span>
+        </button>
         <label className="tempo">
           <span>BPM</span>
           <input
@@ -388,26 +424,32 @@ export function App() {
             onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
           />
         </label>
-        <button className="icon-button" aria-label={t("Настройки проекта")} aria-expanded={details} onClick={() => setDetails(!details)}><Settings size={19} /></button>
-        <button className="icon-button" aria-label={t("Как пользоваться")} onClick={() => setHelp(!help)}><HelpCircle size={19} /></button>
+        <button className="icon-button" disabled={busy || recording || !state.canUndo} aria-label={t("Отменить")} onClick={() => session.undo()}><Undo2 size={18} /></button>
+        <button className="icon-button" disabled={busy || recording || !state.canRedo} aria-label={t("Повторить")} onClick={() => session.redo()}><Redo2 size={18} /></button>
+        <button className="icon-button" aria-label={t("Настройки проекта")} aria-expanded={details} onClick={() => {
+          setFilesOpen(false);
+          setHelp(false);
+          setDetails(!details);
+          content.current?.scrollTo(0, 0);
+        }}><Settings size={19} /></button>
       </header>
 
-      <main className="page">
+      <main className="page" ref={content}>
         {update.update && <AndroidUpdateBanner update={update.update} dismiss={update.dismiss} />}
         {help && <section className="panel project-panel guide" aria-label={t("Быстрый старт")}>
-          <h2>{t("Собери первый трек")}</h2>
-          <ol><li>{t("Открой")} <b>{t("Звуки → Пакеты")}</b> {t("или добавь свой аудио- или видеофайл.")}</li>
-            <li>{t("Загрузи аранжировку в")} <b>{t("Битах")}</b> {t("или готовый набор в")} <b>{t("Пэдах")}</b>.</li>
-            <li>{t("В")} <b>{t("Проекте")}</b> {t("коснись клипа (долгое нажатие выделяет несколько), открой")} <b>Enjoykin</b> {t("или накрути EQ в микшере.")}</li></ol>
+          <div className="section-heading">
+            <h2>{t("Собери первый трек")}</h2>
+            <small className="muted">BeatCut {mobileVersion}</small>
+          </div>
+          <div className="toolbar">
+            <button type="button" className="primary" disabled={busy || recording} onClick={createProject}>{t('Новый проект')}</button>
+            <button type="button" className="secondary" disabled={busy || recording} onClick={openProject}>{t('Открыть проект')}</button>
+          </div>
+          <h2>{t('Готовый пример')}</h2>
           <div className="toolbar">
             {MOBILE_TEMPLATES.map((tpl) => (
               <button key={tpl.id} type="button" className="secondary" disabled={busy || recording}
-                onClick={() => void run(async () => {
-                  await session.applyTemplate(tpl);
-                  setPage('project');
-                  hideHelp();
-                  return `Шаблон «${tpl.title}» готов! Нажми «Слушать проект».`;
-                })}>
+                onClick={() => applyTemplate(tpl)}>
                 {tpl.title}
               </button>
             ))}
@@ -528,8 +570,8 @@ export function App() {
 
         <div ref={dockRoot} className="mobile-workspace" data-layout={effectiveLayout}
           style={{ '--dock-width': `${(dockPreview ?? preferences.workspaceWidth) * 100}%` } as CSSProperties}>
-        <div className="mobile-tools" hidden={toolPage === 'project'}>
-          {page === 'project' && effectiveLayout !== 'single' && <header className="mobile-dock-title">
+        <div className="mobile-tools" hidden={!toolsVisible}>
+          {page === 'project' && toolPage !== 'project' && <header className="mobile-dock-title">
             <label>{t("Панель")}
               <select value={preferences.workspaceTool} onChange={(event) => updatePreferences({ workspaceTool: event.target.value as WorkspaceTool })}>
                 {PAGES.filter(({ id }) => id !== 'project').map(({ id, label }) =>
@@ -761,7 +803,7 @@ export function App() {
           <SectionHeading title={t("Синтезатор")} />
           <InstrumentPanel key={project.id} session={session} state={state} disabled={busy || recording}
             selected={selected} openRequest={instrumentRequest} importedId={instrumentSample} format={format}
-            visible={toolPage === 'instrument'} preferences={preferences}
+            visible={toolsVisible && toolPage === 'instrument'} preferences={preferences}
             onImport={() => openAudioPicker('instrument')} onProject={(id) => { setSelected(id); setPage('project'); }} run={run} />
         </div>
 
@@ -798,41 +840,24 @@ export function App() {
           }} />}
         {page === 'project' && (
           <div className="mobile-project-pages">
-            <SectionHeading title={t("Проект")}>
-              <div className="toolbar">
-                {preferences.workspaceMode === 'floating' && <button className="icon-button" aria-label={t("Открыть плавающую панель")}
-                  onClick={() => setFloatingOpen(true)}><PanelLeft size={18} /></button>}
-                <button className="icon-button" disabled={busy || recording || !state.canUndo} aria-label={t("Отменить")} onClick={() => session.undo()}><Undo2 size={18} /></button>
-                <button className="icon-button" disabled={busy || recording || !state.canRedo} aria-label={t("Повторить")} onClick={() => session.redo()}><Redo2 size={18} /></button>
-              </div>
-            </SectionHeading>
-            <section className="panel project-panel">
+            {filesOpen && <section className="panel project-panel">
               <label>{t("Название")}<input value={project.name} disabled={busy} onChange={(event) => session.rename(event.target.value)} /></label>
-              {state.unavailable > 0 && <p className="muted">{t("Недоступных звуков:")} {state.unavailable}{t(". Для переноса с ПК используй упакованный ZIP.")}</p>}
               <div className="toolbar">
-                <button type="button" className="primary" disabled={busy || recording} onClick={() => { if (mayReplace()) projectFile.current?.click(); }}><FolderOpen size={17} /> {t("Открыть проект")}</button>
+                <button type="button" className="primary" disabled={busy || recording} onClick={openProject}><FolderOpen size={17} /> {t("Открыть проект")}</button>
                 <button type="button" className="secondary" disabled={busy} onClick={() => void run(async () => {
                   await saveLocal(session.bundle());
                   pendingSave.current = false;
                   setWasSaved(session.getSnapshot().project);
                   return 'Проект сохранён на этом устройстве.';
                 })}><Save size={17} /> {t("Сохранить")}</button>
-                <button className="secondary" disabled={busy || recording} onClick={() => {
-                  if (mayReplace()) void run(async () => { await session.reset(); setSelected(''); return 'Новый проект открыт.'; });
-                }}><Plus size={17} /> {t("Новый")}</button>
+                <button className="secondary" disabled={busy || recording} onClick={createProject}><Plus size={17} /> {t("Новый")}</button>
               </div>
               <details>
                 <summary>{t("Шаблон трека в 1 клик")}</summary>
                 <div className="toolbar">
                   {MOBILE_TEMPLATES.map((tpl) => (
                     <button key={tpl.id} type="button" className="secondary" disabled={busy || recording}
-                      onClick={() => {
-                        if (mayReplace()) void run(async () => {
-                          await session.applyTemplate(tpl);
-                          setSelected('');
-                          return `Шаблон «${tpl.title}» готов!`;
-                        });
-                      }}>
+                      onClick={() => applyTemplate(tpl)}>
                       {tpl.title}
                     </button>
                   ))}
@@ -841,8 +866,22 @@ export function App() {
               <button className="secondary fill" disabled={busy} onClick={() => void run(async () => saveFile(
                 `${safeName(project.name)}.zip`, 'application/zip', writeBundle(session.bundle()),
               ))}><Download size={17} /> {t("ZIP для переноса на ПК")}</button>
-            </section>
-
+              <div className="toolbar">
+                <button className="secondary" disabled={busy || !hasClips || recording} onClick={() => void exportAudio('project')}>
+                  <Download size={17} /> {t("Экспорт звука")}</button>
+                {formatPicker}
+              </div>
+            </section>}
+            {state.unavailable > 0 && <p className="muted">{t("Недоступных звуков:")} {state.unavailable}{t(". Для переноса с ПК используй упакованный ZIP.")}</p>}
+            <TimelineEditor session={session} state={state} disabled={busy || recording} run={run} selected={selected} setSelected={setSelected}
+              preferences={preferences} onPreferences={updatePreferences}
+              onInstrument={(id) => { setInstrumentRequest({ id }); setPage('instrument'); }}
+              onBeatPattern={(clipId) => {
+                if (session.loadBeatPatternFromClip(clipId)) {
+                  setEditingBeatId(clipId);
+                  setPage('beat');
+                }
+              }} />
             {preferences.beginnerGuide && (() => {
               const hasAssets = project.assets.length > 0;
               const hasAnyClips = project.tracks.some((t) => t.clips.length > 0);
@@ -871,36 +910,27 @@ export function App() {
                 </div>
               </section>;
             })()}
-
-            <div className="toolbar">
-              <button className="primary" disabled={busy || !hasClips || recording} aria-pressed={mode === 'project'}
-                onClick={() => void report(() => session.togglePlayback('project'))}>
-                {mode === 'project' ? <Square size={17} /> : <Play size={17} />}{mode === 'project' ? t('Стоп') : t('Слушать проект')}
-              </button>
-              <button className="secondary" disabled={busy || !hasClips || recording} onClick={() => void exportAudio('project')}>
-                <Download size={17} /> {t("Экспорт звука")}</button>
-              {formatPicker}
-            </div>
-            <TimelineEditor session={session} state={state} disabled={busy || recording} run={run} selected={selected} setSelected={setSelected}
-              preferences={preferences} onPreferences={updatePreferences}
-              onInstrument={(id) => { setInstrumentRequest({ id }); setPage('instrument'); }}
-              onBeatPattern={(clipId) => {
-                if (session.loadBeatPatternFromClip(clipId)) {
-                  setEditingBeatId(clipId);
-                  setPage('beat');
-                }
-              }} />
           </div>
         )}
         </div>
       </main>
 
-      <nav className="bottom-nav" aria-label={t("Разделы")}>
-        {PAGES.map(({ id, label, icon: Icon }) => (
-          <button key={id} type="button" aria-current={page === id ? 'page' : undefined} aria-label={id === 'visualizer' ? 'Визуализация звука' : label} title={id === 'visualizer' ? 'Визуализация звука' : label}
-            onClick={() => { setFloatingOpen(false); setPage(id); }}><Icon size={21} />{t(label)}</button>
-        ))}
-      </nav>
+      <footer className="workspace-footer">
+        {(page === 'project' || mode === 'project') && <div className="transport" role="group" aria-label={t('Воспроизведение')}>
+          <button type="button" className="icon-button" disabled={busy || recording} aria-label={t('В начало')} onClick={() => session.seek(0)}>
+            <SkipBack size={18} />
+          </button>
+          <button type="button" className="primary" disabled={(busy && mode !== 'project') || !hasClips || recording} aria-pressed={mode === 'project'}
+            onClick={() => void report(() => session.togglePlayback('project'))}>
+            {mode === 'project' ? <Square size={17} /> : <Play size={17} />}{mode === 'project' ? t('Стоп') : t('Слушать проект')}
+          </button>
+          <button type="button" className="icon-button" disabled={busy || recording} aria-label={t('Петля')} aria-pressed={state.loop.enabled}
+            onClick={() => session.setLoop({ ...state.loop, enabled: !state.loop.enabled })}><Repeat size={19} /></button>
+          {canFloat && <button type="button" className="icon-button" aria-expanded={floatingOpen} aria-label={t('Панель')}
+            onClick={() => setFloatingOpen(!floatingOpen)}><PanelLeft size={18} /></button>}
+        </div>}
+        <WorkspaceNav page={page} navigate={navigate} help={() => { navigate('project'); setHelp(true); }} />
+      </footer>
       <input ref={audioFile} aria-label={t("Выбрать аудио или видео")} type="file" accept="audio/*,video/*,.wav,.mp3,.ogg,.flac,.m4a,.aac,.opus,.aiff,.mp4,.mov,.webm,.mkv" hidden onChange={(event) => {
         const file = event.currentTarget.files?.[0];
         event.currentTarget.value = '';
@@ -916,6 +946,7 @@ export function App() {
           if (file.size > MAX_PROJECT_BYTES) throw new Error('Файл проекта превышает 96 МБ.');
           const bundle = readBundle(new Uint8Array(await file.arrayBuffer()), /\.zip$/i.test(file.name));
           const missing = await session.load(bundle);
+          navigate('project');
           setSelected('');
           return missing ? `Проект открыт. Недоступных звуков: ${missing}.` : `«${bundle.project.name}» открыт.`;
         });
