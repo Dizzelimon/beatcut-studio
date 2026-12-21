@@ -1,3 +1,4 @@
+import { t as translate } from './language';
 import { useEffect, useRef, useState } from 'react';
 import { AudioEngine } from '@audio/AudioEngine';
 import { matching, scanSamples, type Sample } from '../core/sampleFolder';
@@ -21,8 +22,8 @@ export function SampleFolder({ session, run, disabled, added }: {
   }, []);
   const hits = matching(files, query, type, reference);
   return <details className="panel">
-    <summary>Папка сэмплов</summary>
-    <p className="muted">Локальный анализ до 100 файлов в 32 папках, всего до 96 МБ. Один файл до 12 МБ и 90 с. В проект попадут только выбранные звуки.</p>
+    <summary>{translate('Папка сэмплов')}</summary>
+    <p className="muted">{translate('Локальный анализ до 100 файлов в 32 папках, всего до 96 МБ. Один файл до 12 МБ и 90 с. В проект попадут только выбранные звуки.')}</p>
     <input hidden multiple type="file" ref={input} accept={window.BeatCutAndroid ? "application/x-beatcut-folder" : undefined} onChange={async event => {
       const list = Array.from(event.target.files ?? []);
       event.target.value = '';
@@ -37,15 +38,15 @@ export function SampleFolder({ session, run, disabled, added }: {
       catch { setInfo('Анализ остановлен.'); }
       finally { setBusy(false); }
     }} />
-    <button className="secondary" disabled={disabled || busy} onClick={() => input.current?.click()}>Выбрать папку</button>
-    {busy && <button className="secondary" onClick={() => scan.current?.abort()}>Остановить анализ</button>}
+    <button className="secondary" disabled={disabled || busy} onClick={() => input.current?.click()}>{translate('Выбрать папку')}</button>
+    {busy && <button className="secondary" onClick={() => scan.current?.abort()}>{translate('Остановить анализ')}</button>}
     <p className="muted" role="status">{info}</p>
     {files.length > 0 && <fieldset disabled={disabled || busy}>
-      <label>Имя, BPM или нота<input value={query} onChange={e => filter(e.target.value)} /></label>
-      <label>Тип по длине<select value={type} onChange={e => select(e.target.value)}>
+      <label>{translate('Имя, BPM или нота')}<input value={query} onChange={e => filter(e.target.value)} /></label>
+      <label>{translate('Тип по длине')}<select value={type} onChange={e => select(e.target.value)}>
         <option value="">Все</option><option>Удар</option><option>Фраза</option><option>Запись</option>
       </select></label>
-      {reference && <button className="secondary" onClick={() => like(undefined)}>Сбросить сходство · {reference.file.name}</button>}
+      {reference && <button className="secondary" onClick={() => like(undefined)}>{translate('Сбросить сходство')} · {reference.file.name}</button>}
       {hits.map(s => <div key={s.hash}>
         <strong style={{ overflowWrap: 'anywhere' }}>{s.file.name}</strong>
         <p className="muted">{s.type} · {s.duration.toFixed(2)} с · {s.key} {s.bpm ? Math.round(s.bpm) + ' BPM' : ''}</p>
@@ -54,13 +55,13 @@ export function SampleFolder({ session, run, disabled, added }: {
             const id = 'folder-' + s.hash;
             if (session.getSnapshot().previewId === id) return session.stop();
             await session.preview(id, await AudioEngine.instance.decode(new Uint8Array(await s.file.arrayBuffer())));
-          })}>Слушать</button>
-          <button className="secondary" onClick={() => { like(s); filter(''); select(''); }}>Похожие</button>
+          })}>{translate('Слушать')}</button>
+          <button className="secondary" onClick={() => { like(s); filter(''); select(''); }}>{translate('Похожие')}</button>
           <button className="secondary" onClick={() => void run(async () => {
             await session.importSound(s.file);
             added();
             return 'Копия добавлена в звуки проекта.';
-          })}>В библиотеку</button>
+          })}>{translate('В библиотеку')}</button>
         </div>
       </div>)}
     </fieldset>}

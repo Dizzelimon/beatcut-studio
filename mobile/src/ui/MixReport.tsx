@@ -1,3 +1,4 @@
+import { t as translate } from './language';
 import { useState } from 'react';
 import { measure } from '../../../src/audio/dsp/MixAnalysis';
 import { renderProjectToBuffer } from '@audio/WavExporter';
@@ -15,13 +16,13 @@ export function MixReport({ session, run, disabled }: { session: MobileSession; 
   const time = [startBeat, endBeat].map(b => (b * 60 / project.bpm).toFixed(2)).join(' – ') + ' с';
   const data = report?.revision === revision && report.time === time ? report.data : undefined;
   return <details>
-    <summary>Спектр и стерео</summary>
+    <summary>{translate('Спектр и стерео')}</summary>
     <p className="muted">До 30 с · {time} · без нормализации</p>
     <button className="secondary" disabled={disabled} onClick={() => void run(async () => {
       if ((endBeat - startBeat) * 60 / project.bpm > 30) throw Error('Выбери петлю длиной до 30 секунд.');
       const buffer = await renderProjectToBuffer(project, { range: { startBeat, endBeat }, normalize: 'off', tailSeconds: 0 });
       show({ data: measure(buffer), revision, time });
-    })}>Измерить микс</button>
+    })}>{translate('Измерить микс')}</button>
     {data && <>
       <p>{data.lufs} LUFS · RMS {data.rmsDb} дБ · корреляция {data.correlation}</p>
       {Object.values(data.bands).map((power, i) => <label key={i}>{labels[i]} · {Math.round(100 * power)}%

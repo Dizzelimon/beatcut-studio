@@ -1,3 +1,4 @@
+import { t as translate } from './language';
 import { ComposerInputs } from './ComposerInputs';
 import { AudioEngine } from '@audio/AudioEngine';
 import { renderProjectToBuffer } from '@audio/WavExporter';
@@ -318,7 +319,7 @@ export function MobileAutoComposer({
           {generating ? ` ${progress?.stage ?? 'Генерация…'} (${progress?.percent ?? 0}%)` : ' Сгенерировать трек'}
         </button>
         {!generating && <button type="button" className="secondary" disabled={busy}
-          onClick={() => void generate(config, false, true)}>Сравнить три варианта</button>}
+          onClick={() => void generate(config, false, true)}>{translate('Сравнить три варианта')}</button>}
         {generating && (
           <button type="button" onClick={() => abortRef.current?.abort()}>Отмена</button>
         )}
@@ -424,7 +425,7 @@ export function MobileAutoComposer({
               {previewing ? <Square size={14} /> : <Play size={14} />} {previewing ? 'Стоп' : 'Слушать'}
             </button>
             <button type="button" className="primary" disabled={busy} onClick={() => void openInEditor()} style={{ flex: 1 }}>
-              <Check size={14} /> Открыть в редакторе
+              <Check size={14} /> {translate('Открыть в редакторе')}
             </button>
           </div>
         </div>

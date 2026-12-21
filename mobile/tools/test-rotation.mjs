@@ -273,9 +273,15 @@ try {
   await button('Проект').click();
   await button('Настройки проекта').click();
   const language = page.locator('select:has(option[value="es"])').first();
-  for (const [locale, label] of [['en', 'Tools'], ['es', 'Instrumentos'], ['ru', 'Инструменты']]) {
+  for (const [locale, label, mix, search] of [
+    ['en', 'Tools', 'Spectrum and stereo', 'Find track or clip'],
+    ['es', 'Instrumentos', 'Espectro y estéreo', 'Buscar pista o clip'],
+    ['ru', 'Инструменты', 'Спектр и стерео', 'Найти дорожку или клип'],
+  ]) {
     await language.selectOption(locale);
     await button(label).waitFor();
+    await page.getByText(mix, { exact: true }).waitFor();
+    await page.getByText(search, { exact: true }).waitFor();
     await checkNavigation();
   }
   async function checkNavigation() {

@@ -1,3 +1,4 @@
+import { t as translate } from './language';
 import { useState } from 'react';
 import { AudioEngine } from '@audio/AudioEngine';
 import { INSTRUMENT_PRESETS } from '@audio/InstrumentEngine';
@@ -49,20 +50,20 @@ export function ComposerInputs({ session, config, update, run, disabled, onOpenP
     return `Распознано нот: ${notes.length}.`;
   };
   return <details className="panel project-panel">
-    <summary>Напеть, настучать или взять за основу MIDI</summary>
+    <summary>{translate('Напеть, настучать или взять за основу MIDI')}</summary>
     <fieldset disabled={disabled || recording}>
       <div className="toolbar">
-        <button className="secondary" aria-pressed={!percussion} onClick={() => setPercussion(false)}>Мелодия</button>
-        <button className="secondary" aria-pressed={percussion} onClick={() => setPercussion(true)}>Ритм</button>
+        <button className="secondary" aria-pressed={!percussion} onClick={() => setPercussion(false)}>{translate('Мелодия')}</button>
+        <button className="secondary" aria-pressed={percussion} onClick={() => setPercussion(true)}>{translate('Ритм')}</button>
       </div>
       <VoiceRecorder session={session} disabled={disabled || recording} run={run} onSketch={analyze} />
-      <p className="muted">До 30 секунд. Анализ на устройстве. Для ритма используется первый такт.</p>
-      <label>Звук проекта<select value={asset} onChange={event => setAsset(event.target.value)}>
-        <option value="">Выбери запись</option>
+      <p className="muted">{translate('До 30 секунд. Анализ на устройстве. Для ритма используется первый такт.')}</p>
+      <label>{translate('Звук проекта')}<select value={asset} onChange={event => setAsset(event.target.value)}>
+        <option value="">{translate('Выбери запись')}</option>
         {project.assets.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
       </select></label>
       <div className="toolbar">
-        <button disabled={!asset} onClick={() => void run(() => analyze(getAudio()))}>Разобрать звук</button>
+        <button disabled={!asset} onClick={() => void run(() => analyze(getAudio()))}>{translate('Разобрать звук')}</button>
         {(['groove', 'tone', 'form'] as const).map((part, i) => <button key={part} disabled={!asset}
           onClick={() => void run(async () => {
             const result = listen(getAudio(), bpm);
@@ -77,11 +78,11 @@ export function ComposerInputs({ session, config, update, run, disabled, onOpenP
               followForm: part === 'form' || !!config.followForm,
             });
             return `Пример разобран · ${result.bpm} BPM`;
-          })}>{['Взять грув', 'Взять тембр', 'Взять форму'][i]}</button>)}
+          })}>{[translate('Взять грув'), translate('Взять тембр'), translate('Взять форму')][i]}</button>)}
       </div>
       {config.reference && <button onClick={() => update({ reference: undefined, followGroove: false, followTone: false, followForm: false })}>
         Сбросить референсы</button>}
-      <label>MIDI с таймлайна<select value="" onChange={event => {
+      <label>{translate('MIDI с таймлайна')}<select value="" onChange={event => {
         const id = event.target.value;
         void run(async () => {
           const clip = project.tracks.flatMap(t => t.clips).find(c => c.id === id);
@@ -93,19 +94,19 @@ export function ComposerInputs({ session, config, update, run, disabled, onOpenP
       </select></label>
       {!!guide.length && <>
         <p>{guide.slice(0, 16).map(n => midiToNoteName(n.midi)).join(' · ')} ({guide.length})</p>
-        <label>Тембр эскиза<select value={instrument} onChange={event => {
+        <label>{translate('Тембр эскиза')}<select value={instrument} onChange={event => {
           const index = Number(event.target.value);
           setInstrument(index);
           update({ sourcePatch: INSTRUMENT_PRESETS[index].patch });
         }}>{INSTRUMENT_PRESETS.map((p, i) => <option key={i} value={i}>{p.name}</option>)}</select></label>
         <div className="toolbar">
-          <button onClick={() => void run(() => session.previewInstrument(sequence))}>Слушать эскиз</button>
+          <button onClick={() => void run(() => session.previewInstrument(sequence))}>{translate('Слушать эскиз')}</button>
           <button className="primary" onClick={() => void run(async () => {
             session.insertLiveMidiClip(sequence);
             onOpenProject();
             return 'Эскиз добавлен как MIDI.';
-          })}>Добавить MIDI</button>
-          <button onClick={() => update({ guide: undefined, sourcePatch: undefined, extend: false })}>Убрать мелодию</button>
+          })}>{translate('Добавить MIDI')}</button>
+          <button onClick={() => update({ guide: undefined, sourcePatch: undefined, extend: false })}>{translate('Убрать мелодию')}</button>
         </div>
       </>}
       <div className="toolbar">
@@ -114,8 +115,8 @@ export function ComposerInputs({ session, config, update, run, disabled, onOpenP
           const times = !taps.length || now - taps[0] >= 240000 / bpm ? [now] : [...taps, now];
           setTaps(times);
           setBeat(tapPattern(times.map(t => ({ seconds: t / 1000, strength: .9 })), bpm));
-        }}>Настучать · {bpm} BPM</button>
-        <button onClick={() => update({ sourceBeat: structuredClone(project.beatPatterns[activePatternIndex]), bpm: project.bpm, skipIntro: true })}>Взять текущий бит</button>
+        }}>{translate('Настучать')} · {bpm} BPM</button>
+        <button onClick={() => update({ sourceBeat: structuredClone(project.beatPatterns[activePatternIndex]), bpm: project.bpm, skipIntro: true })}>{translate('Взять текущий бит')}</button>
       </div>
       {config.sourceBeat && <>
         <p>Паттерн «{config.sourceBeat.name}» войдёт в аранжировку.</p>
@@ -123,7 +124,7 @@ export function ComposerInputs({ session, config, update, run, disabled, onOpenP
           <button onClick={() => void run(async () => {
             if (config.sourceBeat) session.addSketchBeat(config.sourceBeat);
             return 'Паттерн добавлен в биты.';
-          })}>Сохранить паттерн</button>
+          })}>{translate('Сохранить паттерн')}</button>
           <button onClick={() => { setTaps([]); update({ sourceBeat: undefined, skipIntro: false }); }}>Сбросить ритм</button>
         </div>
       </>}

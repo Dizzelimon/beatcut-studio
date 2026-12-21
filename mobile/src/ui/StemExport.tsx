@@ -1,3 +1,4 @@
+import { t as translate } from './language';
 import { useEffect, useRef, useState } from 'react';
 import { exportStems } from '../core/stemExport';
 import type { MobileSession } from '../core/session';
@@ -18,10 +19,10 @@ export function StemExport({ session, run, disabled }: {session: MobileSession; 
     } finally { setProgress(''); }
   });
   return <>
-    <p className="muted">WAV stems · 44,1 кГц · {session.getSnapshot().loop.enabled ? 'только петля, без хвоста' : 'весь проект + хвост 1,5 с'}</p>
+    <p className="muted">WAV stems · 44,1 кГц · {session.getSnapshot().loop.enabled ? translate('только петля, без хвоста') : translate('весь проект + хвост 1,5 с')}</p>
     <div className="toolbar">
-      <button className="secondary" disabled={disabled} onClick={() => void start('tracks')}>Дорожки ZIP</button>
-      <button className="secondary" disabled={disabled} onClick={() => void start('groups')}>Группы ZIP</button>
+      <button className="secondary" disabled={disabled} onClick={() => void start('tracks')}>{translate('Дорожки ZIP')}</button>
+      <button className="secondary" disabled={disabled} onClick={() => void start('groups')}>{translate('Группы ZIP')}</button>
       {progress && <button className="danger" onClick={() => { cancel.current = true; }}>Отмена · {progress}</button>}
     </div>
   </>;

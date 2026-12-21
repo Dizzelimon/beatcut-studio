@@ -360,8 +360,8 @@ export function TimelineEditor({ session, state, disabled, run, selected, setSel
       </div>
     </div>
     <details>
-      <summary>Найти дорожку или клип</summary>
-      <label>Поиск на таймлайне<input type="search" value={search} onChange={e => setSearch(e.target.value)} /></label>
+      <summary>{t('Найти дорожку или клип')}</summary>
+      <label>{t('Поиск на таймлайне')}<input type="search" value={search} onChange={e => setSearch(e.target.value)} /></label>
       {search.trim() && project.tracks.map((track, i) => {
         const q = search.toLowerCase().trim();
         const match = track.name.toLowerCase().includes(q);
@@ -438,7 +438,7 @@ export function TimelineEditor({ session, state, disabled, run, selected, setSel
             session.normalizeClip(selection.clip.id); return 'Громкость клипа выровнена.';
           })}>Выровнять громкость</button></>}
           {(selection.clip.midiData || assets.get(selection.clip.assetId)?.instrument) && <button className="primary"
-            onClick={() => onInstrument(selection.clip.id)}>Открыть ноты клипа</button>}
+            onClick={() => onInstrument(selection.clip.id)}>{t('Открыть ноты клипа')}</button>}
           {assets.get(selection.clip.assetId)?.beatPattern && onBeatPattern && <button className="primary"
             onClick={() => onBeatPattern(selection.clip.id)}>Открыть бит клипа</button>}
           <button className="secondary" onClick={() => void run(async () => { session.splitClip(selection.clip.id); })}>Разрезать у курсора</button>
@@ -590,7 +590,7 @@ function Mixer({ track, session, disabled, assets, run }: {
         <button className="secondary" aria-pressed={track.muted} onClick={() => session.updateTrack(track.id, { muted: !track.muted })}>Приглушить</button>
         <button className="secondary" aria-pressed={track.solo} onClick={() => session.updateTrack(track.id, { solo: !track.solo })}>Соло</button>
         <button className="secondary" disabled={source || track.locked} onClick={() => void run(() => session.freeze(track))}>
-          {track.frozenSource ? "Разморозить" : source ? "Исходник сохранён" : "Заморозить"}</button>
+          {track.frozenSource ? t('Разморозить') : source ? t('Исходник сохранён') : t('Заморозить')}</button>
         <button className="danger" disabled={source || !!track.frozenSource || track.locked} onClick={() => session.removeTrack(track.id)}>Удалить дорожку</button>
       </div>
       <MixTools session={session} track={track} run={run} />

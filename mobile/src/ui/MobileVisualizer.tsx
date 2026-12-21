@@ -1,3 +1,4 @@
+import { t as translate } from './language';
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { ArrowDown, ArrowUp, AudioLines, Copy, Download, Eye, EyeOff, ImagePlus, Move, Pencil, Play, Plus, Redo2, Square, Trash2, Undo2, Upload } from 'lucide-react';
 import { AudioEngine } from '@audio/AudioEngine';
@@ -282,8 +283,8 @@ export function MobileVisualizer({ session, state, preferences, disabled }: {
           </div>
         </div>}
         {section === 'settings' && <fieldset disabled={blocked}>
-          <label>Шаг нарезки<select value={step} onChange={e => setStep(+e.target.value)}>
-            <option value={0}>Целиком</option>{[1, 2, 4, 8, 16].map(n => <option value={n} key={n}>{n} дол.</option>)}
+          <label>{translate('Шаг нарезки')}<select value={step} onChange={e => setStep(+e.target.value)}>
+            <option value={0}>{translate('Целиком')}</option>{[1, 2, 4, 8, 16].map(n => <option value={n} key={n}>{n} дол.</option>)}
           </select></label>
           <input type="file" hidden ref={picker} accept="video/*,.webm,.mp4,.mov,.mkv,.m4v" onChange={async e => {
             const file = e.target.files?.[0];
@@ -296,10 +297,10 @@ export function MobileVisualizer({ session, state, preferences, disabled }: {
             } catch (error) { notify(error instanceof Error ? error.message : 'Ошибка импорта видео.'); }
             finally { setImporting(false); }
           }} />
-          <button type="button" className="secondary" onClick={() => picker.current?.click()}>Видео на таймлайн</button>
-          <p className="muted">До 48 МБ и 180 с. В местах наложения видна верхняя дорожка. Используй фон с таймлайна.</p>
+          <button type="button" className="secondary" onClick={() => picker.current?.click()}>{translate('Видео на таймлайн')}</button>
+          <p className="muted">{translate('До 48 МБ и 180 с. В местах наложения видна верхняя дорожка. Используй фон с таймлайна.')}</p>
           <details>
-            <summary>Ключевые кадры · {(scene.keyframes ?? []).length}</summary>
+            <summary>{translate('Ключевые кадры')} · {(scene.keyframes ?? []).length}</summary>
             <label>Масштаб · {zoom}×<input type="range" min={.6} max={2} step={.05} value={zoom}
               onChange={e => setZoom(+e.target.value)} /></label>
             <button type="button" className="secondary" disabled={(scene.keyframes?.length ?? 0) >= 4096} onClick={() => {
@@ -309,7 +310,7 @@ export function MobileVisualizer({ session, state, preferences, disabled }: {
               const key = old ? { ...old, zoom } : { id: createId('key'), timeSec, zoom, rotation: 0,
                 bloom: scene.fxBloom ?? 0, glitch: scene.fxGlitch ?? 0, shake: scene.fxShake ?? 0 };
               update({ keyframes: [...keys.filter(k => k !== old), key].sort((a, b) => a.timeSec - b.timeSec) });
-            }}>Кадр у курсора</button>
+            }}>{translate('Кадр у курсора')}</button>
             {scene.keyframes?.map(k => <div key={k.id} className="toolbar">
               <button className="secondary" onClick={() => { session.seek(k.timeSec * project.bpm / 60); setZoom(k.zoom); }}>{k.timeSec} с · {k.zoom}×</button>
               <button className="secondary" onClick={() => update({ keyframes: scene.keyframes?.filter(x => x !== k) })}>Удалить</button>
@@ -328,8 +329,8 @@ export function MobileVisualizer({ session, state, preferences, disabled }: {
           </div>
           <p className="muted">MP4 · H.264 + AAC · 720p · 30 кадров/с</p>
           <label className="check-line"><input type="checkbox" disabled={blocked || !state.loop.enabled} checked={state.loop.enabled && loopOnly}
-            onChange={(event) => setLoopOnly(event.target.checked)} /> Экспортировать только петлю</label>
-          {!exporting && <button type="button" className="primary" disabled={blocked} onClick={() => void exportVideo()}><Download size={16} /> Экспорт MP4</button>}
+            onChange={(event) => setLoopOnly(event.target.checked)} /> {translate('Экспортировать только петлю')}</label>
+          {!exporting && <button type="button" className="primary" disabled={blocked} onClick={() => void exportVideo()}><Download size={16} /> {translate('Экспорт MP4')}</button>}
         </div>}
       </div>
     </div>

@@ -1,3 +1,4 @@
+import { t as translate } from './language';
 import { useState } from 'react';
 import { renderProjectToBuffer } from '@audio/WavExporter';
 import type { AutomationParam, Track } from '@shared/types/project';
@@ -38,22 +39,22 @@ export function MixTools({ track, session, run }: {track: Track; session: Mobile
     await session.preview(id, takes[index].buffer);
   }
   return <details>
-    <summary>Автоматизация и A/B</summary>
+    <summary>{translate('Автоматизация и A/B')}</summary>
     <fieldset disabled={track.locked}>
-      <label>Параметр<select value={param} onChange={e => { setParam(e.target.value as AutomationParam); setValue(.5); }}>
+      <label>{translate('Параметр')}<select value={param} onChange={e => { setParam(e.target.value as AutomationParam); setValue(.5); }}>
         {Object.entries(params).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
       </select></label>
       <label>Значение · {value}<input type="range" min={param === 'pan' ? -1 : 0} max={param === 'volume' ? 1.5 : 1}
         step=".01" value={value} onChange={e => setValue(+e.target.value)} /></label>
-      <button className="secondary" disabled={points.length >= 8192} onClick={() => edit()}>Точка у курсора</button>
+      <button className="secondary" disabled={points.length >= 8192} onClick={() => edit()}>{translate('Точка у курсора')}</button>
       {lane && <button className="secondary" aria-pressed={lane.enabled} onClick={() =>
-        session.updateTrack(track.id, { automation: lanes.map(l => l === lane ? { ...l, enabled: !l.enabled } : l) })}>Включить кривую</button>}
-      {points.length > 0 && <label>Удалить точку<select value="" onChange={e => edit(+e.target.value)}>
-        <option value="">Выбери долю</option>{points.map(p => <option key={p.beat} value={p.beat}>{p.beat} · {p.value}</option>)}
+        session.updateTrack(track.id, { automation: lanes.map(l => l === lane ? { ...l, enabled: !l.enabled } : l) })}>{translate('Включить кривую')}</button>}
+      {points.length > 0 && <label>{translate('Удалить точку')}<select value="" onChange={e => edit(+e.target.value)}>
+        <option value="">{translate('Выбери долю')}</option>{points.map(p => <option key={p.beat} value={p.beat}>{p.beat} · {p.value}</option>)}
       </select></label>}
     </fieldset>
-    <p className="muted">До 8 с от курсора или начала петли · выравнивание по RMS</p>
-    <div className="toolbar">{['A · без обработки', 'B · с обработкой'].map((title, i) =>
+    <p className="muted">{translate('До 8 с от курсора или начала петли · выравнивание по RMS')}</p>
+    <div className="toolbar">{[translate('A · без обработки'), translate('B · с обработкой')].map((title, i) =>
       <button key={i} className="secondary" aria-pressed={session.getSnapshot().previewId === 'mix-' + track.id + i}
         onClick={() => void run(() => compare(i))}>{title}</button>)}</div>
     {levels && <p className="muted">Исходный RMS L/R, дБFS · {levels}</p>}

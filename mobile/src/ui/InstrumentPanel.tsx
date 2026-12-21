@@ -1,3 +1,4 @@
+import { t as translate } from './language';
 import type { EditorPreferences } from '../core/editorPreferences';
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { Download, Lock, Paintbrush, Play, Plus, Square, Upload } from 'lucide-react';
@@ -370,7 +371,7 @@ export function InstrumentPanel({
               return `Импортировано нот: ${notes.length}. ${bpm ? 'Темп файла ' + bpm + ' BPM. ' : ''}Темп проекта сохранён.`;
             });
           }} />
-        <button className="secondary" disabled={disabled} onClick={() => midiFile.current?.click()}>Импорт MIDI</button>
+        <button className="secondary" disabled={disabled} onClick={() => midiFile.current?.click()}>{translate('Импорт MIDI')}</button>
         <button className="secondary" disabled={disabled} onClick={example}>Пример</button>
         <label style={{ minWidth: 130 }}><select aria-label="Штамп аккордов" value="" disabled={disabled}
           onChange={(e) => stampChords(e.target.value as 'triad' | 'seventh' | 'arp')}>
@@ -387,9 +388,9 @@ export function InstrumentPanel({
           {previewId === 'instrument' ? 'Стоп' : 'Слушать мелодию'}
         </button>
         <button className="secondary" disabled={disabled || !sequence.notes.length} onClick={() => addToTrack()}><Plus size={16} /> В проект</button>
-        {(clip?.midiData || selectedAsset?.instrument) && <button className="secondary" disabled={disabled} onClick={() => reopen(selected)}>Открыть ноты клипа</button>}
+        {(clip?.midiData || selectedAsset?.instrument) && <button className="secondary" disabled={disabled} onClick={() => reopen(selected)}>{translate('Открыть ноты клипа')}</button>}
         {editing && findClip(project, editing) && <button className="secondary" disabled={disabled || !sequence.notes.length}
-          onClick={() => addToTrack(editing)}>Обновить клип</button>}
+          onClick={() => addToTrack(editing)}>{translate('Обновить клип')}</button>}
         <button className="secondary" aria-label={`Экспорт мелодии ${format.toUpperCase()}`} disabled={disabled || !sequence.notes.length}
           onClick={() => void run(async () => saveFile(`${safeName(sequence.name)}.${format}`,
             format === 'mp3' ? 'audio/mpeg' : 'audio/wav', await session.exportInstrument(sequence, format)))}>
@@ -403,32 +404,32 @@ export function InstrumentPanel({
       <p className="muted">Проведи пальцем по клавишам. Чтобы записать ноты, коснись сетки или включи кисть.</p>
       <div className="toolbar">
         <button type="button" className="secondary" aria-pressed={tool === 'draw'} disabled={disabled}
-          onClick={() => switchTool('draw')}>Рисовать ноты</button>
+          onClick={() => switchTool('draw')}>{translate('Рисовать ноты')}</button>
         <button type="button" className="secondary" aria-pressed={brush} disabled={disabled}
-          onClick={() => switchTool('brush')}><Paintbrush size={15} /> Кисть</button>
+          onClick={() => switchTool('brush')}><Paintbrush size={15} /> {translate('Кисть')}</button>
         <button type="button" className="secondary" aria-pressed={tool === 'select'} disabled={disabled}
-          onClick={() => switchTool('select')}>Выделение нот</button>
+          onClick={() => switchTool('select')}>{translate('Выделение нот')}</button>
         <button type="button" className="secondary" disabled={disabled} onClick={onImport}><Upload size={15} /> Добавить свой звук</button>
       </div>
       {tool === 'select' && <fieldset disabled={disabled}>
-        <p className="muted" role="status">Выбрано нот · {selectedNotes.size}</p>
+        <p className="muted" role="status">{translate('Выбрано нот')} · {selectedNotes.size}</p>
         <div className="toolbar">
           <button className="secondary" onClick={() => setMarked(new Set(sequence.notes.filter(n =>
-            n.startStep < barStart + STEPS_PER_BAR && n.startStep + n.lengthSteps > barStart)))}>Выбрать такт</button>
-          <button className="secondary" onClick={() => setMarked(new Set())}>Снять выделение нот</button>
+            n.startStep < barStart + STEPS_PER_BAR && n.startStep + n.lengthSteps > barStart)))}>{translate('Выбрать такт')}</button>
+          <button className="secondary" onClick={() => setMarked(new Set())}>{translate('Снять выделение нот')}</button>
           <button className="danger" disabled={!selectedNotes.size} onClick={() => {
             setSequence({ ...sequence, notes: sequence.notes.filter(n => !selectedNotes.has(n)) });
             setMarked(new Set());
-          }}>Удалить выбранные ноты</button>
+          }}>{translate('Удалить выбранные ноты')}</button>
         </div>
       </fieldset>}
       {pitchHint && <p className="muted" role="status">{pitchHint}</p>}
 
       <div className="fields">
-        <label>Октава<select value={octave} onChange={(e) => setOctave(Number(e.target.value))}>
+        <label>{translate('Октава')}<select value={octave} onChange={(e) => setOctave(Number(e.target.value))}>
           {Array.from({ length: 11 }, (_, i) => <option key={i} value={i - 1}>{i - 1}</option>)}
         </select></label>
-        <label>Тактов в мелодии<select value={sequence.bars} onChange={(e) => {
+        <label>{translate('Тактов в мелодии')}<select value={sequence.bars} onChange={(e) => {
           const bars = Number(e.target.value);
           const end = bars * STEPS_PER_BAR;
           setBar(Math.min(bar, bars - 1));
@@ -535,7 +536,7 @@ export function InstrumentPanel({
           {chosen && <button type="button" className="secondary" aria-pressed={chosen.slideTo !== undefined}
             onClick={() => updateNote(chosen.slideTo === undefined
               ? { slideTo: Math.min(127, chosen.midi + 7), slideMs: 120 }
-              : { slideTo: undefined, slideMs: undefined })}>Слайд 808</button>}
+              : { slideTo: undefined, slideMs: undefined })}>{translate('Слайд 808')}</button>}
           {chosen?.slideTo !== undefined && <>
             <NumberField label="До ноты MIDI" min={0} max={127} step={1} value={chosen.slideTo}
               onValue={value => updateNote({ slideTo: Math.round(value) })} />
@@ -559,7 +560,7 @@ export function InstrumentPanel({
           }}>Legato</button>
           <button type="button" className="primary" disabled={!sequence.notes.length} onClick={() => {
             void run(async () => onProject(session.insertLiveMidiClip(sequence)));
-          }}>+ Живой MIDI</button>
+          }}>{translate('+ Живой MIDI')}</button>
           <button type="button" className="secondary" disabled={!sequence.notes.length} onClick={() => void run(async () => {
             const bytes = exportMidiFile(sequence.notes, project.bpm, sequence.name || 'BeatCut');
             await saveFile(`${safeName(sequence.name || 'melody')}.mid`, 'application/octet-stream', bytes);
