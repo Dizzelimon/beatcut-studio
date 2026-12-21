@@ -1405,7 +1405,10 @@ export class MobileSession {
 
   async addInstrument(sequence: InstrumentSequence, replace?: string): Promise<string> {
     const { project, cursor } = this.snapshot;
-    const target = replace ? findClip(project, replace)?.clip : undefined;
+    const editing = replace ? findClip(project, replace) : undefined;
+    if (editing?.track.locked || editing?.track.frozenSource || (editing && project.tracks.some(t => t.frozenSource?.id === editing.track.id)))
+      throw Error('Дорожка заблокирована или заморожена.');
+    const target = editing?.clip;
     if (replace && !target) throw new Error('Клип изменился. Выбери его заново.');
     if (target?.midiData) {
       if (!isInstrumentSequence(sequence) || !sequence.notes.length) throw new Error('Проверь ноты MIDI.');
@@ -1680,7 +1683,8 @@ export class MobileSession {
     if (this.snapshot.cursor + durationBeats > MAX_TRACK_BEATS) throw new Error('Клип выходит за пределы проекта.');
     const clip = createClipDefaults('midi-virtual', sequence.name || 'MIDI Паттерн', this.snapshot.cursor, durationBeats);
     clip.midiData = structuredClone(sequence);
-    const existing = p.tracks.find((t) => t.type === 'melody' && !t.locked && !t.frozenSource);
+    const existing = p.tracks.find(t => t.type === 'melody' && !t.locked && !t.frozenSource &&
+      !p.tracks.some(copy => copy.frozenSource?.id === t.id));
     if (existing) {
       this.change({
         ...p,

@@ -42,6 +42,28 @@ try {
   await button('Измерить микс').click();
   await page.locator('meter').first().waitFor();
   assert.equal(await page.locator('meter').count(), 5);
+  await button('Инструменты').click();
+  await button('Синт').click();
+  const cell = (midi, step) => page.locator('[data-note-midi="' + midi + '"][data-note-step="' + step + '"]');
+  const oct = page.getByRole('combobox', { name: 'Октава', exact: true });
+  await oct.selectOption('-1');
+  await cell(0, 0).click();
+  await oct.selectOption('9');
+  assert.equal(await page.locator('[data-note-midi="128"]').count(), 0);
+  await cell(127, 2).click();
+  await button('Выделение нот').click();
+  await cell(125, 4).click();
+  assert.equal(await cell(125, 4).getAttribute('aria-pressed'), 'false');
+  await cell(127, 2).click();
+  await page.setViewportSize({ width: 860, height: 360 });
+  await oct.selectOption('-1');
+  await cell(0, 0).click();
+  await page.getByText('Выбрано нот · 2').waitFor();
+  await button('Удалить выбранные ноты').click();
+  assert.equal(await cell(0, 0).getAttribute('aria-pressed'), 'false');
+  await oct.selectOption('9');
+  assert.equal(await cell(127, 2).getAttribute('aria-pressed'), 'false');
+  console.log('Draw, select across octaves and orientation, delete MIDI 0 and 127 OK');
   assert.deepEqual(errors, []);
   console.log('Folder selection, FLAC deduplication, similarity, import, clip search and spectrum OK');
 } finally {

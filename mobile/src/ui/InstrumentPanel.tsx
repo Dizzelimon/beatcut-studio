@@ -51,7 +51,16 @@ export function InstrumentPanel({
   const [noteLength, setNoteLength] = useState(2);
   const [velocity, setVelocity] = useState(.8);
   const [scaleLock, setScaleLock] = useState(false);
-  const [brush, setBrush] = useState(false);
+  const [tool, setTool] = useState<'draw' | 'brush' | 'select'>('draw');
+  const brush = tool === 'brush';
+  const [marked, setMarked] = useState<Set<InstrumentNote>>(new Set());
+  const selectedNotes = useMemo(() => new Set(sequence.notes.filter(n => marked.has(n))), [marked, sequence.notes]);
+  const editedClip = useRef<ReturnType<typeof findClip>>(undefined);
+  function switchTool(next: typeof tool) {
+    setTool(next);
+    setMarked(new Set());
+    setActive(null);
+  }
   const [pitchHint, setPitchHint] = useState('');
   const root = useRef<HTMLDivElement>(null);
   const sequenceRef = useRef(sequence);
@@ -69,7 +78,7 @@ export function InstrumentPanel({
   const scaleNotes = getScalePitchClasses(project.musicalScale);
   const baseMidi = (octave + 1) * 12;
   useEffect(() => { if (!preferences.keyboardPiano) releaseAll(); }, [preferences.keyboardPiano]);
-  const keyboardLength = preferences.pianoOctaves * 12;
+  const keyboardLength = Math.min(128 - baseMidi, preferences.pianoOctaves * 12);
   const rowsMidi = useMemo(() => {
     if (scaleLock) {
       const min = (octave + 1) * 12;
@@ -112,12 +121,14 @@ export function InstrumentPanel({
     const item = findClip(session.getSnapshot().project, clipId)?.clip;
     const instrument = item?.midiData ?? session.getSnapshot().project.assets.find(({ id }) => id === item?.assetId)?.instrument;
     if (!instrument) return;
+    switchTool('draw');
+    editedClip.current = findClip(session.getSnapshot().project, clipId);
     setSequence(structuredClone(instrument));
     if (instrument.patch.sampleAssetId || instrument.notes.some(({ midi }) => !scaleNotes.has(midi % 12))) setScaleLock(false);
     setEditing(clipId);
     const first = instrument.notes[0];
     setBar(first ? Math.floor(first.startStep / STEPS_PER_BAR) : 0);
-    setOctave(first ? Math.min(7, Math.max(0, Math.floor(first.midi / 12) - 1)) : 4);
+    setOctave(first ? Math.min(9, Math.max(-1, Math.floor(first.midi / 12) - 1)) : 4);
     setActive(null);
   };
 
@@ -142,7 +153,7 @@ export function InstrumentPanel({
       attackMs: 3, sustain: 1, releaseMs: 95, filter: 'lowpass', cutoffHz: 18000, resonance: .4, drive: 0,
     });
     setScaleLock(false);
-    if (midi !== null) setOctave(Math.min(7, Math.max(0, Math.floor(midi / 12) - 1)));
+    if (midi !== null) setOctave(Math.min(9, Math.max(-1, Math.floor(midi / 12) - 1)));
     setPitchHint(midi === null ? 'Основную ноту можно указать вручную.' : `Основная нота — ${midiToNoteName(midi)}.`);
   }
 
@@ -296,6 +307,7 @@ export function InstrumentPanel({
       const chordDegs = kind === 'seventh' ? [rootDeg, rootDeg + 2, rootDeg + 4, rootDeg + 6] : [rootDeg, rootDeg + 2, rootDeg + 4];
       chordDegs.forEach((deg, voiceIdx) => {
         const midi = scaleDegreeToMidi(project.musicalScale, deg, octave);
+        if (midi > 127) return;
         notes.push(kind === 'arp'
           ? { midi, startStep: baseStep + voiceIdx, lengthSteps: 1, velocity: 0.82 }
           : { midi, startStep: baseStep, lengthSteps: 4, velocity: 0.72 });
@@ -320,7 +332,10 @@ export function InstrumentPanel({
     setActive(null);
   };
   const addToTrack = (replace?: string) => void run(async () => {
+    if (replace && findClip(session.getSnapshot().project, replace)?.clip !== editedClip.current?.clip)
+      throw Error('Клип изменился. Открой его ноты заново или добавь копию.');
     const id = await session.addInstrument(sequence, replace);
+    editedClip.current = findClip(session.getSnapshot().project, id);
     setEditing(id);
     onProject(id);
     return replace ? 'Ноты и звук клипа обновлены.' : 'Инструмент добавлен на таймлайн.';
@@ -349,8 +364,9 @@ export function InstrumentPanel({
               if (!notes.length) throw Error('В файле нет доступных нот.');
               if (sequence.notes.length && !confirm('Заменить ноты в редакторе импортированными?')) return;
               setSequence({ ...sequence, name: file.name.replace(/\.midi?$/i, ''), notes, bars, stepBeats: .25 });
-              setEditing(null); setActive(null); setBar(0); setScaleLock(false);
-              setOctave(Math.min(7, Math.max(0, Math.floor(notes[0].midi / 12) - 1)));
+              switchTool('draw');
+              setEditing(null); setBar(Math.floor(notes[0].startStep / STEPS_PER_BAR)); setScaleLock(false);
+              setOctave(Math.min(9, Math.max(-1, Math.floor(notes[0].midi / 12) - 1)));
               return `Импортировано нот: ${notes.length}. ${bpm ? 'Темп файла ' + bpm + ' BPM. ' : ''}Темп проекта сохранён.`;
             });
           }} />
@@ -385,15 +401,32 @@ export function InstrumentPanel({
     <section className="panel project-panel" aria-label="Редактор нот">
       <h2>Ноты</h2>
       <p className="muted">Проведи пальцем по клавишам. Чтобы записать ноты, коснись сетки или включи кисть.</p>
-      <div className="toolbar"><button type="button" className="secondary" aria-pressed={brush} disabled={disabled}
-        onClick={() => setBrush(!brush)}><Paintbrush size={15} /> Кисть</button>
+      <div className="toolbar">
+        <button type="button" className="secondary" aria-pressed={tool === 'draw'} disabled={disabled}
+          onClick={() => switchTool('draw')}>Рисовать ноты</button>
+        <button type="button" className="secondary" aria-pressed={brush} disabled={disabled}
+          onClick={() => switchTool('brush')}><Paintbrush size={15} /> Кисть</button>
+        <button type="button" className="secondary" aria-pressed={tool === 'select'} disabled={disabled}
+          onClick={() => switchTool('select')}>Выделение нот</button>
         <button type="button" className="secondary" disabled={disabled} onClick={onImport}><Upload size={15} /> Добавить свой звук</button>
       </div>
+      {tool === 'select' && <fieldset disabled={disabled}>
+        <p className="muted" role="status">Выбрано нот · {selectedNotes.size}</p>
+        <div className="toolbar">
+          <button className="secondary" onClick={() => setMarked(new Set(sequence.notes.filter(n =>
+            n.startStep < barStart + STEPS_PER_BAR && n.startStep + n.lengthSteps > barStart)))}>Выбрать такт</button>
+          <button className="secondary" onClick={() => setMarked(new Set())}>Снять выделение нот</button>
+          <button className="danger" disabled={!selectedNotes.size} onClick={() => {
+            setSequence({ ...sequence, notes: sequence.notes.filter(n => !selectedNotes.has(n)) });
+            setMarked(new Set());
+          }}>Удалить выбранные ноты</button>
+        </div>
+      </fieldset>}
       {pitchHint && <p className="muted" role="status">{pitchHint}</p>}
 
       <div className="fields">
         <label>Октава<select value={octave} onChange={(e) => setOctave(Number(e.target.value))}>
-          {Array.from({ length: 8 }, (_, index) => <option key={index} value={index}>{index}</option>)}
+          {Array.from({ length: 11 }, (_, i) => <option key={i} value={i - 1}>{i - 1}</option>)}
         </select></label>
         <label>Тактов в мелодии<select value={sequence.bars} onChange={(e) => {
           const bars = Number(e.target.value);
@@ -457,10 +490,20 @@ export function InstrumentPanel({
                 const item = notesByMidi.get(midi)?.find(({ startStep, lengthSteps }) =>
                   absolute >= startStep && absolute < startStep + lengthSteps);
                 return <button key={step}
-                  className={`piano-cell ${item ? 'placed' : ''} ${item && item === chosen ? 'chosen' : ''} ${playheadStep === absolute ? 'playing-col' : ''}`}
+                  className={`piano-cell ${item ? 'placed' : ''} ${item && (item === chosen || selectedNotes.has(item)) ? 'chosen' : ''} ${playheadStep === absolute ? 'playing-col' : ''}`}
                   aria-label={`${midiToNoteName(midi)}, шаг ${absolute + 1}`} aria-pressed={!!item} disabled={disabled}
                   data-note-midi={midi} data-note-step={absolute}
-                  onClick={(event) => { if (!brush || event.detail === 0) placeNotes([{ midi, step: absolute }]); }} />;
+                  onClick={(event) => {
+                    if (tool === 'select') {
+                      if (!item) return;
+                      const next = new Set(selectedNotes);
+                      if (next.has(item)) next.delete(item);
+                      else next.add(item);
+                      setMarked(next);
+                      return;
+                    }
+                    if (!brush || event.detail === 0) placeNotes([{ midi, step: absolute }]);
+                  }} />;
               })}
             </div>)}
         </div>
@@ -475,7 +518,17 @@ export function InstrumentPanel({
             .map((length) => <option value={length} key={length}>{length} шаг.</option>)}</select></label>
           <Slider label="Сила ноты" min={0.05} value={chosen?.velocity ?? velocity} onValue={(value) => {
             setVelocity(value);
-            updateNote({ velocity: value });
+            if (tool === 'select' && selectedNotes.size) {
+              const next = new Set<InstrumentNote>();
+              const notes = sequence.notes.map(n => {
+                if (!selectedNotes.has(n)) return n;
+                const changed = { ...n, velocity: value };
+                next.add(changed);
+                return changed;
+              });
+              setSequence({ ...sequence, notes });
+              setMarked(next);
+            } else updateNote({ velocity: value });
           }} />
         </div>
         <div className="toolbar">
