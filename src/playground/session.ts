@@ -192,6 +192,7 @@ function protectedTracks(p: Project, next: Project, client: Client) {
 }
 export async function transaction(request: Request, signal: AbortSignal, revision: () => number) {
   const { client, name, args } = request;
+  const session = projects.getState().session;
   if (room.getState().busy) throw Error('Студия занята, повтори после завершения операции');
   if (args.revision !== revision()) throw Error('Версия проекта изменилась. Сначала вызови project.');
   const { takeName, fromTakeId, ...fields } = args;
@@ -222,9 +223,12 @@ export async function transaction(request: Request, signal: AbortSignal, revisio
     } else result = await makeEdit(draft, { ...request, args: fields }, ac.signal);
     ac.signal.throwIfAborted();
     const after = draft.getState().project;
-    if (after === before) throw Error('Изменений нет');
+    if (after === before && !args.dryRun) throw Error('Изменений нет');
     protectedTracks(before, after, client);
     if (args.revision !== revision()) throw Error('Проект изменился во время подготовки');
+    if (args.dryRun) {
+      return { dryRun: true, committed: false, revision: revision(), result, tracks: after.tracks.length, clips: after.tracks.reduce((n, t) => n + t.clips.length, 0) };
+    }
     if (args.previewOnly) {
       return { preview: await audition(after, ac.signal), committed: false, revision: revision() };
     }
@@ -274,7 +278,7 @@ export async function transaction(request: Request, signal: AbortSignal, revisio
     record(client + ' · ' + name);
     return { revision: revision(), committed: true, result };
   } catch (e) {
-    record(client + ' · ' + name + ' · отменено');
+    if (projects.getState().session === session) record(client + ' · ' + name + ' · отменено');
     throw e;
   } finally {
     if (!committed && name !== 'restore' && name !== 'apply_take')
@@ -282,6 +286,6 @@ export async function transaction(request: Request, signal: AbortSignal, revisio
         if (!before.assets.some((x) => x.id === a.id)) AudioEngine.instance.removeBuffer(a.id);
     signal.removeEventListener('abort', cancel);
     active.delete(ac);
-    room.setState({ busy: undefined });
+    if (projects.getState().session === session) room.setState({ busy: undefined });
   }
 }

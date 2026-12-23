@@ -20,6 +20,9 @@ const api: BeatCutApi = {
     state: () => ipcRenderer.invoke('studio:link', 'state'),
     configure: (enabled, mode, rotate) => ipcRenderer.invoke('studio:link', 'configure', enabled, mode, rotate),
     config: (client, install) => ipcRenderer.invoke('studio:link', 'config', install, null, false, client),
+    audioFolder: client => ipcRenderer.invoke('studio:audio-folder', client),
+    readAudio: (client, relativePath) => ipcRenderer.invoke('studio:audio-read', client, relativePath),
+    revokeAudioFolders: () => ipcRenderer.invoke('studio:audio-revoke'),
     handle(run, cancel) {
       const start = (_: Electron.IpcRendererEvent, req: import('../src/shared/playground').Request) => {
         void run(req).then(result => ipcRenderer.send('studio:reply', req.id, result));
@@ -41,8 +44,8 @@ const api: BeatCutApi = {
   prepareMedia: (filePath: string) => ipcRenderer.invoke(IPC.mediaPrepare, filePath),
   readFile: (filePath: string) => ipcRenderer.invoke(IPC.mediaReadFile, filePath),
   getMediaUrl: (filePath: string) => `bcut-media://local/media?path=${encodeURIComponent(filePath)}`,
-  saveProject: (project, existingPath, generated, saveAs) =>
-    ipcRenderer.invoke(IPC.projectSave, project, existingPath, generated, saveAs),
+  saveProject: (project, existingPath, generated, saveAs, distinct) =>
+    ipcRenderer.invoke(IPC.projectSave, project, existingPath, generated, saveAs, distinct),
   openProject: () => ipcRenderer.invoke(IPC.projectOpen),
   bundleProject: (project, previousPath, generated, originals) => ipcRenderer.invoke(IPC.projectBundle, project, previousPath, generated, originals),
   saveRecovery: (project, generated) => ipcRenderer.invoke(IPC.recoverySave, project, generated),

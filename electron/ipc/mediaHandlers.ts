@@ -203,7 +203,7 @@ export function registerMediaHandlers(): void {
   ipcMain.handle(
     IPC.projectSave,
     async (_event, project: Project, existingPath: string | null, generated: GeneratedAudio[],
-      saveAs: boolean): Promise<IpcResult<ProjectSaveResult>> => {
+      saveAs: boolean, distinct?: boolean): Promise<IpcResult<ProjectSaveResult>> => {
       let targetPath = saveAs ? null : existingPath;
       if (!targetPath) {
         const safeName = (project.name || 'beatcut-project').replace(/[<>:"/\\|?*]+/g, '_');
@@ -218,6 +218,14 @@ export function registerMediaHandlers(): void {
 
       try {
         if (path.extname(targetPath).toLowerCase() !== '.bcut') targetPath += '.bcut';
+        if (distinct) {
+          // A duplicate must never overwrite any existing project, including aliases to the active file.
+          const existing = await fs.lstat(targetPath).catch((e: NodeJS.ErrnoException) => {
+            if (e.code === 'ENOENT') return null;
+            throw e;
+          });
+          if (existing) return fail('WRITE_FAILED', 'Выбери новое имя файла для копии проекта.');
+        }
         await writeProjectFiles(targetPath, existingPath, project, generated);
         return ok({ filePath: targetPath });
       } catch {

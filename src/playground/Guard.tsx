@@ -81,9 +81,9 @@ export function Guard() {
           · {after.bpm} BPM · {after.tracks.length} дорожек
         </p>
       )}
-      {request.name === 'export_file' && (
+      {['export_file', 'export_audio', 'export_stems'].includes(request.name) && (
         <p className="text-amber-300">
-          {request.args.format === 'stems'
+          {request.args.format === 'stems' || request.name === 'export_stems'
             ? 'WAV в ZIP · ' +
               (request.args.groups ? 'по группам' : 'по дорожкам') +
               (request.args.loopOnly ? ' · только петля' : ' · весь трек')
@@ -92,9 +92,11 @@ export function Guard() {
       )}
       {request.name === 'audio_excerpt' && (
         <p className="text-amber-300">
-          Агент получит до 6 секунд звука в формате WAV. Клиент может отправить его своей облачной модели.
+          Агент получит до {request.args.seconds === undefined ? 6 : Number(request.args.seconds)} {request.args.seconds === undefined ? 'долей' : 'секунд'} звука в формате WAV. Клиент может отправить его своей облачной модели.
         </p>
       )}
+      {request.name === 'authorize_audio_folder' && <p className="text-amber-300">Выбери папку с аудио для этого агента. Разрешение действует до смены проекта, отключения или режима наблюдения.</p>}
+      {['new_project', 'open_project', 'restore_version'].includes(request.name) && <p className="text-amber-300">Будет открыт другой проект. MCP останется подключён с прежним режимом доступа. Несохранённые изменения потребуют подтверждения.</p>}
       {request.name === 'batch' && (
         <p>
           Действий в одной правке · {Array.isArray(request.args.steps) ? request.args.steps.length : 0}. Отмена

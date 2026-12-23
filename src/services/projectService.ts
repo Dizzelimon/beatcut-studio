@@ -1,4 +1,5 @@
 import { videoSegments } from '../visualizer/timeline';
+import { createId } from '@shared/defaults';
 import { AudioEngine } from '@audio/AudioEngine';
 import { encodeWav16, ExportError, renderProjectToBuffer, renderProjectToWav } from '@audio/WavExporter';
 import type { Project } from '@shared/types/project';
@@ -11,6 +12,7 @@ import { reloadProjectAssets } from './mediaService';
 
 let saveInProgress: Promise<boolean> | null = null;
 let transitionInProgress = false;
+export const projectTransitionInProgress = () => transitionInProgress;
 
 function generatedSounds(project: Project): GeneratedAudio[] {
   const sounds: GeneratedAudio[] = [];
@@ -157,9 +159,10 @@ async function withProjectTransition(action: () => Promise<boolean>): Promise<bo
   }
 }
 
-export function createNewProject(): Promise<boolean> {
+export function createNewProject(signal?: AbortSignal): Promise<boolean> {
   return withProjectTransition(async () => {
     if (!(await confirmLeaving())) return false;
+    signal?.throwIfAborted();
     if (useProjectStore.getState().dirty) clearRecovery();
     resetWorkspace();
     useProjectStore.getState().newProject();
@@ -170,11 +173,13 @@ export function createNewProject(): Promise<boolean> {
   });
 }
 
-export function openProjectFromDisk(): Promise<boolean> {
+export function openProjectFromDisk(signal?: AbortSignal): Promise<boolean> {
   return withProjectTransition(async () => {
     if (!(await confirmLeaving())) return false;
+    signal?.throwIfAborted();
     const previous = useProjectStore.getState().project;
     const res = await window.bcut.openProject();
+    signal?.throwIfAborted();
     if (!res.ok) {
       if (res.error.code !== 'CANCELLED') toast.error(res.error.message);
       return false;
@@ -183,6 +188,7 @@ export function openProjectFromDisk(): Promise<boolean> {
     const { project, generatedPaths } = res.data;
     const buffers = await reloadProjectAssets(project, generatedPaths);
     if (useProjectStore.getState().project !== previous && !(await confirmLeaving())) return false;
+    signal?.throwIfAborted();
     if (useProjectStore.getState().dirty) clearRecovery();
     mountProject(res.data, buffers);
     const missing = project.assets.length - buffers.size;
@@ -206,7 +212,7 @@ function mountProject(result: ProjectOpenResult, buffers: Map<string, AudioBuffe
   }
 }
 
-export function openVersionCopy(id:string): Promise<boolean>{
+export function openVersionCopy(id:string, signal?:AbortSignal): Promise<boolean>{
   return withProjectTransition(async()=>{
     const previous=useProjectStore.getState().project;
     const entry=await window.bcut.versions.read(id);
@@ -215,9 +221,22 @@ export function openVersionCopy(id:string): Promise<boolean>{
     if(missing>0&&!window.confirm('В копии недоступно звуков — '+missing+'. Открыть её с пропусками?'))return false;
     if(useProjectStore.getState().project!==previous)throw Error('Проект уже изменился');
     if(!(await confirmLeaving()))return false;
+    signal?.throwIfAborted();
     mountProject(entry,buffers,true);
     toast.success('Открыта копия. Ctrl+S позволит выбрать новый файл.');
     return true;
+  });
+}
+
+/** A new standalone file and identity; the active document and its undo stack remain unchanged. */
+export async function duplicateCurrentProject(name?: string, signal?: AbortSignal): Promise<boolean> {
+  if (transitionInProgress || saveInProgress) return false;
+  return withProjectTransition(async () => {
+    const { project, filePath } = useProjectStore.getState();
+    const copy = { ...project, id: createId('project'), name: name?.trim() || project.name + ' · Copy' };
+    signal?.throwIfAborted();
+    const res = await window.bcut.saveProject(copy, filePath, generatedSounds(project), true, true);
+    return res.ok;
   });
 }
 

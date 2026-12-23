@@ -10,7 +10,8 @@ import type {
 } from '@shared/types/project';
 import { AudioEngine } from '@audio/AudioEngine';
 import { EFFECT_PRESETS } from '@audio/dsp/EffectPresets';
-import type { Request } from '../shared/playground';
+import { checkTool, type Request } from '../shared/playground';
+import { resolveBatchArgs } from '../shared/batch';
 export type Draft = ReturnType<typeof createProjectStore>;
 export function required<T>(v: T | undefined | null, label: string): T {
   if (v === undefined || v === null || v === '') throw Error('Проверь ' + label);
@@ -47,10 +48,25 @@ export async function makeEdit(draft: Draft, r: Request, signal: AbortSignal) {
       const results: unknown[] = [];
       for (const entry of r.args.steps as Record<string, Record<string, unknown>>[]) {
         signal.throwIfAborted();
-        const [name, args] = Object.entries(entry)[0];
+        const [name, rawArgs] = Object.entries(entry)[0];
+        const args = resolveBatchArgs(rawArgs, results);
+        checkTool(name, { ...args, revision: r.args.revision }, r.mode);
         results.push(await makeEdit(draft, { ...r, name, args }, signal));
+        if (results.length % 50 === 0) await new Promise<void>(resolve => setTimeout(resolve, 0));
       }
       return { results };
+    }
+    case 'import_audio':
+    case 'import_generated_audio':
+    case 'import_audio_batch':
+      return (await import('./files')).importAudio(draft, r, signal);
+    case 'replace_audio': {
+      const c = lookup(p, clipId).clip;
+      const a = required(p.assets.find(x => x.id === assetId), 'assetId');
+      if (c.midiData || c.video?.enabled || a.sourceKind === 'video' || !AudioEngine.instance.getBuffer(a.id))
+        throw Error('Replace requires an audio clip and a loaded audio asset');
+      s.replaceClipAsset(c.id, a.id, a.name);
+      return { clipId: c.id, assetId: a.id };
     }
     case 'range_edit': {
       const from = Number(props.from),

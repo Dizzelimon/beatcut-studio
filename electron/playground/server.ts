@@ -65,7 +65,7 @@ export class BeatCutServer {
     let size = 0;
     for await (const b of req) {
       size += b.length;
-      if (size > 262144) return send(413);
+      if (size > 2 * 1024 * 1024) return send(413);
       chunks.push(b);
     }
     if (generation !== this.generation) return send(409);

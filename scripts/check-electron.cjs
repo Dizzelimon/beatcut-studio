@@ -200,6 +200,101 @@ async function run() {
     assert(list.tools.every((t) => t.annotations.readOnlyHint));
     await assert.rejects(call(i, 'song_settings', { bpm: 110, revision: p.revision }));
   }
+  // Phase 1: actual imported/decoded audio, transactional MCP editing and native project lifecycle.
+  await studio('configure', true, 'auto');
+  const confirm = async (promise) => {
+    const task = promise.catch(error => ({ error: error.message }));
+    await waitFor(() => js(
+      '(()=>{const b=Array.from(document.querySelectorAll("dialog[open] button")).find(b=>b.innerText.trim()==="Подтвердить");if(!b)return false;b.click();return true})()',
+    ));
+    const result = await task;
+    assert(!result.error, result.error);
+    return result;
+  };
+  dialog.showMessageBox = async () => ({ response: 1 });
+  const old = await project();
+  await confirm(edit('new_project', { name: 'Production import fixture' }));
+  const blank = await project();
+  assert.notEqual(blank.projectId, old.projectId);
+  assert.equal((await call(1, 'project')).projectId, blank.projectId);
+  assert.equal((await studio('state')).url, state.url);
+  const targetTrack = blank.tracks[0].id;
+  const audioDir = path.join(work, 'audio-input');
+  fs.mkdirSync(audioDir);
+  const ffmpeg = require('ffmpeg-static');
+  const spawn = require('node:child_process').spawnSync;
+  // Generate a 440 Hz reference signal; every format is encoded by real FFmpeg.
+  for (const ext of ['wav', 'flac', 'mp3', 'ogg']) {
+    const rendered = spawn(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=1.5', '-y', path.join(audioDir, 'tone.' + ext)], { encoding: 'utf8' });
+    assert.equal(rendered.status, 0, rendered.stderr);
+  }
+  dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [audioDir] });
+  await assert.rejects(edit('import_audio', { relativePath: 'tone.wav' }));
+  await confirm(edit('authorize_audio_folder', {}));
+  await assert.rejects(call(1, 'import_audio', { revision: (await project()).revision, relativePath: 'tone.wav' }));
+  await assert.rejects(edit('import_audio', { relativePath: '../tone.wav' }));
+  const assetCount = (await call(0, 'catalog', { kind: 'assets' })).total;
+  const initialRevision = (await project()).revision;
+  await assert.rejects(edit('import_audio_batch', { files: [{ relativePath: 'tone.wav', trackId: targetTrack }, { relativePath: 'missing.wav' }] }));
+  assert.equal((await project()).revision, initialRevision);
+  assert.equal((await call(0, 'catalog', { kind: 'assets' })).total, assetCount);
+  const imported = await edit('import_audio_batch', { files: ['wav', 'flac', 'mp3', 'ogg'].map((ext, i) => ({ relativePath: 'tone.' + ext, ...(i === 0 ? { trackId: targetTrack, beat: 0 } : {}) })) });
+  const assets = imported.result.files;
+  assert.equal(assets.length, 4);
+  for (const entry of assets) {
+    const meta = await call(0, 'get_audio_metadata', { assetId: entry.assetId });
+    assert(meta.durationSeconds > 1.4 && meta.durationSeconds < 1.7 && meta.sampleRate >= 44100);
+    assert(!('path' in meta));
+  }
+  await edit('replace_audio', { clipId: assets[0].clipId, assetId: assets[1].assetId });
+  const source = await call(0, 'inspect', { clipId: assets[0].clipId });
+  assert.equal(source.assetId, assets[1].assetId);
+  const signalReport = await call(0, 'analyze', { trackId: targetTrack, beats: 2 });
+  assert(Math.abs(signalReport.dominantHz - 440) < 15 && signalReport.lufs > -50, JSON.stringify(signalReport));
+  const wavPath = path.join(work, 'range.wav');
+  dialog.showSaveDialog = async () => ({ canceled: false, filePath: wavPath });
+  await confirm(call(0, 'export_audio', { format: 'wav', trackId: targetTrack, beat: 0, beats: 2 }));
+  const exportedRange = fs.readFileSync(wavPath);
+  assert.equal(exportedRange.toString('ascii', 0, 4), 'RIFF');
+  assert(peakIn(exportedRange, 0.1, 0.5) > 500, 'Export contains the imported signal');
+  const excerpt = rpc(0, 'tools/call', { name: 'audio_excerpt', arguments: { trackId: targetTrack, seconds: 10 } });
+  await waitFor(() => js(
+    '(()=>{const b=Array.from(document.querySelectorAll("dialog[open] button")).find(b=>b.innerText.trim()==="Подтвердить");if(!b)return false;b.click();return true})()',
+  ));
+  const clipAudio = (await excerpt).content[0];
+  assert.equal(clipAudio.type, 'audio');
+  const pcm = Buffer.from(clipAudio.data, 'base64');
+  assert.equal(pcm.toString('ascii', 0, 4), 'RIFF');
+  assert.equal(pcm.length, 44 + 44100 * 10 * 4);
+  report.push('Four real audio formats, private folder grants, failed batch rollback, real 440 Hz analysis, range export and 10-second audio response OK.');
+  const projectPath = path.join(work, 'production.bcut');
+  dialog.showSaveDialog = async () => ({ canceled: false, filePath: projectPath });
+  await confirm(edit('save_project', {}));
+  const savedDoc = JSON.parse(fs.readFileSync(projectPath, 'utf8'));
+  assert.equal(savedDoc.id, blank.projectId);
+  assert(savedDoc.assets.some(a => a.generatedFile));
+  const copyPath = path.join(work, 'production-copy.bcut');
+  dialog.showSaveDialog = async () => ({ canceled: false, filePath: copyPath });
+  await confirm(edit('duplicate_project', { name: 'Independent copy' }));
+  const copy = JSON.parse(fs.readFileSync(copyPath, 'utf8'));
+  assert.notEqual(copy.id, blank.projectId);
+  assert.equal((await project()).projectId, blank.projectId);
+  const snap = await confirm(edit('project_backup', { name: 'Production backup' }));
+  const versions = await call(0, 'project_versions');
+  assert(versions.items.some(v => v.id === snap.version.id && v.projectId === blank.projectId));
+  await edit('song_settings', { name: 'Changed' });
+  await confirm(edit('restore_version', { versionId: snap.version.id }));
+  assert.equal((await project()).name, 'Production import fixture');
+  assert.equal((await call(1, 'project')).projectId, blank.projectId);
+  await assert.rejects(edit('import_audio', { relativePath: 'tone.wav' }));
+  dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [copyPath] });
+  await confirm(edit('open_project', {}));
+  assert.equal((await project()).projectId, copy.id);
+  assert.equal((await call(1, 'project')).projectId, copy.id);
+  assert.equal((await studio('state')).url, state.url);
+  const reopened = await call(0, 'analyze', { trackId: targetTrack, beats: 2 });
+  assert(Math.abs(reopened.dominantHz - 440) < 15 && Math.abs(reopened.lufs - signalReport.lufs) < 0.2);
+  report.push('Save, independent copy with new identity, persistent backup, restored and reopened audio and same two MCP connections OK.');
   await studio('configure', false, 'observer');
   assert(!(await studio('state')).running);
   report.push(
@@ -207,7 +302,7 @@ async function run() {
   );
   fs.writeFileSync(path.join(work, 'verified.txt'), report.join('\n'));
 }
-const timer = setTimeout(() => app.exit(2), 100000);
+const timer = setTimeout(() => app.exit(2), 240000);
 app.on('render-process-gone', () => app.exit(3));
 require(path.resolve('dist-electron/main.js'));
 run()

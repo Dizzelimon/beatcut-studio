@@ -52,7 +52,7 @@ test('A batch is one undo, rejects invalid or protected steps without modifying 
     [],
     [{}],
     [{ track: { trackId, revision: 0 } }],
-    Array(13).fill(step),
+    Array(501).fill(step),
   ]) {
     await assert.rejects(edit('batch', { steps }));
     assert.equal(store.getState().project, initial);

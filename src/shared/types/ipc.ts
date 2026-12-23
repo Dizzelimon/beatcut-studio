@@ -173,7 +173,7 @@ export interface BeatCutApi {
   prepareMedia(filePath: string): Promise<IpcResult<PreparedMedia>>;
   readFile(filePath: string): Promise<IpcResult<Uint8Array>>;
   getMediaUrl(filePath: string): string;
-  saveProject(project: Project, existingPath: string | null, generated: GeneratedAudio[], saveAs: boolean): Promise<IpcResult<ProjectSaveResult>>;
+  saveProject(project: Project, existingPath: string | null, generated: GeneratedAudio[], saveAs: boolean, distinct?: boolean): Promise<IpcResult<ProjectSaveResult>>;
   openProject(): Promise<IpcResult<ProjectOpenResult>>;
   bundleProject(project: Project, previousPath: string | null, generated: GeneratedAudio[], originals?: boolean): Promise<IpcResult<ProjectSaveResult>>;
   saveRecovery(project: Project, generated: GeneratedAudio[]): Promise<boolean>;

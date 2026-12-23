@@ -1,7 +1,8 @@
-import { app, clipboard, ipcMain, safeStorage, type BrowserWindow } from 'electron';
+import { app, clipboard, dialog, ipcMain, safeStorage, type BrowserWindow } from 'electron';
 import { existsSync, readFileSync, writeFileSync, mkdirSync, renameSync, copyFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { clients, type Access, type Client, type Reply } from '../../src/shared/playground';
+import { AudioFolders } from './audioFolder';
 import { BeatCutServer, makeKeys, type Keys } from './server';
 function loadKeys(fresh: boolean): Keys {
   const file = join(app.getPath('userData'), 'playground.keys');
@@ -66,6 +67,7 @@ function clientConfig(client: Exclude<Client, 'Local'>, url: string, token: stri
 }
 export function attachStudio(win: BrowserWindow, valid: (contents: Electron.WebContents) => boolean) {
   const pending = new Map<string, (r: Reply) => void>();
+  const audioFolders = new AudioFolders();
   let keys: Keys | undefined,
     server: BeatCutServer | undefined,
     changing = false;
@@ -74,6 +76,34 @@ export function attachStudio(win: BrowserWindow, valid: (contents: Electron.WebC
     if (valid(ev.sender) && ev.senderFrame === win.webContents.mainFrame) pending.get(id)?.(r);
   };
   ipcMain.on('studio:reply', response);
+  const checkAudioClient = (event: Electron.IpcMainInvokeEvent, client: Client) => {
+    if (!valid(event.sender) || event.senderFrame !== win.webContents.mainFrame ||
+        (client !== 'Local' && (!clients.includes(client) || !server?.state.running || server.state.mode === 'observer')))
+      throw Error('Нет доступа');
+  };
+  ipcMain.handle('studio:audio-folder', async (event, client: Client) => {
+    checkAudioClient(event, client);
+    const generation = server;
+    const epoch = audioFolders.epoch;
+    const mode = server?.state.mode;
+    const choice = await dialog.showOpenDialog(win, {
+      title: 'BeatCut · выбери папку аудио для ' + client,
+      properties: ['openDirectory'],
+    });
+    if (choice.canceled || !choice.filePaths[0]) return false;
+    checkAudioClient(event, client);
+    if (server !== generation || server?.state.mode !== mode) throw Error('Connection changed');
+    await audioFolders.grant(client, choice.filePaths[0], epoch);
+    return true;
+  });
+  ipcMain.handle('studio:audio-read', (event, client: Client, relativePath: string) => {
+    checkAudioClient(event, client);
+    return audioFolders.read(client, relativePath);
+  });
+  ipcMain.handle('studio:audio-revoke', event => {
+    if (!valid(event.sender) || event.senderFrame !== win.webContents.mainFrame) throw Error('Нет доступа');
+    audioFolders.clear();
+  });
   ipcMain.handle('studio:local', async (e, input) => {
     if (!valid(e.sender) || e.senderFrame !== win.webContents.mainFrame) throw Error('Нет доступа');
     return (await import('./models')).localModel(input);
@@ -89,7 +119,11 @@ export function attachStudio(win: BrowserWindow, valid: (contents: Electron.WebC
         throw Error('Проверь подключение');
       changing = true;
       try {
-        if (enable && !rotate && server?.state.running) return server.switchMode(mode);
+        if (enable && !rotate && server?.state.running) {
+          if (mode === 'observer') audioFolders.clear();
+          return server.switchMode(mode);
+        }
+        audioFolders.clear();
         server?.stop();
         if (rotate || (!keys && enable)) keys = loadKeys(rotate);
         if (!enable || !keys) return off();
@@ -122,11 +156,15 @@ export function attachStudio(win: BrowserWindow, valid: (contents: Electron.WebC
     },
   );
   win.webContents.on('did-start-navigation', (_, __, inPlace, main) => {
-    if (main && !inPlace) server?.stop();
+    if (main && !inPlace) { audioFolders.clear(); server?.stop(); }
   });
-  win.webContents.on('render-process-gone', () => server?.stop());
+  win.webContents.on('render-process-gone', () => { audioFolders.clear(); server?.stop(); });
   win.once('closed', () => {
+    audioFolders.clear();
     server?.stop();
+    ipcMain.removeHandler('studio:audio-folder');
+    ipcMain.removeHandler('studio:audio-read');
+    ipcMain.removeHandler('studio:audio-revoke');
     ipcMain.removeHandler('studio:link');
     ipcMain.removeHandler('studio:local');
     ipcMain.off('studio:reply', response);

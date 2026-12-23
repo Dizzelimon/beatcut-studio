@@ -13,7 +13,7 @@ if (process.argv.includes('--manual') || (process.platform === 'win32' && proces
     const check = spawnSync(
       electron,
       ['--disable-gpu', '--user-data-dir=' + work, path.resolve('scripts/check-electron.cjs')],
-      { env, stdio: 'inherit', timeout: 115000 },
+      { env, stdio: 'inherit', timeout: 255000 },
     );
     if (check.error) throw check.error;
     if (check.status !== 0 || !fs.existsSync(path.join(work, 'verified.txt')))

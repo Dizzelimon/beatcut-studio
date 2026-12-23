@@ -7,16 +7,36 @@ import { bundleCurrentProject, exportProjectVideoMp4 } from '../services/project
 export async function writeExport(p: Project, r: Request, signal: AbortSignal) {
   if (r.name === 'audio_excerpt') {
     const { encodeWav16 } = await import('@audio/WavExporter');
+    const beats = r.args.seconds === undefined ? Math.min(Number(r.args.beats ?? 4), 6) : Number(r.args.seconds) * p.bpm / 60;
     const audio = await (
       await import('./analysis')
-    ).excerpt(p, { ...r.args, beats: Math.min(Number(r.args.beats ?? 4), 6) });
+    ).excerpt(p, { ...r.args, beats });
+    if (audio.duration > 30.001) throw Error('Audio excerpt exceeds 30 seconds');
     signal.throwIfAborted();
     const bytes = encodeWav16(audio, false);
     let text = '';
     for (let i = 0; i < bytes.length; i += 16000) text += String.fromCharCode(...bytes.slice(i, i + 16000));
     return btoa(text);
   }
-  const { format, clipId, master } = r.args;
+  const { clipId, master } = r.args;
+  const format = r.name === 'export_stems' ? 'stems' : r.args.format;
+  if (r.name === 'export_audio') {
+    const selected = r.args.trackId === undefined ? undefined : required(p.tracks.find(t => t.id === r.args.trackId), 'trackId');
+    const source = selected ? { ...p, tracks: [{ ...selected, muted: false, solo: false }], masterVolume: 1 } : p;
+    const startBeat = Number(r.args.beat ?? 0);
+    const endBeat = r.args.beats === undefined
+      ? source.tracks.reduce((end, t) => t.clips.reduce((last, c) => Math.max(last, c.startBeat + c.durationBeats), end), 0)
+      : startBeat + Number(r.args.beats);
+    if (endBeat <= startBeat || (endBeat - startBeat) * 60 / p.bpm > 600) throw Error('Select a nonempty export range up to ten minutes');
+    const wav = await renderProjectToWav(source, {
+      normalize: (r.args.normalize ?? 'off') as 'off' | 'peak' | 'lufs14', master: !!master,
+      range: { startBeat, endBeat }, tailSeconds: r.args.beats === undefined ? 1.5 : 0,
+    });
+    signal.throwIfAborted();
+    const res = await (format === 'mp3' ? window.bcut.exportMp3 : window.bcut.exportWav)(wav, p.name);
+    if (!res.ok) throw Error(res.error.code);
+    return { saved: true, format };
+  }
   if (format === 'stems') {
     const { exportStems } = await import('../services/stemService');
     return { saved: await exportStems(p, r.args.groups ? 'groups' : 'tracks', !!r.args.loopOnly, signal), format };

@@ -2,10 +2,12 @@ import { messaging } from './messages';
 import { useProjectStore as projects } from '@store/useProjectStore';
 import { useUIStore } from '@store/useUIStore';
 import { useTransportStore } from '@store/useTransportStore';
-import { checkTool, type Request, type Reply } from '../shared/playground';
+import { checkTool, projectActions, switchingActions, type Request, type Reply } from '../shared/playground';
 import { catalog } from './music';
 import { approve, room, team, transaction, cooperate, play, findTake, listTakes, audition } from './session';
 import { lookup, required } from './editor';
+import { projectTransitionInProgress } from '../services/projectService';
+import { projectAction, projectVersions } from './projects';
 let rev = 1;
 projects.subscribe((s, old) => {
   if (s.project !== old.project) rev++;
@@ -15,7 +17,15 @@ export async function execute(r: Request, signal: AbortSignal): Promise<unknown>
   const { name, args } = r;
   const tool = checkTool(name, args, r.mode);
   signal.throwIfAborted();
-  const { project: p } = projects.getState();
+  if (projectTransitionInProgress()) throw Error('Project is switching; retry after the transition');
+  const { project: p, session } = projects.getState();
+  if (name === 'project_versions') return projectVersions(Number(args.offset ?? 0));
+  if (name === 'get_audio_metadata') {
+    const { id, name, durationSeconds, sampleRate, channels, sourceKind } = required(p.assets.find(a => a.id === args.assetId), 'assetId');
+    return { id, name, durationSeconds, sampleRate, channels, sourceKind };
+  }
+  if (projectActions.some(action => action === name) || name === 'authorize_audio_folder')
+    return projectAction(r, signal, revision);
   if (name === 'analyze' || name === 'analyze_asset') return (await import('./analysis')).analyze(p, r, signal);
   if (name === 'producer_inbox' || name === 'producer_reply') return messaging(r, signal);
   if (name === 'measure_take') {
@@ -41,7 +51,7 @@ export async function execute(r: Request, signal: AbortSignal): Promise<unknown>
         ),
       };
     } finally {
-      room.setState({ busy: undefined });
+      if (projects.getState().session === session) room.setState({ busy: undefined });
     }
   }
   if (name === 'scene_info') return (await import('./video')).describe(p.visualizer);
@@ -56,7 +66,7 @@ export async function execute(r: Request, signal: AbortSignal): Promise<unknown>
       signal.throwIfAborted();
       return await (await import('./output')).writeExport(p, r, signal);
     } finally {
-      room.setState({ busy: undefined });
+      if (projects.getState().session === session) room.setState({ busy: undefined });
     }
   }
   if (tool.access === 'edit') return transaction(r, signal, revision);
@@ -78,6 +88,7 @@ export async function execute(r: Request, signal: AbortSignal): Promise<unknown>
   if (name === 'project')
     return {
       revision: rev,
+      projectId: p.id,
       name: p.name,
       bpm: p.bpm,
       key: p.musicalScale,
@@ -120,29 +131,33 @@ export async function execute(r: Request, signal: AbortSignal): Promise<unknown>
   throw Error('Неизвестный инструмент');
 }
 export function installPlayground() {
-  const calls = new Map<string, AbortController>();
+  const calls = new Map<string, { controller: AbortController; switching: boolean }>();
   const unsubscribe = projects.subscribe((s, old) => {
     if (s.session === old.session) return;
-    calls.forEach((c) => c.abort());
-    void window.bcut.studio?.configure(false, 'observer').catch(() => undefined);
+    calls.forEach(c => { if (!c.switching) c.controller.abort(); });
+    // Preserve credentials, address and the chosen access mode, but clear per-session data and audio grants.
+    void window.bcut.studio?.revokeAudioFolders().catch(() => undefined);
   });
   const dispose = window.bcut.studio?.handle(
     async (req): Promise<Reply> => {
       const ac = new AbortController();
-      calls.set(req.id, ac);
+      const switching = switchingActions.some(action => action === req.name);
+      calls.set(req.id, { controller: ac, switching });
       try {
-        return { ok: true, data: await execute(req, ac.signal) };
+        const data = await execute(req, ac.signal);
+        ac.signal.throwIfAborted();
+        return { ok: true, data };
       } catch (e) {
         return { ok: false, error: (e as Error).message };
       } finally {
         calls.delete(req.id);
       }
     },
-    (id) => calls.get(id)?.abort(),
+    (id) => calls.get(id)?.controller.abort(),
   );
   return () => {
     unsubscribe();
     dispose?.();
-    calls.forEach((c) => c.abort());
+    calls.forEach(c => c.controller.abort());
   };
 }

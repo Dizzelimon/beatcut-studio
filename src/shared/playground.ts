@@ -26,6 +26,9 @@ export interface LinkAPI {
   state(): Promise<LinkState>;
   configure(enable: boolean, mode: Access, rotate?: boolean): Promise<LinkState>;
   config(client: Client, install: boolean): Promise<string>;
+  audioFolder(client: Client): Promise<boolean>;
+  readAudio(client: Client, relativePath: string): Promise<{ name: string; bytes: Uint8Array }>;
+  revokeAudioFolders(): Promise<void>;
   handle(run: (request: Request) => Promise<Reply>, cancel: (id: string) => void): () => void;
 }
 export type Schema = {
@@ -113,7 +116,28 @@ function edit(name: string, description: string, props: Record<string, Schema>, 
   );
 }
 
+export const projectActions = ['new_project', 'open_project', 'save_project', 'save_project_as', 'duplicate_project', 'project_backup', 'restore_version'] as const;
+export const switchingActions = ['new_project', 'open_project', 'restore_version'] as const;
+const projectRevision = { revision: int(1, 2147483647) };
+const importedFile = obj({ relativePath: str(512), trackId: id, beat }, ['relativePath']);
+
 export const tools: Tool[] = [
+  tool('new_project', 'With explicit user approval create a blank project; unsaved changes handled by the normal editor dialog. Connection remains active.', 'save', { ...projectRevision, name: str() }, ['revision']),
+  tool('open_project', 'With explicit user approval, open a .bcut project selected in the native file chooser. Connection remains active.', 'save', projectRevision, ['revision']),
+  tool('save_project', 'Save the current document through the normal editor save flow with approval.', 'save', projectRevision, ['revision']),
+  tool('save_project_as', 'Save the current document under a filename chosen by the user.', 'save', projectRevision, ['revision']),
+  tool('duplicate_project', 'Save an independent copy with a new project ID in a user-selected file; keep the current project open.', 'save', { ...projectRevision, name: str() }, ['revision']),
+  tool('project_backup', 'Write a named persistent version of the current project.', 'save', { ...projectRevision, name: str() }, ['revision']),
+  tool('project_versions', 'List persistent snapshots belonging to the current project only, without filesystem paths.', 'read', { offset: int(0, 100000) }),
+  tool('restore_version', 'Open a copy of a snapshot of the current project, with backup and user approval.', 'save', { ...projectRevision, versionId: id }, ['revision', 'versionId']),
+  tool('authorize_audio_folder', 'Ask the user to select a local folder for this client to import audio from. Grant lasts until project change or disconnect; no directory is granted silently.', 'save', projectRevision, ['revision']),
+  edit('import_audio', 'Import WAV, FLAC, MP3 or OGG relative to the user-authorized folder. Store a project-owned audio snapshot; optionally place on a track.', importedFile.properties!, ['relativePath']),
+  edit('import_generated_audio', 'Import externally generated WAV, FLAC, MP3 or OGG from the authorized folder as a project-owned snapshot.', importedFile.properties!, ['relativePath']),
+  edit('import_audio_batch', 'Atomically import up to 32 files from the authorized folder. Every file must decode successfully.', { files: arr(importedFile, 32) }, ['files']),
+  edit('replace_audio', 'Non-destructively replace the source of one audio clip with an existing audio asset. Keep the original asset and clip length.', { clipId: id, assetId: id }, ['clipId', 'assetId']),
+  tool('get_audio_metadata', 'Read project asset duration, sample rate, channels and name without exposing paths or bytes.', 'read', { assetId: id }, ['assetId']),
+  tool('export_audio', 'Export real rendered WAV or MP3 to a user-selected destination. Optional range or individual track, default no normalization.', 'save', { format: pick('wav', 'mp3'), trackId: id, beat, beats: num(0.01, 100000), normalize: pick('off', 'peak', 'lufs14'), master: flag }, ['format']),
+  tool('export_stems', 'Export aligned WAV stems ZIP to a user-selected destination. Respects mute/solo.', 'save', { groups: flag, loopOnly: flag }),
   tool(
     'takes',
     'List sandbox drafts with their available track IDs, or inspect a draft. The current session holds up to six drafts. Archived copies are accessible in the Versions panel.',
@@ -320,9 +344,10 @@ export const tools: Tool[] = [
   tool('analyze_asset', 'Assess local recording BPM, key, groove, energy and spectrum.', 'read', { assetId: id }, [
     'assetId',
   ]),
-  tool('audio_excerpt', 'With user confirmation send up to 6 seconds of WAV to the client.', 'save', {
+  tool('audio_excerpt', 'With user confirmation send a real WAV excerpt. Use seconds (1–30) or legacy beats (1–6). Select an optional track.', 'save', {
     beat,
     beats: num(1, 6),
+    seconds: num(1, 30),
     trackId: id,
   }),
   edit(
@@ -709,6 +734,10 @@ export const tools: Tool[] = [
   tool('transport', 'Get playback position and loop bounds.', 'read'),
 ];
 const batchNames = [
+  'automate',
+  'new_track',
+  'synth',
+  'replace_audio',
   'track',
   'clip',
   'range_edit',
@@ -736,8 +765,8 @@ for (const name of batchNames) {
 tools.push(
   edit(
     'batch',
-    'Apply 1 to 12 ordered edits with one approval and one undo. Each step is an object containing exactly one command, e.g. {"track":{"trackId":"...","volume":0.8}}. Use existing identifiers.',
-    { steps: arr(obj(batchFields), 12) },
+    'Apply up to 500 ordered edits (limit configurable up to 1000) with one approval and one undo. Each step has exactly one command. Reference a prior result in identifier fields, e.g. {"track":{"trackId":"$0.trackId","volume":0.8}}. dryRun validates in isolation and returns results without changing the project or playing sound.',
+    { steps: arr(obj(batchFields), 1000), maxOperations: int(1, 1000), dryRun: flag },
     ['steps'],
   ),
 );
@@ -776,7 +805,9 @@ export function checkTool(name: string, args: unknown, mode: Access) {
   if (mode === 'observer' && t.access !== 'read') throw Error('Сейчас разрешено только наблюдение');
   validate(t.inputSchema, args);
   if (name === 'batch') {
-    const { steps } = args as { steps: Record<string, unknown>[] };
+    const { steps, maxOperations = 500, dryRun, previewOnly, takeName, fromTakeId } = args as { steps: Record<string, unknown>[]; maxOperations?: number; dryRun?: boolean; previewOnly?: boolean; takeName?: string; fromTakeId?: string };
+    if (steps.length > maxOperations) throw Error('Batch operation limit exceeded');
+    if (dryRun && (previewOnly || takeName !== undefined || fromTakeId !== undefined)) throw Error('dryRun cannot be combined with preview or take options');
     if (!steps.length || steps.some((step) => Object.keys(step).length !== 1))
       throw Error('Нужно одно действие в каждом шаге');
   }
