@@ -32,6 +32,21 @@ async function run() {
       js('Boolean(window.bcut?.studio && document.querySelector(".bc-desktop-bar"))'),
   );
   assert.equal(app.getPath('home'), work);
+  await js('document.querySelector(\'button[aria-label="Настройки и оформление"]\').click()');
+  const selector = 'dialog[open][aria-labelledby="settings-modal-title"] select';
+  await waitFor(() => js('Boolean(document.querySelector(' + JSON.stringify(selector) + '))'));
+  for (const [code, title] of [['en', 'Settings and interface'], ['es', 'Ajustes e interfaz'], ['ru', 'Настройки и интерфейс']]) {
+    await js(`(() => {
+      const picker = document.querySelector(${JSON.stringify(selector)});
+      picker.value = "${code}";
+      picker.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await waitFor(() => js(`document.documentElement.lang === "${code}" &&
+      localStorage.getItem('beatcut.language') === "${code}" &&
+      document.getElementById('settings-modal-title').textContent.trim() === "${title}"`));
+  }
+  await js('document.querySelector(\'button[aria-label="Закрыть настройки"]\').click()');
+  report.push('Settings language switch and saved selection · EN, ES, RU OK.');
   const studio = (method, ...args) => js('window.bcut.studio.' + method + '(...' + JSON.stringify(args) + ')');
   const state = await studio('configure', true, 'auto');
   assert(state.running, 'The local MCP server must start');

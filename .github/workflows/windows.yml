@@ -67,3 +67,19 @@ jobs:
           sha256sum "$(realpath "$SETUP")" "$(realpath "$PORTABLE")" | sed 's#  .*/#  #' > SHA256SUMS.txt
           gh release create "$TAG" "$SETUP" "$PORTABLE" SHA256SUMS.txt \
             --target "$GITHUB_SHA" --title "BeatCut Studio $VER · Windows x64" --notes-file RELEASE_NOTES.md
+      - name: Verify public Windows downloads against the build
+        run: |
+          set -euo pipefail
+          VER=$(node -p "require('./package.json').version")
+          BASE="https://github.com/$GITHUB_REPOSITORY/releases/download/v$VER"
+          mkdir downloaded
+          cd downloaded
+          for name in "BeatCut-Studio-$VER-Setup-x64.exe" "BeatCut-Studio-$VER-Portable-x64.exe" SHA256SUMS.txt; do
+            curl -fsSL --retry 5 --retry-all-errors "$BASE/$name" -o "$name"
+          done
+          if test -f ../SHA256SUMS.txt; then cmp ../SHA256SUMS.txt SHA256SUMS.txt; fi
+          for file in *.exe; do
+            test "$(head -c 2 "$file")" = MZ
+            sha256sum "$file"
+          done | sort > actual.txt
+          sort SHA256SUMS.txt | diff -u - actual.txt
