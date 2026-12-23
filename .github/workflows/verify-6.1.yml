@@ -1,0 +1,67 @@
+name: Verify BeatCut 6.1 release
+on:
+  push:
+    branches: [verify/beatcut-6.1.1]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51328869640
+          name: BeatCut-Mobile-Android-APK
+          path: rebuilt
+      - run: |
+          curl -fsSL --retry 4 https://github.com/Dizzelimon/beatcut-studio/releases/download/mobile-v6.1.0/beatcut-mobile-6.1.0.apk -o published.apk
+          echo "b2b8f25618eb23e176b0074e742f927490a2b5189d62745183fec0981f50ef18  published.apk" | sha256sum --check
+          python3 - <<'PY'
+          from hashlib import sha256
+          from zipfile import ZipFile
+          def contents(path):
+              with ZipFile(path) as apk:
+                  assert not apk.testzip()
+                  return {k: sha256(apk.read(k)).hexdigest() for k in apk.namelist() if not k.startswith('META-INF/')}
+          a, b = contents('published.apk'), contents('rebuilt/beatcut-mobile-6.1.0.apk')
+          assert {'classes.dex', 'AndroidManifest.xml', 'assets/web/index.html'} <= set(a)
+          print('Different entries:', [k for k in a.keys() | b.keys() if a.get(k) != b.get(k)])
+          assert a == b
+          print(len(a), 'identical payload entries excluding signatures')
+          PY
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm --prefix mobile ci && npm --prefix mobile run build
+      - name: Check three interface languages
+        run: |
+          echo "CHROMIUM=$(which google-chrome)" >> "$GITHUB_ENV"
+          CHROMIUM=$(which google-chrome) npm --prefix mobile run test:languages
+      - name: Run JVM and browser provider tests with fixtures
+        if: always()
+        run: |
+          export JSON_JAR="$RUNNER_TEMP/json.jar"
+          curl -fsSL --retry 3 https://repo.maven.apache.org/maven2/org/json/json/20250517/json-20250517.jar -o "$JSON_JAR"
+          result=0
+          for provider in openrouter gemini groq; do
+            npm --prefix mobile run test:$provider || result=1
+          done
+          exit "$result"
+      - name: Unit tests
+        if: always()
+        run: |
+          ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci
+          TSX_TSCONFIG_PATH=mobile/tsconfig.json node --import tsx --test tests/mobile-*.test.ts
+          npm test
