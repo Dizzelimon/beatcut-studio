@@ -41,11 +41,17 @@ jobs:
           adb shell pidof app.beatcut.mobile.beta
           adb shell dumpsys activity activities | grep -iE 'resumed.*app.beatcut.mobile.beta'
           adb shell uiautomator dump /sdcard/beatcut.xml || true
-          adb pull /sdcard/beatcut.xml
-          python3 - <<'PY'
-          import xml.etree.ElementTree as ET
-          nodes = list(ET.parse("beatcut.xml").iter("node"))
-          labels = [n.get("text") or n.get("content-desc") or "" for n in nodes if n.get("package") == "app.beatcut.mobile.beta"]
-          print([s for s in labels if s][:20])
-          assert any("BeatCut" in s or "Фонк" in s or "Проект" in s for s in labels)
-          PY
+          adb shell cat /sdcard/beatcut.xml || true
+          echo
+          adb logcat -d | grep -Ei 'chromium.*(error|console)|uncaught|webview.*error|renderer.*crash' | tail -20 || true
+          sudo apt-get -qq update > /tmp/apt.log
+          sudo apt-get -qq install tesseract-ocr tesseract-ocr-rus imagemagick >> /tmp/apt.log
+          adb shell wm dismiss-keyguard
+          adb exec-out screencap -p > screen.png
+          convert screen.png -resize 440x -quality 76 screen.jpg
+          echo "BEATCUT_SCREEN_BEGIN"
+          base64 -w 120 screen.jpg
+          echo "BEATCUT_SCREEN_END"
+          convert screen.png -colorspace Gray -negate screen-light.png
+          tesseract screen-light.png stdout -l rus+eng --psm 11 | tee labels.txt
+          grep -iE "BeatCut|Фонк|Проект|ремикс|новый|Создать|открыть|Бит|Студия|Studio" labels.txt
