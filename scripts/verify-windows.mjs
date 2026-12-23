@@ -19,6 +19,11 @@ if (process.argv.includes('--manual') || (process.platform === 'win32' && proces
     if (check.status !== 0 || !fs.existsSync(path.join(work, 'verified.txt')))
       throw Error('Electron verification failed');
     console.log(fs.readFileSync(path.join(work, 'verified.txt'), 'utf8'));
+    if(process.env.GITHUB_ACTIONS==='true'){
+      fs.mkdirSync('verified-demo',{recursive:true});
+      for(const file of ['Cold-Circuit.bcut','Cold-Circuit.wav'])
+        fs.copyFileSync(path.join(work,file),path.join('verified-demo',file));
+    }
   } finally {
     fs.rmSync(work, { force: true, recursive: true, maxRetries: 4, retryDelay: 300 });
   }

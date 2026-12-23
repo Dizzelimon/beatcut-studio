@@ -398,6 +398,7 @@ async function run() {
   const overlap=await quadMeasure();
   assert(overlap.lufs>q2.lufs+1);
   report.push('Quad .bcut save/reopen and overlapping MIDI clip rendering OK.');
+  await require('./check-quad.cjs')({call,edit,confirm,dialog,work,report,project,targetTrack});
   await studio('configure', false, 'observer');
   assert(!(await studio('state')).running);
   report.push(

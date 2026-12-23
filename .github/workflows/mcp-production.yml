@@ -17,6 +17,14 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build -- --publish never
+      - name: Save separate MCP example
+        uses: actions/upload-artifact@v4
+        with:
+          name: BeatCut-Quad-Example
+          path: |
+            verified-demo/Cold-Circuit.bcut
+            verified-demo/Cold-Circuit.wav
+          if-no-files-found: error
       - name: Hash installers
         shell: pwsh
         run: |

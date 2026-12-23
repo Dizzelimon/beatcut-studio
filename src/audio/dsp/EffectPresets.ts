@@ -21,6 +21,13 @@ export const EFFECT_PRESETS: EffectPresetMeta[] = [
   { id: 'chorus_wide', name: 'Хор / Объём', shortDesc: 'Стерео-ширина и плотность голоса', color: '#FF4FA3', defaultIntensity: 0.6 },
   { id: 'vocal_bright', name: 'Яркий вокал', shortDesc: 'Чёткость и воздух для голоса', color: '#F472B6', defaultIntensity: 0.65 },
   { id: 'lofi_vinyl', name: 'Лоу-фай / Винил', shortDesc: 'Тёплое винтажное звучание', color: '#FBBF24', defaultIntensity: 0.6 },
+  { id: 'ping_pong', name: 'Ping Pong', shortDesc: 'Эхо поочерёдно слева и справа', color: '#58C3AC', defaultIntensity: 0.48 },
+  { id: 'tape_echo', name: 'Tape Delay', shortDesc: 'Ленточное эхо с модуляцией и насыщением', color: '#58C3AC', defaultIntensity: 0.48 },
+  { id: 'haas', name: 'Haas', shortDesc: 'Микрозадержка правого канала', color: '#58C3AC', defaultIntensity: 0.48 },
+  { id: 'phaser', name: 'Phaser', shortDesc: 'Шесть фазовых фильтров с LFO', color: '#58C3AC', defaultIntensity: 0.48 },
+  { id: 'flanger', name: 'Flanger', shortDesc: 'Модулируемая задержка с обратной связью', color: '#58C3AC', defaultIntensity: 0.48 },
+  { id: 'reverse_hall', name: 'Reverse Reverb', shortDesc: 'Нарастающий хвост свёрточного ревербератора', color: '#58C3AC', defaultIntensity: 0.48 },
+  { id: 'split_drive', name: 'Split Drive', shortDesc: 'Перегруз верхней полосы выше 130 Гц', color: '#58C3AC', defaultIntensity: 0.48 },
 ];
 
 function isOffline(ctx: BaseAudioContext): boolean {
@@ -507,11 +514,117 @@ function makeLofiVinyl(ctx: BaseAudioContext, _fx: TrackEffect): EffectProcessor
   );
 }
 
+function pingPong(ctx: BaseAudioContext, _fx: TrackEffect, bpm:number) {
+  return createDryWetProcessor(ctx,(input,out)=>{
+    const mono=ctx.createGain(), left=ctx.createDelay(1.5), right=ctx.createDelay(1.5);
+    mono.channelCountMode='explicit'; mono.channelCount=1;
+    const merge=ctx.createChannelMerger(2),fb=ctx.createGain(),damp=ctx.createBiquadFilter();
+    damp.frequency.value=4700;
+    input.connect(mono).connect(left);
+    left.connect(merge,0,0); left.connect(right);
+    right.connect(merge,0,1); right.connect(damp).connect(fb).connect(left);
+    merge.connect(out);
+    const setTime=(tempo:number)=>{
+      for(const tap of [left,right]) setParam(ctx,tap.delayTime,30/clamp(tempo,60,200));
+    };
+    setTime(bpm);
+    return {onBpm:setTime,onIntensity:v=>setParam(ctx,fb.gain,.15+.46*v),
+      onDispose:()=>[mono,left,right,merge,fb,damp].forEach(n=>n.disconnect())};
+  });
+}
+function tapeEcho(ctx: BaseAudioContext,_fx:TrackEffect,bpm:number) {
+  return createDryWetProcessor(ctx,(input,out)=>{
+    const delay=ctx.createDelay(1.5),feedback=ctx.createGain(),tone=ctx.createBiquadFilter();
+    const lfo=ctx.createOscillator(),depth=ctx.createGain(),sat=ctx.createWaveShaper();
+    const curve=new Float32Array(2049);
+    for(let i=0;i<curve.length;i++)curve[i]=.67*Math.tanh(1.5*(i/1024-1));
+    sat.curve=curve;sat.oversample='2x';
+    tone.frequency.value=3100; tone.Q.value=-3;
+    lfo.frequency.value=.63;depth.gain.value=.0018;
+    lfo.connect(depth).connect(delay.delayTime);lfo.start();
+    input.connect(delay).connect(tone).connect(sat).connect(out);
+    sat.connect(feedback).connect(delay);
+    const setTime=(tempo:number)=>setParam(ctx,delay.delayTime,45/clamp(tempo,60,200));
+    setTime(bpm);
+    return {onBpm:setTime,onIntensity:v=>setParam(ctx,feedback.gain,.24+.46*v),
+      onDispose:()=>{lfo.stop();[delay,feedback,tone,lfo,depth,sat].forEach(n=>n.disconnect());}};
+  });
+}
+function haas(ctx:BaseAudioContext){
+  return createDryWetProcessor(ctx,(input,out)=>{
+    const splitter=ctx.createChannelSplitter(2),join=ctx.createChannelMerger(2),delay=ctx.createDelay(.04);
+    input.channelCountMode='explicit';input.channelCount=2;
+    input.connect(splitter);splitter.connect(join,0,0);
+    splitter.connect(delay,1,0);delay.connect(join,0,1);join.connect(out);
+    return {onIntensity:v=>setParam(ctx,delay.delayTime,.004+.021*v),
+      onDispose:()=>[splitter,join,delay].forEach(n=>n.disconnect())};
+  },{wetOnlyMix:true});
+}
+function swept(ctx:BaseAudioContext,fx:TrackEffect){
+  return createDryWetProcessor(ctx,(input,out)=>{
+    const lfo=ctx.createOscillator(),depth=ctx.createGain(),nodes:AudioNode[]=[lfo,depth];
+    lfo.connect(depth);lfo.start();
+    if(fx.presetId==='phaser'){
+      let tail:AudioNode=input;
+      depth.gain.value=1450;
+      for(const f of [320,480,750,1130,1700,2600]){
+        const ap=ctx.createBiquadFilter();
+        ap.type='allpass';ap.frequency.value=f;ap.Q.value=.7;
+        depth.connect(ap.detune);tail.connect(ap);tail=ap;nodes.push(ap);
+      }
+      tail.connect(out);
+    }else{
+      const delay=ctx.createDelay(.016),fb=ctx.createGain();
+      delay.delayTime.value=.0032;depth.gain.value=.0026;fb.gain.value=.42;
+      depth.connect(delay.delayTime);input.connect(delay).connect(out);delay.connect(fb).connect(delay);
+      nodes.push(delay,fb);
+    }
+    return {onIntensity:v=>setParam(ctx,lfo.frequency,.09+.48*v),
+      onDispose:()=>{lfo.stop();nodes.forEach(n=>n.disconnect());}};
+  });
+}
+function reverseHall(ctx:BaseAudioContext){
+  return createDryWetProcessor(ctx,(input,out)=>{
+    const conv=ctx.createConvolver(),ir=makeReverbImpulse(ctx,1.3,1.9);
+    for(let i=0;i<ir.numberOfChannels;i++)ir.getChannelData(i).reverse();
+    conv.buffer=ir;input.connect(conv).connect(out);
+    return {onDispose:()=>conv.disconnect()};
+  });
+}
+function splitDrive(ctx:BaseAudioContext){
+  // Add only the nonlinear residual. The original waveform stays phase aligned
+  // at all mix values, including frequencies below the crossover.
+  return createDryWetProcessor(ctx,(input,out)=>{
+    const nodes:AudioNode[]=[];
+    input.connect(out);
+    let tail:AudioNode=input;
+    for(let i=0;i<2;i++){
+      const f=ctx.createBiquadFilter();f.type='highpass';f.frequency.value=130;
+      f.Q.value=-3.0103;tail.connect(f);nodes.push(f);tail=f;
+    }
+    const shaper=ctx.createWaveShaper(),curve=new Float32Array(4097);
+    for(let i=0;i<curve.length;i++){
+      const x=i/2048-1;
+      curve[i]=.42*Math.tanh(6*x)-x;
+    }
+    shaper.curve=curve;shaper.oversample='4x';
+    tail.connect(shaper).connect(out);nodes.push(shaper);
+    return {onDispose:()=>nodes.forEach(n=>n.disconnect())};
+  },{wetOnlyMix:true});
+}
+
 let registered = false;
 
 export function registerAllEffectPresets(): void {
   if (registered) return;
   registered = true;
+  registerEffectPreset('split_drive', splitDrive);
+  registerEffectPreset('reverse_hall', reverseHall);
+  registerEffectPreset('flanger', swept);
+  registerEffectPreset('phaser', swept);
+  registerEffectPreset('haas', haas);
+  registerEffectPreset('tape_echo', tapeEcho);
+  registerEffectPreset('ping_pong', pingPong);
   registerEffectPreset('bass_boost', makeBassBoost);
   registerEffectPreset('reverb_hall', makeReverbHall);
   registerEffectPreset('telephone', makeTelephone);
