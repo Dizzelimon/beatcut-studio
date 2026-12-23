@@ -179,7 +179,7 @@ export class TrackChannelStrip {
       this.processed.connect(delay).connect(gain).connect(this.output);
       this.parallel={delay,gain};
     }
-    if(this.parallel)setParam(this.ctx,this.parallel.gain,1-values.mix);
+    if(this.parallel)setParam(this.ctx,this.parallel.gain.gain,1-values.mix);
   }
 
   /** Приблизительный отклик АЧХ в дБ для визуального графика эквалайзера (20 Гц .. 20 кГц). */
