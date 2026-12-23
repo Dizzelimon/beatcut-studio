@@ -27,7 +27,7 @@ jobs:
           emulator -list-avds
           emulator -avd beatcut -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader -no-metrics -cores 2 -memory 3072 > /tmp/emulator.log 2>&1 &
           pid=$!
-          trap 'tail -40 /tmp/emulator.log; adb logcat -d -b crash | tail -40 || true; adb emu kill || true' EXIT
+          trap 'tail -10 /tmp/emulator.log; adb emu kill || true' EXIT
           adb start-server
           for i in {1..100}; do
             kill -0 "$pid" || exit 1
@@ -40,18 +40,27 @@ jobs:
           sleep 12
           adb shell pidof app.beatcut.mobile.beta
           adb shell dumpsys activity activities | grep -iE 'resumed.*app.beatcut.mobile.beta'
-          adb shell uiautomator dump /sdcard/beatcut.xml || true
-          adb shell cat /sdcard/beatcut.xml || true
-          echo
-          adb logcat -d | grep -Ei 'chromium.*(error|console)|uncaught|webview.*error|renderer.*crash' | tail -20 || true
-          sudo apt-get -qq update > /tmp/apt.log
-          sudo apt-get -qq install tesseract-ocr tesseract-ocr-rus imagemagick >> /tmp/apt.log
           adb shell wm dismiss-keyguard
-          adb exec-out screencap -p > screen.png
-          convert screen.png -resize 440x -quality 76 screen.jpg
+          sudo apt-get -qq update > /tmp/apt.log
+          sudo apt-get -qq install imagemagick >> /tmp/apt.log
+          adb exec-out screencap -p > editor.png
+          adb shell input tap 997 204
+          sleep 3
+          adb exec-out screencap -p > settings.png
+          convert settings.png -resize 440x -quality 76 screen.jpg
           echo "BEATCUT_SCREEN_BEGIN"
           base64 -w 120 screen.jpg
           echo "BEATCUT_SCREEN_END"
-          convert screen.png -colorspace Gray -negate screen-light.png
-          tesseract screen-light.png stdout -l rus+eng --psm 11 | tee labels.txt
-          grep -iE "BeatCut|Фонк|Проект|ремикс|новый|Создать|открыть|Бит|Студия|Studio" labels.txt
+          for screen in editor settings; do
+            convert "$screen.png" -alpha off -crop 1000x1720+40+270 +repage -resize 200x344! -depth 8 gray:"$screen.gray"
+          done
+          python3 - <<'PY'
+          from pathlib import Path
+          a, b = [Path(name + '.gray').read_bytes() for name in ('editor', 'settings')]
+          assert len(a) == len(b) == 200 * 344
+          assert all(max(v) - min(v) > 80 for v in [a, b]), "Blank screen"
+          changed = sum(abs(i-j) > 15 for i,j in zip(a,b))
+          print("Changed pixels in app content after opening settings:", changed)
+          assert changed > 1500
+          PY
+          adb shell dumpsys activity activities | grep -iE 'resumed.*app.beatcut.mobile.beta'
