@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
-module.exports=async function checkQuad({call,edit,confirm,dialog,work,report,project,targetTrack}) {
+module.exports=async function checkQuad({call,edit,confirm,dialog,work,report,project,targetTrack,js,waitFor}) {
   const render=async(options={})=>{
     const file=path.join(work,'insert.wav');
     dialog.showSaveDialog=async()=>({canceled:false,filePath:file});
@@ -27,6 +27,38 @@ module.exports=async function checkQuad({call,edit,confirm,dialog,work,report,pr
   assert(filtered.lufs<reference.lufs-4,'Track LPF lost on insert rebuild');
   await edit('route',{trackId:targetTrack,filterCutoffHz:20000});
   report.push('True peak export PCM peak '+peak(limited).toFixed(2)+' dBFS, filter before/after '+reference.lufs+' / '+filtered.lufs+' LUFS.');
+  await js(`(()=>{
+    const connect=AudioWorkletNode.prototype.connect;
+    AudioWorkletNode.prototype.connect=function(...args){
+      if(this.context instanceof AudioContext && this.numberOfInputs===1){
+        window.rackMeter=this.context.createAnalyser();
+        connect.call(this,window.rackMeter);
+      }
+      return connect.apply(this,args);
+    };
+  })()`);
+  const dsp=(args)=>edit('track_dsp',{trackId:targetTrack,...args});
+  await dsp({settings:{multiband:true,lowRatio:1,midRatio:1,highRatio:1,
+    lowGain:-10,midGain:-10,highGain:-10,eqMode:'mid',eqHz:440,eqDepth:-7,eqThreshold:-55}});
+  const wet=await analyze();
+  assert(wet.lufs<reference.lufs-5 && wet.lufs>-60,JSON.stringify({wet,reference}));
+  await call(0,'playback',{action:'play',beat:4});
+  await waitFor(()=>js(`(()=>{
+    const m=window.rackMeter;
+    if(!m)return false;
+    const pcm=new Float32Array(m.fftSize);
+    m.getFloatTimeDomainData(pcm);
+    return pcm.some(v=>Math.abs(v)>.0005);
+  })()`),3500);
+  await call(0,'playback',{action:'stop'});
+  await js('delete AudioWorkletNode.prototype.connect; delete window.rackMeter');
+  await dsp({reset:true,settings:{grainMix:.4,grainDelay:115,freezeBeat:4.5,freezeBeats:2,freezeMix:.7}});
+  const frozen=await render();
+  assert(peak(frozen)>-55&&!frozen.equals(clean));
+  await dsp({enabled:false});
+  const restored=await analyze();
+  assert(Math.abs(restored.lufs-reference.lufs)<.15);
+  report.push('Rack DSP live signal, granular and spectral export, dry / wet / bypass LUFS '+[reference,wet,restored].map(v=>v.lufs).join(' / '));
   const results=[];
   for(const presetId of ['ping_pong','tape_echo','haas','phaser','flanger','reverse_hall','split_drive']){
     await edit('update_effect_chain',{trackId:targetTrack,effects:[{presetId,intensity:.67}]});
@@ -78,6 +110,14 @@ module.exports=async function checkQuad({call,edit,confirm,dialog,work,report,pr
       }
     }
     steps.push({create_instrument:{trackId,name,bars:8,notes,patch:{preset}}});
+    const settings=[
+      {transient:2.5,body:-.8},{gate:'expander',gateDb:-48,gateRatio:1.6},
+      {multiband:true,lowThreshold:-14,lowRatio:2,parallel:.42,width:70,shapeMix:.56},
+      {eqMode:'mid',eqThreshold:-34,eqHz:1650,eqDepth:-4},
+      {grainMix:.18,grainDelay:234,grainPitch:7,grainSpread:12,grainReverse:true},
+      {freezeMix:.63,freezeBeat:26,freezeBeats:4,width:115,shapeMix:.32}
+    ][i];
+    steps.push({track_dsp:{trackId,settings}});
     if(i===3)steps.push({create_effect_chain:{trackId,effects:[{presetId:'ping_pong',intensity:.24}]}});
   }
   await edit('batch',{steps});
@@ -90,6 +130,12 @@ module.exports=async function checkQuad({call,edit,confirm,dialog,work,report,pr
   const doc=JSON.parse((await save('bcut',()=>edit('save_project_as',{}))).toString());
   assert.equal(doc.assets.length,0);
   assert.equal(doc.tracks.filter(t=>t.clips[0]?.midiData?.patch?.quad).length,6);
+  assert.equal(doc.tracks.filter(t=>t.dsp?.enabled).length,6);
+  dialog.showOpenDialog=async()=>({canceled:false,filePaths:[path.join(work,'Cold-Circuit.bcut')]});
+  await confirm(edit('open_project',{}));
+  const pad=await call(0,'inspect',{trackId:doc.tracks[5].id});
+  assert.equal(pad.effectiveDSP.freezeBeat,26);
+  assert(pad.dsp.enabled);
   const wav=await save('wav',()=>call(0,'export_audio',{format:'wav',normalize:'peak',master:true}));
   const rate=wav.readUInt32LE(24);
   for(let bar=0;bar<8;bar++){

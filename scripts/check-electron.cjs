@@ -398,7 +398,7 @@ async function run() {
   const overlap=await quadMeasure();
   assert(overlap.lufs>q2.lufs+1);
   report.push('Quad .bcut save/reopen and overlapping MIDI clip rendering OK.');
-  await require('./check-quad.cjs')({call,edit,confirm,dialog,work,report,project,targetTrack});
+  await require('./check-quad.cjs')({call,edit,confirm,dialog,work,report,project,targetTrack,js,waitFor});
   await js(`(()=>{
     const picker=document.querySelector('.instrument-panel select[aria-label="Пресет инструмента"]');
     picker.value=Array.from(picker.options).find(o=>o.text==='Industrial Reese').value;

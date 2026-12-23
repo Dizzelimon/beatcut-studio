@@ -176,6 +176,7 @@ export interface Track {
   locked?: boolean;
   color?: string;
   effects: TrackEffect[];
+  dsp?: import('../trackDSP').TrackDSP;
   eq?: TrackEqSettings;
   compressor?: TrackCompressorSettings;
   routing?: TrackRoutingSettings;

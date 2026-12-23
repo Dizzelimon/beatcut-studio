@@ -7,6 +7,7 @@ import type { TrackBusGroup } from '@shared/types/project';
 import { useProjectStore } from '@store/useProjectStore';
 import { useUIStore } from '@store/useUIStore';
 import { getScheduler } from '../../services/audioRuntime';
+import { TrackDSPPanel } from './TrackDSPPanel';
 import { LabeledSlider } from '../common/LabeledSlider';
 
 function EqCurveCanvas({ trackId }: { trackId: string }) {
@@ -281,6 +282,7 @@ export function MixerPanel() {
           </div>
         </div>
 
+        <TrackDSPPanel key={activeTrack.id} track={activeTrack} tracks={project.tracks}/>
         <EqCurveCanvas trackId={activeTrack.id} />
 
         <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">

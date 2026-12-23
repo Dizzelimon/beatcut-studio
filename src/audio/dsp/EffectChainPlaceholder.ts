@@ -1,5 +1,6 @@
 import type { AutomationPoint, TrackAutomationLane, TrackCompressorSettings, TrackEffect, TrackEqSettings, TrackRoutingSettings } from '@shared/types/project';
 import type { SendAndGroupBuses } from '../AudioEngine';
+import { TrackRack } from './TrackRack';
 import { TrackChannelStrip } from './ParametricEq';
 
 export interface EffectProcessor {
@@ -44,6 +45,7 @@ export function evaluateAutomationAtBeat(points: AutomationPoint[], beat: number
 export class EffectChain {
   readonly input: GainNode;
   private readonly strip: TrackChannelStrip;
+  readonly rack:TrackRack;
   private readonly filter: BiquadFilterNode;
   private readonly sidechainGain: GainNode;
   private readonly panner: StereoPannerNode;
@@ -54,6 +56,16 @@ export class EffectChain {
   private sendBuses: SendAndGroupBuses | null = null;
   private analyser: AnalyserNode | null = null;
   private visual?: AnalyserNode;
+  tapSpectra(){
+    const before=this.ctx.createAnalyser(),after=this.ctx.createAnalyser();
+    for(const node of [before,after]){node.fftSize=4096;node.smoothingTimeConstant=.55;}
+    this.input.connect(before);
+    this.out.connect(after);
+    return {before,after,dispose:()=>{
+      try{this.input.disconnect(before);}catch{/* track was removed */}
+      try{this.out.disconnect(after);}catch{/* track was removed */}
+    }};
+  }
   getVisualAnalyser() {
     if (!this.visual) {
       this.visual = this.ctx.createAnalyser();
@@ -93,7 +105,9 @@ export class EffectChain {
     this.currentDestination = destination;
 
     this.input.connect(this.strip.input);
-    this.strip.output.connect(this.filter);
+    this.rack=new TrackRack(ctx);
+    this.strip.output.connect(this.rack.input);
+    this.rack.output.connect(this.filter);
     this.filter.connect(this.sidechainGain);
     this.sidechainGain.connect(this.panner);
     this.panner.connect(this.out);
@@ -196,9 +210,9 @@ export class EffectChain {
   }
 
   rebuild(): void {
-    this.strip.output.disconnect();
+    this.rack.output.disconnect();
     for (const entry of this.processors.values()) entry.processor.output.disconnect();
-    let prev: AudioNode = this.strip.output;
+    let prev: AudioNode = this.rack.output;
     for (const id of this.order) {
       const entry = this.processors.get(id);
       if (!entry) continue;
@@ -287,6 +301,7 @@ export class EffectChain {
     this.processors.clear();
     this.input.disconnect();
     this.strip.dispose();
+    this.rack.dispose();
     this.panner.disconnect();
     this.filter.disconnect();
     this.sidechainGain.disconnect();

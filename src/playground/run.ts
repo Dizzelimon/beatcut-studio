@@ -1,3 +1,4 @@
+import { rackValues } from '@shared/trackDSP';
 import { quadDefaults } from '@shared/quad';
 import { messaging } from './messages';
 import { useProjectStore as projects } from '@store/useProjectStore';
@@ -90,7 +91,7 @@ export async function execute(r: Request, signal: AbortSignal): Promise<unknown>
       p.tracks.find((t) => t.id === args.trackId),
       'trackId',
     );
-    return { ...track, count: clips.length };
+    return { ...track, count: clips.length, effectiveDSP:rackValues(track.dsp) };
   }
   if (name === 'project')
     return {

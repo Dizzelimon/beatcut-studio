@@ -134,6 +134,15 @@ export async function makeEdit(draft: Draft, r: Request, signal: AbortSignal) {
     case 'eq':
       s.updateTrackEq(tid, { enabled: true, ...props });
       break;
+    case 'track_dsp': {
+      const current=required(t,'trackId').dsp;
+      const settings=props.settings as import('@shared/trackDSP').TrackDSP|undefined;
+      if(settings?.shape && Array.isArray(settings.shape) && settings.shape.length<2)throw Error('Volume curve requires at least two points');
+      if(!settings && !props.reset && props.enabled===undefined)throw Error('Specify settings, enabled or reset');
+      const dsp={...(props.reset?{}:current),...settings,enabled:props.enabled!==false};
+      s.updateTrack(tid,{dsp});
+      return {trackId:tid,dsp};
+    }
     case 'compress':
       s.updateTrackCompressor(tid, { enabled: true, ...props });
       break;

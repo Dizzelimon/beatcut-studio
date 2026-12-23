@@ -1,3 +1,4 @@
+import { rackSchema } from './trackDSP';
 import { quadSchema } from './quad';
 export const clients = ['Codex', 'Antigravity', 'Other'] as const;
 export type Client = (typeof clients)[number] | 'Local';
@@ -655,6 +656,9 @@ export const tools: Tool[] = [
     },
     ['trackId'],
   ),
+  edit('track_dsp','Merge track processors before insert FX. enabled=false bypasses and preserves settings. reset=true clears settings. Freeze uses absolute beats. inspect reads saved DSP and effectiveDSP.',{
+    trackId:id, enabled:flag, reset:flag, settings:rackSchema,
+  },['trackId']),
   edit('compress', 'Track compression. manual=true selects precise controls, manual=false uses legacy amount. mix=0 is dry.', {
     trackId:id, enabled:flag, amount:unit, manual:flag, thresholdDb:num(-80,0), ratio:num(1,20),
     attackMs:num(0,1000), releaseMs:num(1,1000), kneeDb:num(0,40), makeupDb:num(-18,18), mix:unit }, ['trackId']),
@@ -771,6 +775,7 @@ const batchNames = [
   'range_edit',
   'eq',
   'compress',
+  'track_dsp',
   'route',
   'effect',
   'notes',

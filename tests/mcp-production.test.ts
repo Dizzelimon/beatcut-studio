@@ -142,3 +142,28 @@ test('Quad MCP merges partial edits, round trips the matrix and restores classic
   store.getState().redo();
   assert.equal(read().quad,undefined);
 });
+
+test('Track DSP edits are atomic, inspectable, reversible, validated and respect locked tracks',async()=>{
+  store.getState().newProject();
+  const prior=store.getState().project,trackId=prior.tracks[0].id;
+  const get=()=>store.getState().project.tracks[0].dsp;
+  await call('batch',{revision:revision(),steps:[
+    {track_dsp:{trackId,settings:{gate:'expander',shape:[0,1]}}},
+    {track_dsp:{trackId,settings:{width:125},enabled:false}},
+  ]});
+  const inspected=await call('inspect',{trackId}) as {effectiveDSP:Record<string,unknown>};
+  assert.equal(inspected.effectiveDSP.width,125);
+  assert.equal(inspected.effectiveDSP.gate,'expander');
+  assert.equal(get()?.enabled,false);
+  store.getState().undo();
+  assert.equal(store.getState().project,prior);
+  store.getState().redo();
+  const change=(settings:object)=>call('track_dsp',{revision:revision(),trackId,settings});
+  for(const q of [{shape:[0]},{width:201},{grainFeedback:1},{script:'test'}])await assert.rejects(change(q));
+  assert.equal(get()?.width,125);
+  await call('track_dsp',{revision:revision(),trackId,reset:true,settings:{clipper:true}});
+  assert.deepEqual(get(),{enabled:true,clipper:true});
+  store.getState().updateTrack(trackId,{locked:true});
+  await assert.rejects(change({width:0}));
+  assert.equal(get()?.width,undefined);
+});

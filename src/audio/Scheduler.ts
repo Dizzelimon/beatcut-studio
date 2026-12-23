@@ -1,3 +1,4 @@
+import { prepareRack } from './dsp/TrackRack';
 import { prepareQuad } from './QuadEngine';
 import type { LoopRegion, SchedulerHooks, TransportStatus } from '@shared/types/audio';
 import type { AudioClip, Project, Track, TrackType } from '@shared/types/project';
@@ -88,6 +89,10 @@ export class Scheduler {
     if (this.status === 'playing') this.restartFrom(this.loopStartFor(beat), now + 0.01);
   }
 
+  tapSpectra(trackId:string){
+    return this.chains.get(trackId)?.tapSpectra();
+  }
+
   trackAnalyser(trackId: string) {
     return this.chains.get(trackId)?.getVisualAnalyser();
   }
@@ -115,6 +120,7 @@ export class Scheduler {
   async play(fromBeat?: number): Promise<void> {
     if (this.status === 'playing') return;
     await this.engine.resume();
+    if(this.getProject().tracks.some(t=>t.dsp?.enabled===true))await prepareRack(this.engine.context);
     if(this.getProject().tracks.some(t=>t.clips.some(c=>c.midiData?.patch.quad))) await prepareQuad(this.engine.context);
     this.syncProject();
     const ctx = this.engine.context;
@@ -122,6 +128,7 @@ export class Scheduler {
     const t0 = ctx.currentTime + 0.06;
     this.anchors = [{ time: t0, beat: start }];
     this.cursorBeat = start;
+    for(const chain of this.chains.values())chain.rack.sync(start,t0,this.bpm,true);
     this.setStatus('playing');
     this.schedulePartialsAt(start, t0);
     this.timer = setInterval(this.tick, TICK_MS);
@@ -198,6 +205,7 @@ export class Scheduler {
       this.timer = null;
     }
     this.stopAllVoices();
+    for(const chain of this.chains.values())chain.rack.sync(0,this.engine.context.currentTime,this.bpm,true);
     this.anchors = [];
   }
 
@@ -205,6 +213,7 @@ export class Scheduler {
     this.stopAllVoices();
     this.anchors = [{ time, beat }];
     this.cursorBeat = beat;
+    for(const chain of this.chains.values())chain.rack.sync(beat,time,this.bpm,true);
     this.schedulePartialsAt(beat, time);
     this.tick();
   }
@@ -256,6 +265,7 @@ export class Scheduler {
 
       if (hitLoopEnd) {
         const wrapTime = this.timeOfBeat(this.loop.endBeat, last);
+        for(const chain of this.chains.values())chain.rack.sync(this.loop.startBeat,wrapTime,this.bpm);
         this.anchors.push({ time: wrapTime, beat: this.loop.startBeat });
         this.cursorBeat = this.loop.startBeat;
         this.schedulePartialsAt(this.loop.startBeat, wrapTime);
@@ -460,6 +470,11 @@ export class Scheduler {
         this.chains.set(track.id, chain);
       }
       chain.setBpm(this.bpm);
+      if(track.dsp?.enabled===true){
+        const anchor=this.anchors.at(-1);
+        chain.rack.sync(anchor?.beat??this.positionBeat,anchor?.time??ctx.currentTime,this.bpm);
+        chain.rack.set(track.dsp);
+      }else chain.rack.set();
       chain.setVolume(track.volume);
       chain.setPan(track.pan);
       chain.setAudible(anySolo ? track.solo : !track.muted);
