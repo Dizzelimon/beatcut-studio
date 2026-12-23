@@ -3,15 +3,30 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 module.exports=async function checkQuad({call,edit,confirm,dialog,work,report,project,targetTrack}) {
-  const render=async()=>{
+  const render=async(options={})=>{
     const file=path.join(work,'insert.wav');
     dialog.showSaveDialog=async()=>({canceled:false,filePath:file});
-    await confirm(call(0,'export_audio',{trackId:targetTrack,format:'wav',beat:4,beats:4}));
+    await confirm(call(0,'export_audio',{trackId:targetTrack,format:'wav',beat:4,beats:4,...options}));
     const wav=fs.readFileSync(file);
     assert.equal(wav.toString('ascii',0,4),'RIFF');
     return wav;
   };
   const clean=await render();
+  const peak=wav=>{
+    let max=0;
+    for(let i=44;i<wav.length;i+=2)max=Math.max(max,Math.abs(wav.readInt16LE(i)));
+    return 20*Math.log10(max/32768);
+  };
+  const limited=await render({normalize:'truepeak',ceilingDb:-12,limiterReleaseMs:75});
+  assert(peak(limited)<=-11.99 && peak(limited)>-40);
+  const analyze=()=>call(0,'analyze',{trackId:targetTrack,beat:4,beats:2});
+  const reference=await analyze();
+  assert(reference.truePeakDb>=reference.samplePeakDb);
+  await edit('route',{trackId:targetTrack,filterCutoffHz:120});
+  const filtered=await analyze();
+  assert(filtered.lufs<reference.lufs-4,'Track LPF lost on insert rebuild');
+  await edit('route',{trackId:targetTrack,filterCutoffHz:20000});
+  report.push('True peak export PCM peak '+peak(limited).toFixed(2)+' dBFS, filter before/after '+reference.lufs+' / '+filtered.lufs+' LUFS.');
   const results=[];
   for(const presetId of ['ping_pong','tape_echo','haas','phaser','flanger','reverse_hall','split_drive']){
     await edit('update_effect_chain',{trackId:targetTrack,effects:[{presetId,intensity:.67}]});

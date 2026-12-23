@@ -276,6 +276,7 @@ export function SettingsMenu() {
                   className={SELECT}
                 >
                   <option value="peak">{t("Пик до -1 dB (максимально чисто)")}</option>
+                  <option value="truepeak">{t("Лимитер True Peak · −1 dBTP")}</option>
                   <option value="lufs14">{t("-14 LUFS (идеально для YouTube / TikTok)")}</option>
                   <option value="off">{t("Без нормализации (как в миксе)")}</option>
                 </select>

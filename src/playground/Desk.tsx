@@ -135,7 +135,7 @@ function Meter({ data }: { data: Report }) {
     <div className="bc-measure">
       <div className="flex flex-wrap gap-4 text-sm">
         <strong>{data.lufs} LUFS</strong>
-        <span>Пик {data.samplePeakDb} дБ</span>
+        <span>Peak {data.samplePeakDb} dBFS · {data.truePeakDb} dBTP</span>
         <span>Стерео · {Math.round(data.sideFraction * 100)}%</span>
         <span>Фаза · {data.correlation}</span>
       </div>

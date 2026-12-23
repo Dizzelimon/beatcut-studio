@@ -205,7 +205,8 @@ export class EffectChain {
       prev.connect(entry.processor.input);
       prev = entry.processor.output;
     }
-    prev.connect(this.panner);
+    // Inserts must feed the cutoff and sidechain before panning, even for an empty rack.
+    prev.connect(this.filter);
   }
 
   connectSendBuses(buses: SendAndGroupBuses): void {

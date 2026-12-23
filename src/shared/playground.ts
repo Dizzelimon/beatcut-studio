@@ -139,7 +139,7 @@ export const tools: Tool[] = [
   edit('import_audio_batch', 'Atomically import up to 32 files from the authorized folder. Every file must decode successfully.', { files: arr(importedFile, 32) }, ['files']),
   edit('replace_audio', 'Non-destructively replace the source of one audio clip with an existing audio asset. Keep the original asset and clip length.', { clipId: id, assetId: id }, ['clipId', 'assetId']),
   tool('get_audio_metadata', 'Read project asset duration, sample rate, channels and name without exposing paths or bytes.', 'read', { assetId: id }, ['assetId']),
-  tool('export_audio', 'Export real rendered WAV or MP3 to a user-selected destination. Optional range or individual track, default no normalization.', 'save', { format: pick('wav', 'mp3'), trackId: id, beat, beats: num(0.01, 100000), normalize: pick('off', 'peak', 'lufs14'), master: flag }, ['format']),
+  tool('export_audio', 'Export real rendered WAV or MP3 to a user-selected destination. Optional range or individual track, default no normalization.', 'save', { format: pick('wav', 'mp3'), trackId: id, beat, beats: num(0.01, 100000), normalize: pick('off', 'peak', 'lufs14', 'truepeak'), ceilingDb:num(-12,0), limiterReleaseMs:num(10,1000), master: flag }, ['format']),
   tool('export_stems', 'Export aligned WAV stems ZIP to a user-selected destination. Respects mute/solo.', 'save', { groups: flag, loopOnly: flag }),
   tool(
     'takes',
@@ -745,7 +745,7 @@ export const tools: Tool[] = [
 const synthSchema = tools.find(t => t.name === 'synth')!.inputSchema.properties!;
 const { revision: _r, previewOnly: _p, takeName: _t, fromTakeId: _f, clipId: _c, ...patchFields } = synthSchema;
 const chain = arr(obj({ presetId: id, intensity: unit, enabled: flag }, ['presetId']), 32);
-const renderFields = { format: pick('wav', 'mp3'), beat, beats: num(0.01, 100000), normalize: pick('off', 'peak', 'lufs14'), master: flag };
+const renderFields = { format: pick('wav', 'mp3'), beat, beats: num(0.01, 100000), normalize: pick('off', 'peak', 'lufs14', 'truepeak'), ceilingDb:num(-12,0), limiterReleaseMs:num(10,1000), master: flag };
 tools.push(
   edit('create_instrument', 'Create a live editable instrument (MIDI clip), optionally with notes and a custom patch. Empty note list is allowed.', { trackId: id, name: str(), beat, bars: int(1, 256), notes, patch: obj(patchFields) }, ['trackId']),
   edit('update_instrument', 'Update an existing MIDI clip instrument using the synth parameter schema.', { clipId: id, ...patchFields }, ['clipId']),

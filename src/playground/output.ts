@@ -51,8 +51,11 @@ export async function writeExport(p: Project, r: Request, signal: AbortSignal) {
       ? audible.reduce((end, t) => t.clips.reduce((last, c) => c.muted ? last : Math.max(last, c.startBeat + c.durationBeats), end), 0)
       : startBeat + Number(r.args.beats);
     if (endBeat <= startBeat || (endBeat - startBeat) * 60 / p.bpm > 600) throw Error('Select a nonempty export range up to ten minutes');
+    if(r.args.normalize!=='truepeak' && (r.args.ceilingDb!==undefined||r.args.limiterReleaseMs!==undefined))
+      throw Error('Use normalize=truepeak for limiter controls');
     const wav = await renderProjectToWav(source, {
-      normalize: (r.args.normalize ?? 'off') as 'off' | 'peak' | 'lufs14', master: !!master,
+      ceilingDb:r.args.ceilingDb as number|undefined, limiterReleaseMs:r.args.limiterReleaseMs as number|undefined,
+      normalize: (r.args.normalize ?? 'off') as 'off' | 'peak' | 'lufs14' | 'truepeak', master: !!master,
       range: { startBeat, endBeat }, tailSeconds: r.args.beats === undefined ? 1.5 : 0,
     });
     signal.throwIfAborted();

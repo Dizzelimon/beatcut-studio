@@ -125,7 +125,7 @@ export async function mix(d: Draft, r: Request, signal: AbortSignal, only?: Set<
       }
     }
   if (a.headroom !== false) {
-    const gain = clamp(Math.min(-14 - before.lufs, -1.2 - before.samplePeakDb), -12, 5) * strength;
+    const gain = clamp(Math.min(-14 - before.lufs, -1.2 - before.truePeakDb), -12, 5) * strength;
     s.setMasterVolume(clamp((p.masterVolume ?? 1) * 10 ** (gain / 20), 0.01, 1.5));
     changes.push('Мастер · ' + round(gain) + ' дБ');
   }

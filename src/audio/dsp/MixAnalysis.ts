@@ -75,7 +75,7 @@ export function measure(b: AudioBuffer, include = false) {
   const energy = blocks.map(db),
     levels = energy.filter((n) => n > -65).sort((a, b) => a - b),
     spread = (levels[Math.floor(levels.length * 0.95)] ?? 0) - (levels[Math.floor(levels.length * 0.1)] ?? 0);
-  const { integratedLufs, truePeakDb } = measureBufferLufs(b);
+  const { integratedLufs, truePeakDb, samplePeakDb } = measureBufferLufs(b);
   const left = spectrum(l, b.sampleRate),
     right = r === l ? left : spectrum(r, b.sampleRate);
   const bands = left.bands;
@@ -89,7 +89,8 @@ export function measure(b: AudioBuffer, include = false) {
   if (bands.bass + bands.sub > 0.74) warnings.push('Проверь баланс низких частот');
   return {
     lufs: round(integratedLufs),
-    samplePeakDb: round(truePeakDb),
+    samplePeakDb: round(samplePeakDb),
+    truePeakDb: round(truePeakDb),
     rmsDb: db((ll + rr) / (2 * b.length)),
     clipped,
     correlation: round(phase),

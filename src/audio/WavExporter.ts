@@ -1,3 +1,4 @@
+import { limitTruePeak } from './dsp/TruePeak';
 import { prepareQuad } from './QuadEngine';
 import type { ExportLoudnessMode, ExportOptions } from '@shared/types/audio';
 import type { Project } from '@shared/types/project';
@@ -209,7 +210,8 @@ export async function renderProjectToBuffer(
   } catch {
     throw new ExportError('RENDER_FAILED', 'Не получилось собрать WAV. Попробуй ещё раз.');
   }
-  normalizeAudioBuffer(rendered, opts.normalize);
+  if (opts.normalize==='truepeak') limitTruePeak(rendered,opts.ceilingDb,opts.limiterReleaseMs);
+  else normalizeAudioBuffer(rendered, opts.normalize);
   return rendered;
 }
 

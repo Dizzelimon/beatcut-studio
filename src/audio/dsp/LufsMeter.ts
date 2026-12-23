@@ -2,6 +2,7 @@
  * Измеритель громкости ITU-R BS.1770-4 (K-взвешивание: High-Shelf +4 dB @ 1681 Hz + High-Pass @ 38 Hz).
  * Возвращает Momentary (400 мс), Short-Term (3 с), Integrated LUFS и True Peak (dBTP).
  */
+import { peak4x } from './TruePeak';
 export interface LufsReading {
   momentary: number;
   shortTerm: number;
@@ -98,11 +99,9 @@ export class RealtimeLufsMeter {
    */
   pushBlock(samples: Float32Array): LufsReading {
     let sumSq = 0;
-    let peak = 0;
+    const peak = peak4x(samples);
     for (let i = 0; i < samples.length; i++) {
       const s = samples[i];
-      const abs = Math.abs(s);
-      if (abs > peak) peak = abs;
       const k = this.rlb.process(this.pre.process(s));
       sumSq += k * k;
     }
@@ -133,7 +132,7 @@ export class RealtimeLufsMeter {
   }
 }
 
-export function measureBufferLufs(buffer: AudioBuffer): { integratedLufs: number; truePeakDb: number } {
+export function measureBufferLufs(buffer: AudioBuffer): { integratedLufs: number; truePeakDb: number; samplePeakDb:number } {
   const sr = buffer.sampleRate;
   const chCount = Math.min(2, buffer.numberOfChannels);
   const blockSize = Math.max(256, Math.round(sr * 0.4));
@@ -141,6 +140,7 @@ export function measureBufferLufs(buffer: AudioBuffer): { integratedLufs: number
   const energies: number[] = [];
   let maxPeak = 0;
 
+  let truePeak=0;
   const filtered: Float32Array[] = [];
   for (let c = 0; c < chCount; c++) {
     const src = buffer.getChannelData(c);
@@ -153,6 +153,7 @@ export function measureBufferLufs(buffer: AudioBuffer): { integratedLufs: number
       if (a > maxPeak) maxPeak = a;
       dst[i] = rlb.process(pre.process(s));
     }
+    truePeak=Math.max(truePeak,peak4x(src));
     filtered.push(dst);
   }
 
@@ -168,8 +169,9 @@ export function measureBufferLufs(buffer: AudioBuffer): { integratedLufs: number
     if (energyToLufs(e) > -70) energies.push(e);
   }
 
+  const truePeakDb=truePeak>1e-5?20*Math.log10(truePeak):-60;
   if (energies.length === 0) {
-    return { integratedLufs: -70, truePeakDb: maxPeak > 1e-5 ? 20 * Math.log10(maxPeak) : -60 };
+    return { integratedLufs: -70, truePeakDb, samplePeakDb: maxPeak > 1e-5 ? 20 * Math.log10(maxPeak) : -60 };
   }
   const avgUngated = energies.reduce((a, b) => a + b, 0) / energies.length;
   const relGateDb = energyToLufs(avgUngated) - 10;
@@ -178,6 +180,6 @@ export function measureBufferLufs(buffer: AudioBuffer): { integratedLufs: number
 
   return {
     integratedLufs: energyToLufs(finalMs),
-    truePeakDb: maxPeak > 1e-5 ? 20 * Math.log10(maxPeak) : -60,
+    truePeakDb, samplePeakDb: maxPeak > 1e-5 ? 20 * Math.log10(maxPeak) : -60,
   };
 }
