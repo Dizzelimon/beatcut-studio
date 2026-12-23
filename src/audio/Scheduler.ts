@@ -1,3 +1,4 @@
+import { prepareQuad } from './QuadEngine';
 import type { LoopRegion, SchedulerHooks, TransportStatus } from '@shared/types/audio';
 import type { AudioClip, Project, Track, TrackType } from '@shared/types/project';
 import { AudioEngine } from './AudioEngine';
@@ -114,6 +115,7 @@ export class Scheduler {
   async play(fromBeat?: number): Promise<void> {
     if (this.status === 'playing') return;
     await this.engine.resume();
+    if(this.getProject().tracks.some(t=>t.clips.some(c=>c.midiData?.patch.quad))) await prepareQuad(this.engine.context);
     this.syncProject();
     const ctx = this.engine.context;
     const start = this.loopStartFor(Math.max(0, fromBeat ?? this.positionBeat));
@@ -303,19 +305,19 @@ export class Scheduler {
           const spb = 60 / this.bpm;
           const patch=clip.midiData.patch;
           const sample=patch.sampleAssetId?this.engine.getBuffer(patch.sampleAssetId):undefined;
-          for(const {note,beat,duration,previous} of midiWindow(clip,this.bpm,from,to,anchor.beat,this.loop.enabled?this.loop.endBeat:Infinity)){
+          for(const {note,beat,duration,previous,stepSeconds,changes} of midiWindow(clip,this.bpm,from,to,anchor.beat,this.loop.enabled?this.loop.endBeat:Infinity)){
             if(this.midiStoppers.size>=36)break;
-            let cachedBus = this.midiBuses.get(track.id);
+            let cachedBus = this.midiBuses.get(clip.id);
             if(!cachedBus||cachedBus.patchRef!==patch){
               cachedBus?.bus.cleanup();
               cachedBus={patchRef:patch,bus:createInstrumentFxBus(this.engine.context,chain.input,patch)};
-              this.midiBuses.set(track.id,cachedBus);
+              this.midiBuses.set(clip.id,cachedBus);
             }
             const noteTime=this.timeOfBeat(beat,anchor),noteDur=Math.max(.03,duration*spb);
             const voice=sampleVoice(patch,note,sample,id=>this.engine.getBuffer(id));
-            const stopFn=scheduleMidiNoteAt(this.engine.context,cachedBus.bus.input,note,voice.patch,noteTime,noteDur,voice.sample,previous,clip.gain);
+            const stopFn=scheduleMidiNoteAt(this.engine.context,cachedBus.bus.input,note,voice.patch,noteTime,noteDur,voice.sample,previous,clip.gain,this.bpm,stepSeconds,changes);
             this.midiStoppers.add(stopFn);
-            const lifeMs=Math.max(80,Math.ceil(((noteTime-this.engine.context.currentTime)+noteDur+Math.min(.75,patch.releaseMs/1000)+.05)*1000));
+            const lifeMs=Math.max(80,Math.ceil(((noteTime-this.engine.context.currentTime)+noteDur+Math.min(patch.quad?2:.75,patch.releaseMs/1000)+.05)*1000));
             window.setTimeout(()=>this.midiStoppers.delete(stopFn),lifeMs);
           }
         } else if (clip.startBeat >= from - EPS && clip.startBeat < to - EPS) {
@@ -447,6 +449,8 @@ export class Scheduler {
     const ctx = this.engine.context;
     const anySolo = tracks.some((t) => t.solo);
     const alive = new Set<string>();
+    const clips=new Set(tracks.flatMap(t=>t.clips.map(c=>c.id)));
+    for(const [id,v] of this.midiBuses) if(!clips.has(id)){v.bus.cleanup();this.midiBuses.delete(id);}
     for (const track of tracks) {
       alive.add(track.id);
       let chain = this.chains.get(track.id);
@@ -467,8 +471,7 @@ export class Scheduler {
       if (!alive.has(id)) {
         chain.dispose();
         this.chains.delete(id);
-        this.midiBuses.get(id)?.bus.cleanup();
-        this.midiBuses.delete(id);
+
         this.lastClipRefs.delete(id);
       }
     }

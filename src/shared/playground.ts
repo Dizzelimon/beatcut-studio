@@ -1,3 +1,4 @@
+import { quadSchema } from './quad';
 export const clients = ['Codex', 'Antigravity', 'Other'] as const;
 export type Client = (typeof clients)[number] | 'Local';
 export type Access = 'observer' | 'assist' | 'auto';
@@ -424,6 +425,8 @@ export const tools: Tool[] = [
     {
       clipId: id,
       preset: int(0, 500),
+      quad: { ...quadSchema, description: 'Enable Quad with {} or merge fields. LFO Beats=0 uses Hz. ENV1 is amplitude. OSC table uses waveAssetId. Set classic=true to disable Quad.' },
+      classic: flag,
       index: int(0, 1),
       oscillator: obj({
         wave: pick('off', 'sine', 'triangle', 'sawtooth', 'square'),

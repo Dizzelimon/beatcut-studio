@@ -328,6 +328,25 @@ async function run() {
   const selectionWav = fs.readFileSync(selectionPath);
   assert(peakIn(selectionWav, 0.1, 0.5) > 500 && peakIn(selectionWav, 2.1, 2.5) > 500);
   report.push('Editable instrument creation, portable preset file round trip, measured insert effect and removed effect, instrument and clip selection rendering OK.');
+  await edit('update_instrument', {clipId:instrumentId, unison:1, drive:0, reverb:0, chorus:0, filterEnv:0,
+    quad:{osc1Wave:'sine',osc1Tune:24,quality:'2x',filterA:'off'}});
+  const quadMeasure=()=>call(0,'analyze',{trackId:targetTrack,beat:4,beats:2});
+  const quadTone=await quadMeasure();
+  assert(Math.abs(quadTone.dominantHz-261.63)<16 && quadTone.lufs>-60, JSON.stringify(quadTone));
+  await edit('update_instrument',{clipId:instrumentId,quad:{osc2Wave:'pulse',osc2Level:.22,
+    osc3Level:.16,osc3FM:.28,osc4Level:.17,osc4Tune:7,distortion:'fold',amount:.8,
+    routes:[{source:'lfo1',target:'osc2Pulse',depth:.25}]}});
+  const quadWet=await quadMeasure();
+  assert(Math.abs(quadWet.lufs-quadTone.lufs)>.2 || Math.abs(quadWet.dominantHz-quadTone.dominantHz)>15);
+  await call(0,'playback',{action:'seek',beat:4});
+  await call(0,'playback',{action:'play'});
+  await sleep(500);
+  await call(0,'playback',{action:'stop'});
+  const quadPath=path.join(work,'quad.wav');
+  dialog.showSaveDialog=async()=>({canceled:false,filePath:quadPath});
+  await confirm(call(0,'render_instrument',{clipId:instrumentId,format:'wav',beats:2}));
+  assert(peakIn(fs.readFileSync(quadPath),.1,.5)>300);
+  report.push('Quad worklet: '+quadTone.dominantHz+' Hz, dry '+quadTone.lufs+' LUFS, four oscillators + fold '+quadWet.lufs+' LUFS, transport and WAV OK.');
   await studio('configure', false, 'observer');
   assert(!(await studio('state')).running);
   report.push(

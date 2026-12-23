@@ -1,3 +1,4 @@
+import { prepareQuad, monoNotes, scheduleQuad, type StopVoice } from './QuadEngine';
 import { clamp } from '@shared/defaults';
 import type { InstrumentNote, InstrumentPatch, InstrumentSequence } from '@shared/types/instrument';
 import { midiToFreq } from './dsp/MusicTheory';
@@ -286,7 +287,7 @@ function buildMasterFxChain(ctx: BaseAudioContext, destination: AudioNode, instP
   const nodes: AudioNode[] = [input];
   let tail: AudioNode = input;
 
-  if (instPatch.drive > 0) {
+  if (!instPatch.quad && instPatch.drive > 0) {
     const saturator = ctx.createWaveShaper();
     saturator.curve = makeDriveCurve(instPatch.drive);
     saturator.oversample = '2x';
@@ -375,6 +376,7 @@ export function createInstrumentFxBus(
   destination: AudioNode,
   instPatch: InstrumentPatch,
 ): { input: GainNode; cleanup: () => void } {
+  if (instPatch.quad) return buildMasterFxChain(ctx,destination,instPatch);
   const input = ctx.createGain();
   input.gain.value = clamp(instPatch.volume, 0, 1) * 0.65;
   const nodes: AudioNode[] = [input];
@@ -431,12 +433,12 @@ export function scheduleMidiNoteAt(
   durationSec: number,
   sample?: AudioBuffer,
   previousMidi?: number,
-  clipGain=1,
+  clipGain=1, bpm=120, stepSeconds=15/bpm, changes?: {step:number;midi:number}[],
 ): () => void {
   const lightPatch = instPatch;
-  const release = clamp(lightPatch.releaseMs / 1000, 0.012, 0.75);
+  const release = clamp(lightPatch.releaseMs / 1000, 0.012, instPatch.quad ? 2 : 0.75);
   const start = Math.max(ctx.currentTime, whenSec);
-  const endVoice = scheduleVoice(ctx, destination, note, lightPatch, start, Math.max(0.03, durationSec), release, sample, previousMidi, clamp((lightPatch.portamentoMs??0)/1000,0,.4),clipGain);
+  const endVoice = scheduleVoice(ctx, destination, note, lightPatch, start, Math.max(0.03, durationSec), release, sample, previousMidi, clamp((lightPatch.portamentoMs??0)/1000,0,.4),clipGain,bpm,stepSeconds,changes);
   return () => {
     try { endVoice(ctx.currentTime, 0.02); } catch { /* ignore */ }
   };
@@ -449,16 +451,16 @@ export function playLiveNote(
   velocity: number,
   instPatch: InstrumentPatch,
   gateSeconds = 0.24,
-  sample?: AudioBuffer,
-): () => void {
+  sample?: AudioBuffer, bpm=120, previous?:number,
+): (() => void) & {retune?:(midi:number)=>void} {
   const fx = buildMasterFxChain(ctx, destination, instPatch);
   const release = clamp(instPatch.releaseMs / 1000, .012, 2.0);
   const fxTail = ((instPatch.reverb ?? 0) > 0.01 ? 1.5 : 0) + ((instPatch.delay ?? 0) > 0.01 ? 0.8 : 0);
   const start = ctx.currentTime + .005;
-  const endVoice = scheduleVoice(ctx, fx.input, { midi, startStep: 0, lengthSteps: 2, velocity }, instPatch, start, gateSeconds, release, sample);
+  const endVoice = scheduleVoice(ctx, fx.input, { midi, startStep: 0, lengthSteps: 2, velocity }, instPatch, start, gateSeconds, release, sample, previous, 0, 1, bpm);
   let cleanupTimer = window.setTimeout(fx.cleanup, Math.ceil((gateSeconds + release + fxTail + .15) * 1000));
   let released = false;
-  return () => {
+  const stop = () => {
     if (released) return;
     released = true;
     // Use actual patch release time (clamped reasonably for snappy live play) instead of cutting off at 40ms
@@ -467,15 +469,17 @@ export function playLiveNote(
     window.clearTimeout(cleanupTimer);
     cleanupTimer = window.setTimeout(fx.cleanup, Math.ceil((remaining + fxTail + .15) * 1000));
   };
+  return Object.assign(stop,{retune:endVoice.retune});
 }
 
 const arpCache = new WeakMap<InstrumentSequence, InstrumentNote[]>();
 export function performanceNotes(sequence: InstrumentSequence) {
   const { patch, notes } = sequence;
-  if (!patch.arpMode || patch.arpMode === 'off') return notes;
+  if ((!patch.arpMode || patch.arpMode === 'off') && !patch.quad) return notes;
   const existing = arpCache.get(sequence);
   if (existing) return existing;
-  const result = expandArpeggio(notes, patch.arpMode, clamp(patch.arpRate ?? 1, .5, 4), sequence.bars * 16);
+  const expanded = expandArpeggio(notes, patch.arpMode ?? 'off', clamp(patch.arpRate ?? 1, .5, 4), sequence.bars * 16);
+  const result=monoNotes(expanded,String(patch.quad?.mode??'poly'));
   arpCache.set(sequence, result);
   return result;
 }
@@ -521,7 +525,7 @@ function periodic(ctx: BaseAudioContext, samples: number[]) {
   return wave;
 }
 
-export function renderInstrument(
+export async function renderInstrument(
   sequence: InstrumentSequence, bpm: number, beatsPerBar: number, sample?: AudioBuffer, get?: (id: string) => AudioBuffer | undefined,
 ): Promise<AudioBuffer> {
   const { patch: instPatch, bars } = sequence;
@@ -530,12 +534,13 @@ export function renderInstrument(
   const release = clamp(instPatch.releaseMs / 1000, 0.008, 2);
   const fxTail = ((instPatch.reverb ?? 0) > 0.01 ? 1.2 : 0) + ((instPatch.delay ?? 0) > 0.01 ? 0.6 : 0);
   const ctx = new OfflineAudioContext(2, Math.ceil((totalSteps * stepSeconds + release + fxTail) * RATE), RATE);
+  if(instPatch.quad) await prepareQuad(ctx);
   const fx = buildMasterFxChain(ctx, ctx.destination, instPatch);
 
   const rawNotes = sequence.notes.slice(0, 8192).filter(
     (note) => Number.isFinite(note.startStep) && note.startStep >= 0 && note.startStep < totalSteps,
   );
-  const playbackNotes = expandArpeggio(rawNotes, instPatch.arpMode ?? 'off', clamp(instPatch.arpRate ?? 1, 0.5, 4), totalSteps);
+  const playbackNotes = instPatch.quad ? performanceNotes(sequence) : expandArpeggio(rawNotes, instPatch.arpMode ?? 'off', clamp(instPatch.arpRate ?? 1, 0.5, 4), totalSteps);
   const sorted = [...playbackNotes].sort((a, b) => a.startStep - b.startStep || a.midi - b.midi);
   const portaSec = clamp((instPatch.portamentoMs ?? 0) / 1000, 0, 0.4);
   let prevMidi: number | undefined;
@@ -545,7 +550,7 @@ export function renderInstrument(
     const length = clamp(note.lengthSteps, 0.25, totalSteps - note.startStep);
     const glideFrom = portaSec > 0.005 && prevMidi !== undefined && note.startStep <= prevEndStep + 2 ? prevMidi : undefined;
     const voice = sampleVoice(instPatch, note, sample, get);
-    scheduleVoice(ctx, fx.input, note, voice.patch, note.startStep * stepSeconds, length * stepSeconds, release, voice.sample, glideFrom, portaSec);
+    scheduleVoice(ctx, fx.input, note, voice.patch, note.startStep * stepSeconds, length * stepSeconds, release, voice.sample, glideFrom, portaSec,1,bpm,stepSeconds);
     prevMidi = note.slideTo ?? note.midi;
     prevEndStep = note.startStep + length;
   }
@@ -578,8 +583,16 @@ function expandArpeggio(notes: InstrumentNote[], mode: NonNullable<InstrumentPat
 function scheduleVoice(
   ctx: BaseAudioContext, mix: GainNode, note: InstrumentNote, instPatch: InstrumentPatch,
   start: number, gate: number, release: number, sample?: AudioBuffer,
-  glideFromMidi?: number, portamentoSec = 0, clipGain=1,
-): (now: number, fade: number) => number {
+  glideFromMidi?: number, portamentoSec = 0, clipGain=1, bpm=120, stepSeconds=15/bpm, changes?:{step:number;midi:number}[],
+): StopVoice {
+  if(instPatch.quad){
+    const end=scheduleQuad(ctx,mix,note,instPatch,start,gate,release,glideFromMidi,clipGain,bpm,stepSeconds,changes);
+    if(!sample || !instPatch.sampleLevel) return end;
+    const layer:InstrumentPatch={...instPatch,quad:undefined,subLevel:0,noiseLevel:0,
+      oscillators:[{...instPatch.oscillators[0],wave:'off'},{...instPatch.oscillators[1],wave:'off'}]};
+    const endSample=scheduleVoice(ctx,mix,note,layer,start,gate,release,sample,glideFromMidi,portamentoSec,clipGain);
+    return (at,fade)=>Math.max(end(at,fade),endSample(at,fade));
+  }
   const sources: AudioScheduledSourceNode[] = [];
   const env = ctx.createGain();
   const filter = ctx.createBiquadFilter();

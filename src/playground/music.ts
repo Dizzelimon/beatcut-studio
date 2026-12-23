@@ -274,7 +274,10 @@ export async function makeMusic(draft: Draft, r: Request, signal: AbortSignal): 
           if (a.sampleAssetId) buffer(p, a.sampleAssetId, 30);
           props.sampleAssetId = a.sampleAssetId || null;
         }
-        const { waveAssetId, wavePosition, ...fields } = props;
+        const { waveAssetId, wavePosition, quad, classic, ...fields } = props;
+        if (classic && quad) throw Error('Choose Quad or classic');
+        if (classic) delete seq.patch.quad;
+        if (quad && typeof quad === 'object') seq.patch.quad = { ...seq.patch.quad, ...quad };
         if (typeof waveAssetId === 'string') {
           if (waveAssetId) {
             seq.patch.wavetable = (await import('@audio/SampleLab')).extractCycle(

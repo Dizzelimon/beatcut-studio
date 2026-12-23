@@ -3,7 +3,10 @@ import { AudioEngine } from '@audio/AudioEngine';
 import { playLiveNote, sampleVoice } from '@audio/InstrumentEngine';
 import type { InstrumentPatch } from '@shared/types/instrument';
 
-interface Voice { midi: number; stop?: () => void }
+import { prepareQuad } from '@audio/QuadEngine';
+import { useProjectStore } from '@store/useProjectStore';
+import { toast } from '@store/useUIStore';
+interface Voice { midi: number; stop?: ReturnType<typeof playLiveNote> }
 export function useInstrumentVoices(patch: InstrumentPatch, velocity: number, gain: number, active: boolean, session: number) {
   const latest = useRef({ patch, velocity, gain });
   latest.current = { patch, velocity, gain };
@@ -24,6 +27,15 @@ export function useInstrumentVoices(patch: InstrumentPatch, velocity: number, ga
     refresh();
   }, [refresh]);
   const press = useCallback((id: string, midi: number, midiVelocity?: number) => {
+    const mode=latest.current.patch.quad?.mode;
+    const held=Array.from(voices.current.values()).at(-1);
+    if(mode==='legato' && held?.stop?.retune){
+      held.stop.retune(midi);
+      voices.current.clear();
+      voices.current.set(id,{midi,stop:held.stop});
+      refresh();return;
+    }
+    if(mode==='mono'||mode==='legato')releaseAll();
     release(id);
     const voice: Voice = { midi };
     voices.current.set(id, voice);
@@ -36,11 +48,12 @@ export function useInstrumentVoices(patch: InstrumentPatch, velocity: number, ga
       const strength = midiVelocity ?? state.velocity;
       const resolved = sampleVoice(state.patch, { midi, velocity: strength }, sample, id => engine.getBuffer(id));
       voice.stop = playLiveNote(engine.context, engine.masterInput, midi, strength,
-        { ...resolved.patch, volume: state.patch.volume * state.gain }, id === 'preview' ? .23 : 20, resolved.sample);
+        { ...resolved.patch, volume: state.patch.volume * state.gain }, id === 'preview' ? .23 : 20, resolved.sample,useProjectStore.getState().project.bpm,mode==="mono"?held?.midi:undefined);
     };
-    if (engine.context.state === 'running') start();
+    if(latest.current.patch.quad) void engine.resume().then(()=>prepareQuad(engine.context)).then(start).catch(e=>{release(id);toast.error(String(e));});
+    else if (engine.context.state === 'running') start();
     else void engine.resume().then(start, () => release(id));
-  }, [refresh, release]);
+  }, [refresh, release, releaseAll]);
 
   useEffect(() => {
     if (!active) return;

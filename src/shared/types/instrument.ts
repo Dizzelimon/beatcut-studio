@@ -1,3 +1,4 @@
+import { validQuad, type Quad } from '../quad';
 export interface OscillatorSettings {
   wave: OscillatorType | 'off';
   level: number;
@@ -8,6 +9,7 @@ export interface OscillatorSettings {
 export type Modulation = { target: 'pitch' | 'filter' | 'volume'; rate: number; depth: number };
 export type SampleZone = { assetId: string; root: number; low: number; high: number; minVelocity: number; maxVelocity: number };
 export interface InstrumentPatch {
+  quad?: Quad;
   wavetable?: number[];
   modulations?: Modulation[];
   zones?: SampleZone[];
@@ -70,7 +72,7 @@ export function isInstrumentSequence(value: unknown): value is InstrumentSequenc
   const finiteNumber = (input: unknown): boolean => typeof input === 'number' && Number.isFinite(input);
   const optionalNumber = (input: unknown): boolean => input === undefined || finiteNumber(input);
   if (typeof sequence.name !== 'string' || !sequence.bars || !Number.isInteger(sequence.bars) || sequence.bars < 1 || sequence.bars > 256
-    || !patch || !Array.isArray(patch.oscillators) || patch.oscillators.length !== 2
+    || !patch || (patch.quad !== undefined && !validQuad(patch.quad)) || !Array.isArray(patch.oscillators) || patch.oscillators.length !== 2
     || ![patch.attackMs, patch.decayMs, patch.sustain, patch.releaseMs, patch.cutoffHz, patch.resonance,
       patch.drive, patch.glideSemitones, patch.volume, patch.sampleRootMidi, patch.sampleLevel].every(finiteNumber)
     || ![patch.unison, patch.unisonDetune, patch.filterEnv, patch.subLevel, patch.noiseLevel,

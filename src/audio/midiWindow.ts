@@ -1,3 +1,4 @@
+import { quadChanges } from './QuadEngine';
 import { clamp } from '@shared/defaults';
 import type { AudioClip, Track, Project } from '@shared/types/project';
 import { performanceNotes, portamentoFrom } from './InstrumentEngine';
@@ -44,6 +45,8 @@ export function* midiWindow(
         note,
         beat,
         duration,
+        stepSeconds: step*60/bpm,
+        changes: quadChanges(n,shift,(beat-initial)/step),
         previous: previous === undefined ? undefined : clamp(previous + shift, 0, 127),
       };
     }

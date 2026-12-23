@@ -1,3 +1,4 @@
+import { prepareQuad } from './QuadEngine';
 import type { ExportLoudnessMode, ExportOptions } from '@shared/types/audio';
 import type { Project } from '@shared/types/project';
 import { AudioEngine, createMasterBus, createSendAndGroupBuses } from './AudioEngine';
@@ -112,6 +113,7 @@ export async function renderProjectToBuffer(
   const lengthSec = (endBeat - rangeStart) * spb + opts.tailSeconds;
   const frames = Math.ceil(lengthSec * sr);
   const ctx = new OfflineAudioContext(2, frames, sr);
+  if(audibleTracks.some(t=>t.clips.some(c=>c.midiData?.patch.quad))) await prepareQuad(ctx);
   let destination: AudioNode = ctx.destination;
   if (opts.master) {
     const hp = ctx.createBiquadFilter();
@@ -173,10 +175,10 @@ export async function renderProjectToBuffer(
         const fxBus = createInstrumentFxBus(ctx, chain.input, clip.midiData.patch);
         const patch=clip.midiData.patch;
         const sample=patch.sampleAssetId?engine.getBuffer(patch.sampleAssetId):undefined;
-        for(const {note,beat,duration,previous} of midiWindow(clip,project.bpm,rangeStart,endBeat,rangeStart,endBeat)){
+        for(const {note,beat,duration,previous,stepSeconds,changes} of midiWindow(clip,project.bpm,rangeStart,endBeat,rangeStart,endBeat)){
           const voice=sampleVoice(patch,note,sample,id=>engine.getBuffer(id));
           scheduleMidiNoteAt(ctx,fxBus.input,note,voice.patch,(beat-rangeStart)*spb,
-            Math.max(.03,duration*spb),voice.sample,previous,clip.gain);
+            Math.max(.03,duration*spb),voice.sample,previous,clip.gain,project.bpm,stepSeconds,changes);
         }
         continue;
       }

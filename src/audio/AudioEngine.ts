@@ -1,5 +1,6 @@
 import { VISUAL_FFT } from '../visualizer/audio';
 import { RealtimeLufsMeter, type LufsReading } from './dsp/LufsMeter';
+import { prepareQuad } from './QuadEngine';
 import { ensureProWorkletLoaded } from './dsp/ProWorkletProcessor';
 import type { TrackBusGroup } from '@shared/types/project';
 export interface SendAndGroupBuses {
@@ -167,6 +168,7 @@ export class AudioEngine {
       this._sendBuses = createSendAndGroupBuses(ctx, this._bus.input);
       this.lufsMeter = new RealtimeLufsMeter(ctx.sampleRate);
       void ensureProWorkletLoaded(ctx);
+      void prepareQuad(ctx).catch(console.error);
       const analyser = ctx.createAnalyser();
       analyser.fftSize = this.meterSamples.length;
       this._bus.output.disconnect(ctx.destination);

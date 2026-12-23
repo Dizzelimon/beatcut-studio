@@ -17,7 +17,7 @@ export function portablePreset(name: string, patch: unknown): PortableInstrument
     throw Error('A portable synth preset cannot reference project audio assets');
   // Copy the known model fields. An arbitrary JSON property must never become part of the patch.
   const source = sequence.patch as unknown as Record<string, unknown>;
-  const keys = ['oscillators', 'attackMs', 'decayMs', 'sustain', 'releaseMs', 'filter', 'cutoffHz', 'resonance',
+  const keys = ['quad','oscillators', 'attackMs', 'decayMs', 'sustain', 'releaseMs', 'filter', 'cutoffHz', 'resonance',
     'drive', 'glideSemitones', 'volume', 'sampleAssetId', 'sampleRootMidi', 'sampleLevel', 'sampleLoop', 'wavetable',
     'modulations', 'zones', 'unison', 'unisonDetune', 'filterEnv', 'subLevel', 'noiseLevel', 'fmAmount', 'fmRatio',
     'chorus', 'delay', 'reverb', 'lfoRateHz', 'lfoDepth', 'lfoTarget', 'portamentoMs', 'arpMode', 'arpRate'];
