@@ -237,6 +237,20 @@ export async function makeMusic(draft: Draft, r: Request, signal: AbortSignal): 
         signal,
       );
     }
+    case 'create_instrument': {
+      required(p.tracks.find(t => t.id === tid), 'trackId');
+      const notes = a.notes ?? [];
+      const bars = a.bars ?? Math.max(1, Math.ceil(notes.reduce((max, n) => Math.max(max, n.startStep + n.lengthSteps), 0) / 16));
+      if (notes.some(n => n.startStep + n.lengthSteps > bars * 16)) throw Error('Проверь длину MIDI');
+      const c = createClipDefaults('midi-virtual', a.name || 'Instrument', pos, bars * 4);
+      c.midiData = { patch: patch(0), notes, bars, name: c.name };
+      if (!isInstrumentSequence(c.midiData)) throw Error('Проверь ноты');
+      s.addClip(tid, c);
+      if (props.patch) await makeMusic(draft, { ...r, name: 'synth', args: { ...(props.patch as Record<string, unknown>), clipId: c.id } }, signal);
+      return { clipId: c.id };
+    }
+    case 'update_instrument':
+      return makeMusic(draft, { ...r, name: 'synth' }, signal);
     case 'write_midi': {
       const notes = required(a.notes, 'notes'),
         bars = a.bars ?? Math.ceil(notes.reduce((max, n) => Math.max(max, n.startStep + n.lengthSteps), 0) / 16);

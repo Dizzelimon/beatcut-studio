@@ -29,6 +29,8 @@ export interface LinkAPI {
   audioFolder(client: Client): Promise<boolean>;
   readAudio(client: Client, relativePath: string): Promise<{ name: string; bytes: Uint8Array }>;
   revokeAudioFolders(): Promise<void>;
+  saveInstrumentPreset(preset: import('./instrumentPreset').PortableInstrumentPreset): Promise<boolean>;
+  loadInstrumentPreset(): Promise<import('./instrumentPreset').PortableInstrumentPreset | null>;
   handle(run: (request: Request) => Promise<Reply>, cancel: (id: string) => void): () => void;
 }
 export type Schema = {
@@ -733,7 +735,27 @@ export const tools: Tool[] = [
   }),
   tool('transport', 'Get playback position and loop bounds.', 'read'),
 ];
+// The existing instrument model is a live MIDI clip with a patch. Reuse its exact validated parameter schema.
+const synthSchema = tools.find(t => t.name === 'synth')!.inputSchema.properties!;
+const { revision: _r, previewOnly: _p, takeName: _t, fromTakeId: _f, clipId: _c, ...patchFields } = synthSchema;
+const chain = arr(obj({ presetId: id, intensity: unit, enabled: flag }, ['presetId']), 32);
+const renderFields = { format: pick('wav', 'mp3'), beat, beats: num(0.01, 100000), normalize: pick('off', 'peak', 'lufs14'), master: flag };
+tools.push(
+  edit('create_instrument', 'Create a live editable instrument (MIDI clip), optionally with notes and a custom patch. Empty note list is allowed.', { trackId: id, name: str(), beat, bars: int(1, 256), notes, patch: obj(patchFields) }, ['trackId']),
+  edit('update_instrument', 'Update an existing MIDI clip instrument using the synth parameter schema.', { clipId: id, ...patchFields }, ['clipId']),
+  tool('get_instrument_parameters', 'Return the real patch of a MIDI clip, including embedded wavetable and modulation settings.', 'read', { clipId: id }, ['clipId']),
+  tool('save_instrument_preset', 'Save the MIDI clip synth patch in a user-selected .bcpreset file. Sample-dependent patches require project assets and are not portable.', 'save', { clipId: id, revision: int(1, 2147483647), name: str(100) }, ['clipId', 'revision']),
+  edit('load_instrument_preset', 'Load a self-contained synth patch from a user-selected .bcpreset file into a MIDI clip; undoable.', { clipId: id }, ['clipId']),
+  edit('create_effect_chain', 'Append an ordered chain of existing effect presets to a track.', { trackId: id, effects: chain }, ['trackId', 'effects']),
+  edit('update_effect_chain', 'Replace the ordered insert chain on a track with a validated chain of existing presets.', { trackId: id, effects: chain }, ['trackId', 'effects']),
+  tool('render_instrument', 'Export a single MIDI instrument clip through the real audio engine. Native save dialog, optional range.', 'save', { clipId: id, ...renderFields }, ['clipId', 'format']),
+  tool('render_selection', 'Export the specified clips together through the real audio engine. Native save dialog, optional range.', 'save', { clipIds: arr(id, 128), ...renderFields }, ['clipIds', 'format']),
+);
 const batchNames = [
+  'create_instrument',
+  'update_instrument',
+  'create_effect_chain',
+  'update_effect_chain',
   'automate',
   'new_track',
   'synth',

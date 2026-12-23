@@ -41,6 +41,11 @@ test('Large batches reference new tracks and MIDI clips, dry-run, rollback and u
   assert.equal(store.getState().project.tracks.at(-1)?.name, 'Lead');
   const thousand = Array.from({ length: 1000 }, (_, i) => ({ track: { trackId: lead.id, pan: i % 2 ? 1 : -1 } }));
   await call('batch', { revision: revision(), dryRun: true, steps: thousand, maxOperations: 1000 });
+  const beforeThousand = store.getState().project;
+  await call('batch', { revision: revision(), steps: thousand, maxOperations: 1000 });
+  assert.equal(store.getState().project.tracks.at(-1)?.pan, 1);
+  store.getState().undo();
+  assert.equal(store.getState().project, beforeThousand);
   assert.throws(() => checkTool('batch', { revision: revision(), steps: [...thousand, ...thousand], maxOperations: 1000 }, 'auto'));
   assert.throws(() => checkTool('batch', { revision: revision(), steps, dryRun: true, takeName: 'draft' }, 'auto'));
   assert.throws(() => checkTool('batch', { revision: revision(), steps: [], dryRun: true }, 'auto'));
@@ -79,4 +84,41 @@ test('Audio folder grants are per client, bounded, and reject traversal, symlink
   access.clear();
   await assert.rejects(access.read('Codex', 'nested/a.wav'), /Authorize/);
   await assert.rejects(access.grant('Codex', root, epoch), /revoked/);
+});
+
+test('Instrument clips and insert chains expose actual parameters, validate atomically, and presets round-trip', async () => {
+  const { INSTRUMENT_PRESETS } = await import('../src/audio/InstrumentEngine');
+  const { EFFECT_PRESETS } = await import('../src/audio/dsp/EffectPresets');
+  const { portablePreset, parseInstrumentPreset } = await import('../src/shared/instrumentPreset');
+  store.getState().newProject();
+  const trackId = store.getState().project.tracks[0].id;
+  const before = store.getState().project;
+  const edit = (name: string, args: Request['args']) => call(name, { revision: revision(), ...args });
+  const result = await edit('batch', { steps: [
+    { create_instrument: { trackId, name: 'Razor', bars: 1, patch: { oscillator: { wave: 'square' }, cutoffHz: 1200 } } },
+    { notes: { clipId: '$0.clipId', action: 'add', notes: [{ midi: 36, velocity: 0.9, startStep: 0, lengthSteps: 4 }] } },
+    { update_instrument: { clipId: '$0.clipId', unison: 3 } },
+    { create_effect_chain: { trackId, effects: [{ presetId: EFFECT_PRESETS[0].id, intensity: 0.7 }, { presetId: EFFECT_PRESETS[1].id, enabled: false }] } },
+  ] }) as { result: { results: { clipId: string }[] } };
+  const id = result.result.results[0].clipId;
+  const info = await call('get_instrument_parameters', { clipId: id }) as { patch: import('../src/shared/types/instrument').InstrumentPatch };
+  assert.equal(info.patch.oscillators[0].wave, 'square');
+  assert.equal(info.patch.unison, 3);
+  assert.equal(store.getState().project.tracks[0].effects[1].enabled, false);
+  const preset = portablePreset('Razor', info.patch);
+  assert.deepEqual(parseInstrumentPreset(JSON.parse(JSON.stringify(preset))), preset);
+  assert.throws(() => portablePreset('Bad', { ...info.patch, volume: Infinity }));
+  assert.throws(() => portablePreset('Sample dependency', { ...info.patch, sampleAssetId: 'ast-other' }));
+  for (const p of INSTRUMENT_PRESETS) {
+    if (!p.patch.sampleAssetId && !p.patch.zones?.length) assert.doesNotThrow(() => portablePreset(p.name, p.patch), p.name);
+  }
+  const created = store.getState().project;
+  await assert.rejects(edit('update_effect_chain', { trackId, effects: [{ presetId: 'nonexistent' }] }));
+  assert.equal(store.getState().project, created);
+  await edit('update_effect_chain', { trackId, effects: [{ presetId: EFFECT_PRESETS[1].id }] });
+  assert.equal(store.getState().project.tracks[0].effects[0].presetId, EFFECT_PRESETS[1].id);
+  store.getState().undo();
+  assert.equal(store.getState().project, created);
+  store.getState().undo();
+  assert.equal(store.getState().project, before);
 });

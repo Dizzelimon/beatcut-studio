@@ -81,7 +81,7 @@ export function Guard() {
           · {after.bpm} BPM · {after.tracks.length} дорожек
         </p>
       )}
-      {['export_file', 'export_audio', 'export_stems'].includes(request.name) && (
+      {['export_file', 'export_audio', 'export_stems', 'render_instrument', 'render_selection'].includes(request.name) && (
         <p className="text-amber-300">
           {request.args.format === 'stems' || request.name === 'export_stems'
             ? 'WAV в ZIP · ' +

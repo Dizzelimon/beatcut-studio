@@ -5,6 +5,7 @@ import { measure, round } from '@audio/dsp/MixAnalysis';
 export { measure, spectrum } from '@audio/dsp/MixAnalysis';
 import { ExportError, renderProjectToBuffer } from '@audio/WavExporter';
 import { listen } from '@audio/autocomposer/listen';
+import { soloStem } from '@audio/stems';
 import type { Request } from '../shared/playground';
 import { required, buffer, type Draft } from './editor';
 import { addSound } from './music';
@@ -18,7 +19,7 @@ export async function excerpt(p: Project, args: Request['args']) {
         );
   const startBeat = Number(args.beat ?? 0),
     endBeat = startBeat + Number(args.beats ?? 12);
-  return renderProjectToBuffer(t ? { ...p, tracks: [{ ...t, muted: false, solo: false }], masterVolume: 1 } : p, {
+  return renderProjectToBuffer(t ? { ...soloStem(p, [t.id]), masterVolume: 1 } : p, {
     normalize: 'off',
     tailSeconds: 0,
     range: { startBeat, endBeat },

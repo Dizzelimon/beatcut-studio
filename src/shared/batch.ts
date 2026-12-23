@@ -1,8 +1,8 @@
 // References are allowed only in identifier fields, never in arbitrary text or file paths.
 // "$0.trackId" means the trackId returned by the first completed step.
 const scalarIds = new Set(['trackId', 'clipId', 'assetId', 'effectId', 'layerId', 'sidechainSourceTrackId', 'sampleAssetId', 'waveAssetId', 'sourceTrackId']);
-const arrayIds = new Set(['clipIds', 'trackIds']);
-const resultKeys = new Set(['trackId', 'clipId', 'assetId', 'effectId', 'layerId', 'clipIds']);
+const arrayIds = new Set(['clipIds', 'trackIds', 'effectIds']);
+const resultKeys = new Set(['trackId', 'clipId', 'assetId', 'effectId', 'layerId', 'clipIds', 'effectIds']);
 
 export function resolveBatchArgs(args: Record<string, unknown>, results: readonly unknown[]): Record<string, unknown> {
   const resolve = (value: string): string => {

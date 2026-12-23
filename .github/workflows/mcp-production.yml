@@ -17,9 +17,56 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build -- --publish never
+      - name: Hash installers
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem release/6.1.1/*.exe
+          if ($files.Count -ne 2) { throw 'Expected Setup and Portable' }
+          $files | Sort-Object Name | ForEach-Object { (Get-FileHash $_.FullName).Hash.ToLowerInvariant() + '  ' + $_.Name } | Set-Content -Encoding ascii release/6.1.1/SHA256SUMS.txt
       - name: Save tested installers
         uses: actions/upload-artifact@v4
         with:
           name: BeatCut-MCP-Stage1-Windows-x64
-          path: release/*/*.exe
+          path: |
+            release/*/*.exe
+            release/*/SHA256SUMS.txt
           if-no-files-found: error
+  verify-packaged:
+    needs: verify-and-build
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [Setup, Portable]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: BeatCut-MCP-Stage1-Windows-x64
+          path: build
+      - name: Check checksum and open actual editor
+        shell: pwsh
+        run: |
+          $file = Get-ChildItem build -Recurse -Filter "BeatCut-Studio-6.1.1-${{ matrix.kind }}-x64.exe" | Select-Object -First 1
+          if (!$file) { throw 'Installer is missing' }
+          $sums = Join-Path $file.DirectoryName 'SHA256SUMS.txt'
+          $expected = ((Get-Content $sums | Where-Object { $_.EndsWith("  $($file.Name)") }) -split ' ')[0]
+          if ((Get-FileHash $file.FullName).Hash -ne $expected) { throw 'Checksum mismatch' }
+          $exe = $file.FullName
+          if ('${{ matrix.kind }}' -eq 'Setup') {
+            $install = Start-Process $exe -ArgumentList '/S', '/D=C:\BeatCutStage1Test' -PassThru
+            if (!$install.WaitForExit(120000) -or $install.ExitCode -ne 0) { throw 'Setup failed' }
+            $exe = 'C:\BeatCutStage1Test\BeatCut Studio.exe'
+          }
+          $proc = Start-Process $exe -ArgumentList '--disable-gpu' -PassThru
+          for ($i = 0; $i -lt 60; $i++) {
+            Start-Sleep -Seconds 1
+            $window = Get-Process -Name 'BeatCut*' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -match 'BeatCut' -and $_.Path -ne $file.FullName } | Select-Object -First 1
+            if ($window) { break }
+          }
+          if (!$window) { throw 'No editor window' }
+          Start-Sleep -Seconds 5
+          $window.Refresh()
+          if ($window.HasExited -or !$window.Responding -or !$window.MainWindowHandle) { throw 'Editor is unresponsive' }
+          $window | Select-Object MainWindowTitle, Responding, Path, ProductVersion | Format-List
+          if ($window.ProductVersion -notlike '6.1.1*') { throw 'Wrong version' }
+          [void]$window.CloseMainWindow()

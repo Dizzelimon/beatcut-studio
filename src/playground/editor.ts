@@ -1,5 +1,5 @@
 import { createProjectStore, findClipInProject } from '@store/useProjectStore';
-import { createClipDefaults } from '@shared/defaults';
+import { createClipDefaults, createId } from '@shared/defaults';
 import type {
   Project,
   AutomationParam,
@@ -60,6 +60,28 @@ export async function makeEdit(draft: Draft, r: Request, signal: AbortSignal) {
     case 'import_generated_audio':
     case 'import_audio_batch':
       return (await import('./files')).importAudio(draft, r, signal);
+    case 'create_effect_chain':
+    case 'update_effect_chain': {
+      const track = required(t, 'trackId');
+      const list = (props.effects as { presetId: string; intensity?: number; enabled?: boolean }[]).map(input => {
+        const preset = required(EFFECT_PRESETS.find(f => f.id === input.presetId), 'presetId');
+        return { id: createId('fx'), presetId: preset.id, intensity: input.intensity ?? preset.defaultIntensity, enabled: input.enabled !== false };
+      });
+      if (r.name === 'create_effect_chain' && !list.length) throw Error('Specify at least one effect');
+      const effects = r.name === 'create_effect_chain' ? [...track.effects, ...list] : list;
+      if (effects.length > 32) throw Error('Effect chain exceeds 32 inserts');
+      s.updateTrack(tid, { effects });
+      return { effectIds: list.map(e => e.id) };
+    }
+    case 'load_instrument_preset': {
+      const clip = lookup(p, clipId).clip;
+      const midiData = required(clip.midiData, 'MIDI clip');
+      const preset = await window.bcut.studio.loadInstrumentPreset();
+      signal.throwIfAborted();
+      if (!preset) throw Error('Preset selection cancelled');
+      s.updateClip(clip.id, { midiData: { ...midiData, patch: preset.patch } });
+      return { clipId: clip.id, name: preset.name };
+    }
     case 'replace_audio': {
       const c = lookup(p, clipId).clip;
       const a = required(p.assets.find(x => x.id === assetId), 'assetId');

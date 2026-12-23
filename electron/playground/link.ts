@@ -1,5 +1,8 @@
 import { app, clipboard, dialog, ipcMain, safeStorage, type BrowserWindow } from 'electron';
 import { existsSync, readFileSync, writeFileSync, mkdirSync, renameSync, copyFileSync } from 'node:fs';
+import fs from 'node:fs/promises';
+import { parseInstrumentPreset } from '../../src/shared/instrumentPreset';
+import { writeAtomically } from '../ipc/projectFiles';
 import { join, dirname } from 'node:path';
 import { clients, type Access, type Client, type Reply } from '../../src/shared/playground';
 import { AudioFolders } from './audioFolder';
@@ -104,6 +107,28 @@ export function attachStudio(win: BrowserWindow, valid: (contents: Electron.WebC
     if (!valid(event.sender) || event.senderFrame !== win.webContents.mainFrame) throw Error('Нет доступа');
     audioFolders.clear();
   });
+  function checkEditorSender(event: Electron.IpcMainInvokeEvent) {
+    if (!valid(event.sender) || event.senderFrame !== win.webContents.mainFrame) throw Error('Нет доступа');
+  }
+  ipcMain.handle('studio:preset-save', async (event, data: unknown) => {
+    checkEditorSender(event);
+    const preset = parseInstrumentPreset(data);
+    const filename = preset.name.replace(/[<>:"/\\|?*]+/g, '_') + '.bcpreset';
+    const result = await dialog.showSaveDialog(win, { title: 'BeatCut preset', defaultPath: filename, filters: [{ name: 'BeatCut instrument', extensions: ['bcpreset'] }] });
+    if (result.canceled || !result.filePath) return false;
+    const target = result.filePath.toLowerCase().endsWith('.bcpreset') ? result.filePath : result.filePath + '.bcpreset';
+    await writeAtomically(target, JSON.stringify(preset, null, 2));
+    return true;
+  });
+  ipcMain.handle('studio:preset-load', async event => {
+    checkEditorSender(event);
+    const result = await dialog.showOpenDialog(win, { title: 'BeatCut preset', properties: ['openFile'], filters: [{ name: 'BeatCut instrument', extensions: ['bcpreset'] }] });
+    if (result.canceled || !result.filePaths[0]) return null;
+    const filename = result.filePaths[0];
+    const stat = await fs.stat(filename);
+    if (!stat.isFile() || stat.size > 256 * 1024 || !filename.toLowerCase().endsWith('.bcpreset')) throw Error('Invalid preset file');
+    return parseInstrumentPreset(JSON.parse(await fs.readFile(filename, 'utf8')));
+  });
   ipcMain.handle('studio:local', async (e, input) => {
     if (!valid(e.sender) || e.senderFrame !== win.webContents.mainFrame) throw Error('Нет доступа');
     return (await import('./models')).localModel(input);
@@ -165,6 +190,8 @@ export function attachStudio(win: BrowserWindow, valid: (contents: Electron.WebC
     ipcMain.removeHandler('studio:audio-folder');
     ipcMain.removeHandler('studio:audio-read');
     ipcMain.removeHandler('studio:audio-revoke');
+    ipcMain.removeHandler('studio:preset-save');
+    ipcMain.removeHandler('studio:preset-load');
     ipcMain.removeHandler('studio:link');
     ipcMain.removeHandler('studio:local');
     ipcMain.off('studio:reply', response);

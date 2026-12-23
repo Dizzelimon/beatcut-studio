@@ -295,6 +295,39 @@ async function run() {
   const reopened = await call(0, 'analyze', { trackId: targetTrack, beats: 2 });
   assert(Math.abs(reopened.dominantHz - 440) < 15 && Math.abs(reopened.lufs - signalReport.lufs) < 0.2);
   report.push('Save, independent copy with new identity, persistent backup, restored and reopened audio and same two MCP connections OK.');
+  // Existing synthesis and effects are now directly editable through the production MCP tools.
+  const instrument = await edit('create_instrument', { trackId: targetTrack, beat: 4, name: 'Preset check', bars: 1,
+    notes: [{ midi: 36, velocity: 0.9, startStep: 0, lengthSteps: 8 }],
+    patch: { oscillator: { wave: 'square' }, cutoffHz: 1800, unison: 2, delay: 0, reverb: 0 } });
+  const instrumentId = instrument.result.clipId;
+  const patch = await call(0, 'get_instrument_parameters', { clipId: instrumentId });
+  const presetPath = path.join(work, 'instrument.bcpreset');
+  dialog.showSaveDialog = async () => ({ canceled: false, filePath: presetPath });
+  await confirm(edit('save_instrument_preset', { clipId: instrumentId, name: 'Preset check' }));
+  assert(fs.statSync(presetPath).size > 100);
+  await edit('update_instrument', { clipId: instrumentId, cutoffHz: 400 });
+  assert.equal((await call(0, 'get_instrument_parameters', { clipId: instrumentId })).patch.cutoffHz, 400);
+  dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [presetPath] });
+  await edit('load_instrument_preset', { clipId: instrumentId });
+  assert.deepEqual((await call(0, 'get_instrument_parameters', { clipId: instrumentId })).patch, patch.patch);
+  const drySynth = await call(0, 'analyze', { trackId: targetTrack, beat: 4, beats: 2 });
+  await edit('create_effect_chain', { trackId: targetTrack, effects: [{ presetId: 'telephone', intensity: 1 }] });
+  const wetSynth = await call(0, 'analyze', { trackId: targetTrack, beat: 4, beats: 2 });
+  assert(Math.abs(drySynth.lufs - wetSynth.lufs) > 0.5 || Math.abs(drySynth.dominantHz - wetSynth.dominantHz) > 20,
+    'Effect chain must audibly change the measured signal');
+  await edit('update_effect_chain', { trackId: targetTrack, effects: [] });
+  const cleanSynth = await call(0, 'analyze', { trackId: targetTrack, beat: 4, beats: 2 });
+  assert(Math.abs(drySynth.lufs - cleanSynth.lufs) < 0.25, 'Removing chain restores the signal');
+  const instrumentPath = path.join(work, 'instrument.wav');
+  dialog.showSaveDialog = async () => ({ canceled: false, filePath: instrumentPath });
+  await confirm(call(0, 'render_instrument', { clipId: instrumentId, format: 'wav', beats: 2 }));
+  assert(peakIn(fs.readFileSync(instrumentPath), 0.1, 0.5) > 500);
+  const selectionPath = path.join(work, 'selection.wav');
+  dialog.showSaveDialog = async () => ({ canceled: false, filePath: selectionPath });
+  await confirm(call(0, 'render_selection', { clipIds: [assets[0].clipId, instrumentId], format: 'wav', beat: 0, beats: 6 }));
+  const selectionWav = fs.readFileSync(selectionPath);
+  assert(peakIn(selectionWav, 0.1, 0.5) > 500 && peakIn(selectionWav, 2.1, 2.5) > 500);
+  report.push('Editable instrument creation, portable preset file round trip, measured insert effect and removed effect, instrument and clip selection rendering OK.');
   await studio('configure', false, 'observer');
   assert(!(await studio('state')).running);
   report.push(

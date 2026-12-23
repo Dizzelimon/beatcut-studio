@@ -3,6 +3,8 @@ import type { Project } from '@shared/types/project';
 import { lookup, required } from './editor';
 import { exportMidiFile } from '@audio/MidiFileIO';
 import { renderProjectToWav } from '@audio/WavExporter';
+import { soloStem } from '@audio/stems';
+import { portablePreset } from '../shared/instrumentPreset';
 import { bundleCurrentProject, exportProjectVideoMp4 } from '../services/projectService';
 export async function writeExport(p: Project, r: Request, signal: AbortSignal) {
   if (r.name === 'audio_excerpt') {
@@ -19,13 +21,34 @@ export async function writeExport(p: Project, r: Request, signal: AbortSignal) {
     return btoa(text);
   }
   const { clipId, master } = r.args;
+  if (r.name === 'save_instrument_preset') {
+    const c = lookup(p, clipId).clip;
+    const preset = portablePreset(String(r.args.name || c.name), required(c.midiData, 'MIDI clip').patch);
+    signal.throwIfAborted();
+    if (!(await window.bcut.studio.saveInstrumentPreset(preset))) throw Error('Preset save cancelled');
+    return { saved: true, name: preset.name };
+  }
   const format = r.name === 'export_stems' ? 'stems' : r.args.format;
-  if (r.name === 'export_audio') {
+  if (['export_audio', 'render_instrument', 'render_selection'].includes(r.name)) {
     const selected = r.args.trackId === undefined ? undefined : required(p.tracks.find(t => t.id === r.args.trackId), 'trackId');
-    const source = selected ? { ...p, tracks: [{ ...selected, muted: false, solo: false }], masterVolume: 1 } : p;
-    const startBeat = Number(r.args.beat ?? 0);
+    let source = selected ? { ...soloStem(p, [selected.id]), masterVolume: 1 } : p;
+    let defaultStart = 0;
+    if (r.name !== 'export_audio') {
+      const ids = r.name === 'render_instrument' ? [String(clipId)] : r.args.clipIds as string[];
+      if (!ids.length || new Set(ids).size !== ids.length) throw Error('Specify unique clip IDs');
+      const clips = ids.map(id => lookup(p, id));
+      if (r.name === 'render_instrument' && !clips[0].clip.midiData) throw Error('Select a MIDI instrument clip');
+      const tracks = new Set(clips.map(c => c.track.id));
+      const idsSet = new Set(ids);
+      source = { ...soloStem(p, [...tracks]), masterVolume: 1 };
+      source.tracks = source.tracks.map(t => tracks.has(t.id) ? { ...t, clips: t.clips.filter(c => idsSet.has(c.id)) } : t);
+      defaultStart = clips.reduce((min, c) => Math.min(min, c.clip.startBeat), Infinity);
+    }
+    const anySolo = source.tracks.some(t => t.solo);
+    const audible = source.tracks.filter(t => anySolo ? t.solo : !t.muted);
+    const startBeat = Number(r.args.beat ?? defaultStart);
     const endBeat = r.args.beats === undefined
-      ? source.tracks.reduce((end, t) => t.clips.reduce((last, c) => Math.max(last, c.startBeat + c.durationBeats), end), 0)
+      ? audible.reduce((end, t) => t.clips.reduce((last, c) => c.muted ? last : Math.max(last, c.startBeat + c.durationBeats), end), 0)
       : startBeat + Number(r.args.beats);
     if (endBeat <= startBeat || (endBeat - startBeat) * 60 / p.bpm > 600) throw Error('Select a nonempty export range up to ten minutes');
     const wav = await renderProjectToWav(source, {

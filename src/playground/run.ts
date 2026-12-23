@@ -20,6 +20,10 @@ export async function execute(r: Request, signal: AbortSignal): Promise<unknown>
   if (projectTransitionInProgress()) throw Error('Project is switching; retry after the transition');
   const { project: p, session } = projects.getState();
   if (name === 'project_versions') return projectVersions(Number(args.offset ?? 0));
+  if (name === 'get_instrument_parameters') {
+    const c = lookup(p, args.clipId).clip;
+    return { clipId: c.id, patch: required(c.midiData, 'MIDI clip').patch };
+  }
   if (name === 'get_audio_metadata') {
     const { id, name, durationSeconds, sampleRate, channels, sourceKind } = required(p.assets.find(a => a.id === args.assetId), 'assetId');
     return { id, name, durationSeconds, sampleRate, channels, sourceKind };
@@ -59,6 +63,7 @@ export async function execute(r: Request, signal: AbortSignal): Promise<unknown>
   if (name === 'catalog') return catalog(p, args);
   if (tool.access === 'save') {
     if (room.getState().busy) throw Error('Студия занята');
+    if (args.revision !== undefined && args.revision !== revision()) throw Error('Project revision changed; call project');
     room.setState({ busy: 'Экспорт' });
     try {
       await approve(r, p, p, signal);
