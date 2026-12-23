@@ -111,7 +111,7 @@ module.exports=async function checkQuad({call,edit,confirm,dialog,work,report,pr
     }
     steps.push({create_instrument:{trackId,name,bars:8,notes,patch:{preset}}});
     const settings=[
-      {transient:2.5,body:-.8},{gate:'expander',gateDb:-48,gateRatio:1.6},
+      {transient:2.5,body:-.8},{gate:'expander',gateDb:-48,gateRatio:1.6,roomMix:.14,roomDecay:.72,shiftMix:.12,shiftHz:19},
       {multiband:true,lowThreshold:-14,lowRatio:2,parallel:.42,width:70,shapeMix:.56},
       {eqMode:'mid',eqThreshold:-34,eqHz:1650,eqDepth:-4},
       {grainMix:.18,grainDelay:234,grainPitch:7,grainSpread:12,grainReverse:true},
@@ -143,5 +143,27 @@ module.exports=async function checkQuad({call,edit,confirm,dialog,work,report,pr
     for(let i=0;i<rate;i++)power+=wav.readInt16LE(44+4*(Math.floor(bar*rate*1.875)+i))**2;
     assert(Math.sqrt(power/rate)>100,'Silent demo bar '+bar);
   }
+  await js(`[...document.querySelectorAll('[data-workspace-panel="tools"] button')].find(b=>b.textContent.trim()==='Микшер и EQ').click()`);
+  await waitFor(()=>js(`!![...document.querySelectorAll('summary')].find(s=>s.textContent.includes('DSP'))`));
+  await js(`[...document.querySelectorAll('summary')].find(s=>s.textContent.includes('DSP')).click()`);
+  await waitFor(()=>js(`!!document.querySelector('select[aria-label="DSP"]')`));
+  await js(`(()=>{
+    const picker=document.querySelector('select[aria-label="DSP"]');
+    picker.value='Space / Shift';
+    picker.dispatchEvent(new Event('change',{bubbles:true}));
+  })()`);
+  await waitFor(()=>js(`!!document.querySelector('details[open] label[title="shiftHz"] input') && !!document.querySelector('canvas[aria-label="Spectrum · Hz"]')`));
+  await js(`(()=>{
+    const slider=document.querySelector('details[open] label[title="shiftHz"] input');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(slider,'31');
+    slider.dispatchEvent(new Event('input',{bubbles:true}));
+  })()`);
+  let found=false;
+  for(const t of doc.tracks){
+    const checked=await call(0,'inspect',{trackId:t.id});
+    if(checked.effectiveDSP.shiftHz===31){found=true;break;}
+  }
+  assert(found,'Mixer DSP slider did not reach MCP');
+  report.push('Mixer DSP editor, spectrum canvas and slider to MCP round trip OK.');
   report.push('Cold Circuit: 8 bars at 128 BPM, 6 editable Quad clips, no external assets, all bars have audio.');
 };

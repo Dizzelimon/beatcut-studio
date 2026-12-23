@@ -38,6 +38,11 @@ export const rackGroups:Record<string,Record<string,Field>>={
     shape:{type:'array',maxItems:32,items:{type:'number',minimum:0,maximum:1},initial:[0,.22,.52,.79,.93,1,1,1],label:'Volume'},
     clipper:toggle('Clipper'),clipDb:slider('Ceiling · dB',-24,0,-3,.1),
   },
+  'Space / Shift':{
+    roomMix:mix('Room · Dry / Wet',0),roomDecay:slider('Decay · s',.15,8,1.8,.05),
+    roomDamping:slider('Damping · Hz',300,18000,6500,50),
+    shiftMix:mix('Shift · Dry / Wet',0),shiftHz:slider('Offset · Hz',-1500,1500,40,.5),
+  },
   'Granular Delay':{
     grainMix:mix('Dry / Wet',0),grainMs:slider('Grain · ms',12,180,70),grainDelay:slider('Delay · ms',10,1300,270),
     grainPitch:slider('Pitch · st',-12,12,7,.1),grainSpread:slider('Spread · ms',0,200,25),

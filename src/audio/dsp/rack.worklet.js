@@ -148,6 +148,57 @@ class Freeze {
     return x+fade*q.freezeMix*(y-x);
   }
 }
+// Analytic signal via an odd-symmetric, Blackman-windowed Hilbert FIR.
+// The in-phase path has the same 127-frame delay as the quadrature path.
+const hilbert=Float64Array.from({length:64},(_,i)=>{
+  const k=2*i+1;
+  return 2/(Math.PI*k)*(.42+.5*Math.cos(Math.PI*k/128)+.08*Math.cos(tau*k/128));
+});
+class Shifter {
+  constructor(){
+    this.ring=new Float32Array(256);this.pos=0;
+  }
+  step(x,cos,sin,mix){
+    const p=this.pos,center=p-127;
+    this.ring[p]=x;this.pos=(p+1)&255;
+    let quad=0;
+    for(let i=0;i<64;i++){
+      const k=2*i+1;
+      quad+=hilbert[i]*(this.ring[(center-k)&255]-this.ring[(center+k)&255]);
+    }
+    const dry=this.ring[center&255];
+    return dry+mix*(dry*(cos-1)-quad*sin);
+  }
+}
+
+// Normalized Hadamard feedback with four different delay lengths.
+// Each line loses 60 dB after the requested decay time before damping.
+class Room {
+  constructor(){
+    this.lines=[1493,1747,1999,2137].map(n=>new Float32Array(Math.round(n*sampleRate/48000)));
+    this.pos=new Uint32Array(4);this.state=new Float64Array(4);
+    this.left=0;this.right=0;
+  }
+  tune(q){
+    this.gain=this.lines.map(line=>10**(-3*line.length/(sampleRate*q.roomDecay)));
+    this.lpf=1-Math.exp(-tau*q.roomDamping/sampleRate);
+  }
+  step(l,r,mix){
+    const y=this.state;
+    for(let i=0;i<4;i++)y[i]+=this.lpf*(this.lines[i][this.pos[i]]-y[i]);
+    const a=y[0]+y[1],b=y[0]-y[1],c=y[2]+y[3],d=y[2]-y[3];
+    this.left=l+mix*(.5*(a-d)-l);
+    this.right=r+mix*(.5*(b+c)-r);
+    this.write(0,.5*l,.5*(a+c));this.write(1,.5*r,.5*(b+d));
+    this.write(2,-.5*r,.5*(a-c));this.write(3,.5*l,.5*(b-d));
+  }
+  write(i,x,feedback){
+    const line=this.lines[i];
+    line[this.pos[i]]=x+this.gain[i]*feedback;
+    this.pos[i]=(this.pos[i]+1)%line.length;
+  }
+}
+
 class TrackProcessor extends AudioWorkletProcessor {
   constructor({processorOptions:{settings,clock}}){
     super();
@@ -157,7 +208,11 @@ class TrackProcessor extends AudioWorkletProcessor {
       if(data.dispose)this.disposed=true;
       if(data.settings)this.configure(data.settings);
       if(data.clock){
-        if(data.reset){this.clocks.length=0;this.reset();this.configure(this.q);}
+        if(data.reset){
+          this.clocks.length=0;this.reset();this.configure(this.q);
+          this.clock=data.clock;
+          return;
+        }
         this.clocks.push(data.clock);
       }
     };
@@ -167,7 +222,7 @@ class TrackProcessor extends AudioWorkletProcessor {
     this.bands=[new Band(),new Band(),new Band()];
     this.gate=0;this.hold=0;this.fast=0;this.slow=0;this.detector=0;
     this.eqGain=0;this.level=1;this.width=1;
-    this.grains=null;this.freeze=null;
+    this.grains=null;this.freeze=null;this.room=null;this.shift=null;this.phase=0;
   }
   configure(q){
     this.q=q;
@@ -181,6 +236,9 @@ class TrackProcessor extends AudioWorkletProcessor {
     this.ea=pole(q.eqAttack);this.er=pole(q.eqRelease);
     this.ceiling=amplitude(q.clipDb);
     this.threshold=amplitude(q.gateDb);
+    if(q.roomMix>0){this.room??=new Room();this.room.tune(q);}else this.room=null;
+    if(q.shiftMix>0&&q.shiftHz!==0)this.shift??=[new Shifter(),new Shifter()];else this.shift=null;
+    this.increment=tau*q.shiftHz/sampleRate;
     if(q.grainMix>0)this.grains??=[new Grain(),new Grain()];else this.grains=null;
     if(q.freezeMix>0)this.freeze??=[new Freeze(),new Freeze()];else this.freeze=null;
     if(q.gate==='off')this.gate=1;
@@ -194,6 +252,8 @@ class TrackProcessor extends AudioWorkletProcessor {
       if(!Number.isFinite(l))l=0;
       if(!Number.isFinite(r))r=0;
       const t=(currentFrame+i)/sampleRate;
+      // A scheduled play/seek has a short silent lead-in. Exclude it from capture.
+      if(t<this.clock.time){out[0][i]=0;out[1][i]=0;continue;}
       while(this.clocks.length&&t>=this.clocks[0].time)this.clock=this.clocks.shift();
       const bpm=this.clock.bpm,beat=this.clock.beat+(t-this.clock.time)*bpm/60;
       const peak=Math.max(Math.abs(l),Math.abs(r));
@@ -244,8 +304,14 @@ class TrackProcessor extends AudioWorkletProcessor {
         const g=1+q.shapeMix*(curve[j]+(curve[(j+1)%curve.length]-curve[j])*frac-1);
         l*=g;r*=g;
       }
+      if(this.shift){
+        const c=Math.cos(this.phase),s=Math.sin(this.phase);
+        l=this.shift[0].step(l,c,s,q.shiftMix);r=this.shift[1].step(r,c,s,q.shiftMix);
+        this.phase=(this.phase+this.increment)%tau;
+      }
       if(this.grains){l=this.grains[0].step(l,q);r=this.grains[1].step(r,q);}
       if(this.freeze){l=this.freeze[0].step(l,q,beat,bpm);r=this.freeze[1].step(r,q,beat,bpm);}
+      if(this.room){this.room.step(l,r,q.roomMix);l=this.room.left;r=this.room.right;}
       if(this.width!==1){
         const m=.5*(l+r),s=.5*(l-r)*this.width;
         l=m+s;r=m-s;
