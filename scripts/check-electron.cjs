@@ -399,6 +399,19 @@ async function run() {
   assert(overlap.lufs>q2.lufs+1);
   report.push('Quad .bcut save/reopen and overlapping MIDI clip rendering OK.');
   await require('./check-quad.cjs')({call,edit,confirm,dialog,work,report,project,targetTrack});
+  await js(`(()=>{
+    const picker=document.querySelector('.instrument-panel select[aria-label="Пресет инструмента"]');
+    picker.value=Array.from(picker.options).find(o=>o.text==='Industrial Reese').value;
+    picker.dispatchEvent(new Event('change',{bubbles:true}));
+  })()`);
+  await waitFor(()=>js(`!!document.querySelector('section[aria-label="Quad"] select')`));
+  await js(`(()=>{
+    const picker=document.querySelector('section[aria-label="Quad"] select');
+    picker.value='Matrix';
+    picker.dispatchEvent(new Event('change',{bubbles:true}));
+  })()`);
+  await waitFor(()=>js(`document.querySelectorAll('section[aria-label="Quad"] input[type="range"]').length===2`));
+  report.push('Quad editor applied Industrial Reese and displayed its two editable modulation routes.');
   await studio('configure', false, 'observer');
   assert(!(await studio('state')).running);
   report.push(

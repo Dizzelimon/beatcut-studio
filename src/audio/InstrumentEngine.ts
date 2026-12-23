@@ -1,5 +1,5 @@
 import { quadPresets } from './QuadPresets';
-import { prepareQuad, monoNotes, scheduleQuad, type StopVoice } from './QuadEngine';
+import { prepareQuad, monoNotes, scheduleQuad, type StopVoice, type LiveControls } from './QuadEngine';
 import { clamp } from '@shared/defaults';
 import type { InstrumentNote, InstrumentPatch, InstrumentSequence } from '@shared/types/instrument';
 import { midiToFreq } from './dsp/MusicTheory';
@@ -454,7 +454,7 @@ export function playLiveNote(
   instPatch: InstrumentPatch,
   gateSeconds = 0.24,
   sample?: AudioBuffer, bpm=120, previous?:number,
-): (() => void) & {retune?:(midi:number)=>void} {
+): (() => void) & LiveControls {
   const fx = buildMasterFxChain(ctx, destination, instPatch);
   const release = clamp(instPatch.releaseMs / 1000, .012, 2.0);
   const fxTail = ((instPatch.reverb ?? 0) > 0.01 ? 1.5 : 0) + ((instPatch.delay ?? 0) > 0.01 ? 0.8 : 0);
@@ -471,7 +471,7 @@ export function playLiveNote(
     window.clearTimeout(cleanupTimer);
     cleanupTimer = window.setTimeout(fx.cleanup, Math.ceil((remaining + fxTail + .15) * 1000));
   };
-  return Object.assign(stop,{retune:endVoice.retune});
+  return Object.assign(stop,{retune:endVoice.retune,adjust:endVoice.adjust});
 }
 
 const arpCache = new WeakMap<InstrumentSequence, InstrumentNote[]>();

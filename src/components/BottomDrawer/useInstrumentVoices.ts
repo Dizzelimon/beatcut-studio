@@ -28,8 +28,8 @@ export function useInstrumentVoices(patch: InstrumentPatch, velocity: number, ga
   }, [refresh]);
   const press = useCallback((id: string, midi: number, midiVelocity?: number) => {
     const mode=latest.current.patch.quad?.mode;
-    const held=Array.from(voices.current.values()).at(-1);
-    if(mode==='legato' && held?.stop?.retune){
+    const held=id==='preview'?undefined:Array.from(voices.current.entries()).filter(([k])=>k!=='preview').at(-1)?.[1];
+    if(mode==='legato' && held?.stop?.retune && id!=='preview' && !voices.current.has(id)){
       held.stop.retune(midi);
       voices.current.clear();
       voices.current.set(id,{midi,stop:held.stop});
@@ -55,6 +55,9 @@ export function useInstrumentVoices(patch: InstrumentPatch, velocity: number, ga
     else void engine.resume().then(start, () => release(id));
   }, [refresh, release, releaseAll]);
 
+  useEffect(()=>{
+    if (patch.quad) for(const key of voices.current.values())key.stop?.adjust?.(patch);
+  },[patch]);
   useEffect(() => {
     if (!active) return;
     window.addEventListener('blur', releaseAll);

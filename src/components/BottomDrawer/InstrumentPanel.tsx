@@ -1076,7 +1076,7 @@ export function InstrumentPanel({ active }: { active: boolean }) {
           </div>
           <InstrumentLab patch={sequence.patch} assets={project.assets} change={changePatch}
             keys={() => { setOctave(4); setScaleLock(false); }} />
-          <QuadPanel key={session+"-"+(editingId??sequence.name)} value={sequence.patch.quad} change={quad=>changePatch({quad})}/>
+          <QuadPanel hasTable={!!sequence.patch.wavetable} key={session+"-"+(editingId??sequence.name)} value={sequence.patch.quad} change={quad=>changePatch({quad})}/>
           {!sequence.patch.quad && <>{sequence.patch.oscillators.map((osc, index) => (
             <OscillatorPanel key={index} index={index} osc={osc} update={(settings) => {
               const oscillators: InstrumentPatch['oscillators'] = [...sequence.patch.oscillators];

@@ -156,3 +156,54 @@ BeatCut слушает только `http://127.0.0.1:38671/mcp` по Streamable
 - `create_effect_chain` добавляет до 32 insert-эффектов с presetId, intensity и enabled. `update_effect_chain` заменяет цепочку в заданном порядке; пустой массив её очищает. Идентификаторы пресетов — из catalog kind effects. Обе команды применяются атомарно и отменяются.
 - `render_instrument` рендерит MIDI-клип по clipId, `render_selection` — явный список clipIds (до 128). Параметры format, beat, beats, normalize и master такие же, как export_audio. По умолчанию диапазон начинается с первого выбранного клипа. Не выбранные дорожки сохраняются как источники sidechain без добавления в мастер-микс. Сохраняется фактический сигнал через нативный диалог.
 - Инструменты create_instrument, update_instrument, create_effect_chain, update_effect_chain поддерживаются в batch. Номер шага позволяет обратиться к созданным клипам и insert ID: `$1.clipId`, `$3.effectIds.0`.
+
+## Quad в Windows, этап 2
+
+В окне «Синтезатор» выбери группу пресетов Quad либо включи «Quad · 4 OSC». Ранее созданные партии без поля `quad` используют исходный движок. Редактируй копию проекта, если его понадобится открыть в старой сборке. Она не воспроизведёт новый тембр.
+
+### Пример для клиента MCP
+
+Вызови `project`, подставь текущую ревизию и ID дорожки в аргументы `create_instrument`. Номер готового пресета можно получить через `catalog` с `{"kind":"synth","query":"Quad"}`.
+
+```json
+{
+  "revision": 1,
+  "trackId": "replace-me",
+  "name": "Pulse motion",
+  "bars": 1,
+  "notes": [
+    {"midi":38,"startStep":0,"lengthSteps":5,"velocity":0.84},
+    {"midi":45,"startStep":4,"lengthSteps":3,"velocity":0.72},
+    {"midi":41,"startStep":10,"lengthSteps":4,"velocity":0.77}
+  ],
+  "patch": {
+    "attackMs":5, "decayMs":175, "sustain":0.6, "releaseMs":90,
+    "unison":3, "unisonDetune":12, "portamentoMs":90,
+    "cutoffHz":850, "resonance":4, "subLevel":0.32,
+    "quad":{
+      "mode":"legato", "quality":"2x", "width":0.65,
+      "osc1Wave":"pulse", "osc1Pulse":0.4,
+      "osc2Level":0.28, "osc2Wave":"sawtooth", "osc2Tune":12,
+      "osc3Level":0.14, "osc3Wave":"sine", "osc3FM":0.2,
+      "osc4Level":0.1, "osc4Wave":"triangle", "osc4Tune":7,
+      "filterA":"ladder", "filterB":"notch", "cutoffB":1400,
+      "lfo1Beats":2, "lfo1Shape":"triangle",
+      "distortion":"tube", "protectHz":130, "mix":0.38,
+      "routes":[
+        {"source":"lfo1","target":"osc1Pulse","depth":0.21},
+        {"source":"env2","target":"cutoff","depth":0.35}
+      ]
+    }
+  }
+}
+```
+
+- `get_instrument_parameters` возвращает сохранённый `patch` и для Quad также `effectiveQuad` с заполненными значениями по умолчанию. В `update_instrument` передавай `clipId`, свежую `revision` и изменённые поля, например `"quad":{"osc3FM":0.42}`. Поля объединяются, массивы заменяются целиком. `classic:true` убирает Quad. Можно отменить через Undo.
+- `osc1`…`osc4` имеют раздельные форму волны, уровень, полутон, центы, фазу, панораму, ширину импульса, фазовое искажение, синхронизацию, FM, AM и кольцевую модуляцию. Для пользовательской волны передай `waveAssetId` и `wavePosition` на уровне патча и выбери `table` на нужных осцилляторах. Они делят один извлечённый период. Пока его нет, используется синус.
+- Фильтры работают последовательно либо параллельно. Для A задавай `cutoffHz` и `resonance` снаружи Quad. Для B используй `quad.cutoffB` и `quad.resonanceB`. Защита низа `protectHz` относится к секции Distortion, а общий Drive обрабатывает весь сигнал.
+- В Matrix доступно до 16 маршрутов. Источники включают скорость нажатия, высоту ноты, четыре макроса, четыре LFO и четыре огибающих. ENV 1 совпадает с ADSR громкости. Ноль в `lfo1Beats` включает частоту в Гц, положительное значение задаёт длину цикла в долях. Кривая `lfo1Curve` и характеристика перегруза `transfer` принимают 2–64 точки от −1 до +1.
+- На удерживаемой клавише плавно меняются макросы, срез, резонанс, уровни активных осцилляторов и другие непрерывные параметры. Смену алгоритма, числа голосов или маршрутов проверяй на следующей ноте. На больших партиях начни с 1× или 2×. Цена 8× растёт с числом голосов.
+- Для дорожки команда `eq` принимает `bands` до 12 записей вида `{"hz":320,"gainDb":-3,"q":1.1}` в дополнение к прежним регуляторам. Пустой массив очищает дополнительные полосы. В `compress` передай `manual:true`, `thresholdDb`, `ratio`, `kneeDb`, `attackMs`, `releaseMs`, `makeupDb`, `mix`. При `manual:false` снова используется `amount`.
+- Для цепочек дорожек добавлены `ping_pong`, `tape_echo`, `haas`, `phaser`, `flanger`, `reverse_hall`, `split_drive`. Передай их через `create_effect_chain` или `update_effect_chain`. В последнем случае передавай всю цепочку.
+
+В Windows CI отдельный архив BeatCut-Quad-Example содержит проект Cold-Circuit.bcut и WAV. Скрипт scripts/check-quad.cjs собирает восемь тактов через MCP и проверяет каждый такт после экспорта. Проект не требует сторонних сэмплов.

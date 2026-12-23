@@ -1,3 +1,4 @@
+import { quadDefaults } from '@shared/quad';
 import { messaging } from './messages';
 import { useProjectStore as projects } from '@store/useProjectStore';
 import { useUIStore } from '@store/useUIStore';
@@ -22,7 +23,8 @@ export async function execute(r: Request, signal: AbortSignal): Promise<unknown>
   if (name === 'project_versions') return projectVersions(Number(args.offset ?? 0));
   if (name === 'get_instrument_parameters') {
     const c = lookup(p, args.clipId).clip;
-    return { clipId: c.id, patch: required(c.midiData, 'MIDI clip').patch };
+    const patch=required(c.midiData,'MIDI clip').patch;
+    return {clipId:c.id,patch,...(patch.quad ? {effectiveQuad:{...quadDefaults,...patch.quad}}:{})};
   }
   if (name === 'get_audio_metadata') {
     const { id, name, durationSeconds, sampleRate, channels, sourceKind } = required(p.assets.find(a => a.id === args.assetId), 'assetId');

@@ -38,7 +38,8 @@ export function monoNotes(notes: InstrumentNote[], mode: string) {
 export function quadChanges(note:InstrumentNote,shift=0,skip=0){
   return transitions.get(note)?.map(c=>({step:c.step-skip,midi:Math.max(0,Math.min(127,c.midi+shift))}));
 }
-export type StopVoice = ((now:number, fade:number)=>number) & {retune?:(midi:number)=>void};
+export type LiveControls = {retune?:(midi:number)=>void; adjust?:(patch:InstrumentPatch)=>void};
+export type StopVoice = ((now:number, fade:number)=>number) & LiveControls;
 export function scheduleQuad(ctx:BaseAudioContext,mix:GainNode,note:InstrumentNote,p:InstrumentPatch,start:number,
   gate:number,release:number,previous:number|undefined,clipGain:number,bpm:number,stepSeconds:number,changes=quadChanges(note)):StopVoice {
   const q={...quadDefaults,...p.quad};
@@ -56,5 +57,13 @@ export function scheduleQuad(ctx:BaseAudioContext,mix:GainNode,note:InstrumentNo
     return end-now;
   };
   stop.retune=midi=>source.port.postMessage({midi});
+  stop.adjust=patch=>{
+    if(!patch.quad)return;
+    const {cutoffHz,resonance,drive,subLevel=0,noiseLevel=0,filterEnv=0}=patch;
+    const values={...quadDefaults,...patch.quad};
+    const controls=Object.fromEntries(Object.entries(values).filter(([key,v])=>
+      typeof v==='number' && /^(macro[1-4]|cutoffB|resonanceB|pre|post|width|drift|mix|osc[1-4](Tune|Level|Pan|Warp|Pulse|FM|AM|Ring|Sync|Ratio))$/.test(key)));
+    source.port.postMessage({controls,base:{cutoffHz,resonance,drive,subLevel,noiseLevel,filterEnv}});
+  };
   return stop;
 }

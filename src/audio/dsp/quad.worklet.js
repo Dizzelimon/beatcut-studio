@@ -38,16 +38,18 @@ function decimator(n){
 class Filter {
   constructor(type,sr){
     this.type=type;this.sr=sr;this.z=new Float64Array(6);
-    if(type==='comb') this.delay=new Float32Array(Math.ceil(sr/30)+2);
+    // Defer the long delay until the first active block of a scheduled voice.
     this.pos=0;
   }
   tune(f,r){
+    if(this.type==='off')return;
+    if(this.type==='comb'&&!this.delay)this.delay=new Float32Array(Math.ceil(this.sr/30)+2);
     f=clip(f,30,this.sr*.43);
     this.g=Math.tan(Math.PI*f/this.sr);
     this.k=1/(.55+r);
     this.res=r/18;
     this.lag=this.sr/f;
-    this.g2=Math.tan(Math.PI*Math.min(f*2.7/this.sr,.43));
+    if(this.type==='formant')this.g2=Math.tan(Math.PI*Math.min(f*2.7/this.sr,.43));
   }
   step(x){
     const z=this.z,g=this.g,k=this.k;
@@ -175,12 +177,29 @@ class QuadVoice extends AudioWorkletProcessor {
       }
     }
     this.port.onmessage=({data})=>{
+      if(data.controls){
+        this.moves=[];
+        for(const [object,entries] of [[p,data.base],[q,data.controls]]){
+          for(const [key,value] of Object.entries(entries)){
+            const from=object[key]??0;
+            if(Number.isFinite(value)&&value!==from)this.moves.push({object,key,from,value});
+          }
+        }
+        this.transition=0;
+      }
       if(data.stop!==undefined){this.gate=Math.min(this.gate,Math.max(0,data.stop-o.start));this.release=data.fade;}
       if(data.midi!==undefined){o.previous=this.pitch??note.midi;note.midi=data.midi;this.changedAt=currentFrame/sampleRate-o.start;}
     };
   }
   control(t){
     const {o,src,mod,smooth}=this,{p,q,note}=o;
+    if(this.moves){
+      // Ramp continuous keyboard edits for 12 ms without retriggering the note.
+      const progress=Math.min(1,(this.transition+=16)/(.012*sampleRate));
+      for(const m of this.moves)m.object[m.key]=m.from+(m.value-m.from)*progress;
+      src.macro1=q.macro1;src.macro2=q.macro2;src.macro3=q.macro3;src.macro4=q.macro4;
+      if(progress===1)this.moves=null;
+    }
     for(let i=0;i<4;i++){
       const [a,d,s,r]=this.envs[i], [shape,hz,curve]=this.lfos[i];
       src['env'+(i+1)]=adsr(Math.min(t,this.gate),a,d,s)*clip(1-(t-this.gate)/(i?r:this.release));
@@ -197,6 +216,7 @@ class QuadVoice extends AudioWorkletProcessor {
       note.midi=change.midi;
       this.changedAt=change.step*o.stepSeconds;
     }
+    src.key=(note.midi-60)/60;
     let pitch=note.midi;
     const elapsed=t-(this.changedAt??0);
     if(o.previous!==undefined&&p.portamentoMs>0)pitch+=(o.previous-pitch)*clip(1-elapsed*1000/p.portamentoMs);

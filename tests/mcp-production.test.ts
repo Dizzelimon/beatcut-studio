@@ -122,3 +122,23 @@ test('Instrument clips and insert chains expose actual parameters, validate atom
   store.getState().undo();
   assert.equal(store.getState().project, before);
 });
+
+test('Quad MCP merges partial edits, round trips the matrix and restores classic state on Undo',async()=>{
+  store.getState().newProject();
+  const trackId=store.getState().project.tracks[0].id;
+  const edit=(name:string,args:Request['args'])=>call(name,{revision:revision(),...args});
+  const {result}=await edit('create_instrument',{trackId,patch:{quad:{quality:'2x',osc3Level:.33,osc3Wave:'pulse'}}}) as {result:{clipId:string}};
+  const clipId=result.clipId;
+  const read=()=>store.getState().project.tracks[0].clips[0].midiData!.patch;
+  const routes=[{source:'macro4',target:'osc3Pulse',depth:.4}];
+  await edit('update_instrument',{clipId,quad:{routes,macro4:.1}});
+  assert.equal(read().quad?.osc3Wave,'pulse');
+  assert.deepEqual(read().quad?.routes,routes);
+  await assert.rejects(edit('update_instrument',{clipId,quad:{transfer:[.2]}}));
+  await edit('update_instrument',{clipId,classic:true});
+  assert.equal(read().quad,undefined);
+  store.getState().undo();
+  assert.equal(read().quad?.macro4,.1);
+  store.getState().redo();
+  assert.equal(read().quad,undefined);
+});

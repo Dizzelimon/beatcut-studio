@@ -103,3 +103,16 @@ test('Track EQ and compressor preserve legacy settings and constrain the manual 
   assert.throws(()=>checkTool('eq',{trackId:'id',revision:1,bands:[...bands,...bands]},'auto'));
   checkTool('compress',{trackId:'id',revision:1,manual:true,ratio:12,kneeDb:6,mix:.5},'auto');
 });
+test('Quad: held-note macro changes ramp without resetting phase or amplitude envelope',()=>{
+  const q={...quadDefaults,filterA:'off',osc1Wave:'sine',routes:[{source:'macro1',target:'volume',depth:-1}]};
+  const voice=new Voice({processorOptions:{q,p:{...plain},bpm:120,start:0,gate:.8,release:.08,note:{velocity:.85,midi:69}}});
+  const audio=new Float32Array(6144);
+  for(let i=0;i<48;i++){
+    context.currentFrame=i*128;
+    if(i===12)voice.port.onmessage({data:{controls:{macro1:1},base:{}}});
+    voice.process([],[[audio.subarray(i*128,i*128+128),new Float32Array(128)]]);
+  }
+  assert(rms(audio.slice(512,1536))>.1);
+  assert(rms(audio.slice(1536,1664))>.09);
+  assert(rms(audio.slice(-512))<.001);
+});
