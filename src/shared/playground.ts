@@ -641,11 +641,12 @@ export const tools: Tool[] = [
   ),
   edit(
     'eq',
-    'Shape five bands in dB.',
+    'Five tone controls plus up to twelve parametric bells. bands replaces the list, [] clears it.',
     {
       trackId: id,
       enabled: flag,
       highPassHz: num(20, 1200),
+      bands: arr(obj({hz:num(20,20000), gainDb:num(-18,18), q:num(.1,24)}, ['hz','gainDb','q']),12),
       lowDb: db,
       lowMidDb: db,
       midDb: db,
@@ -654,7 +655,9 @@ export const tools: Tool[] = [
     },
     ['trackId'],
   ),
-  edit('compress', 'Control track compression.', { trackId: id, enabled: flag, amount: unit }, ['trackId']),
+  edit('compress', 'Track compression. manual=true selects precise controls, manual=false uses legacy amount. mix=0 is dry.', {
+    trackId:id, enabled:flag, amount:unit, manual:flag, thresholdDb:num(-80,0), ratio:num(1,20),
+    attackMs:num(0,1000), releaseMs:num(1,1000), kneeDb:num(0,40), makeupDb:num(-18,18), mix:unit }, ['trackId']),
   edit(
     'route',
     'Buses, sends and sidechain. Empty source ID clears sidechain.',

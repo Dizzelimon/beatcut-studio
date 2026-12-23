@@ -5,6 +5,7 @@ const tasks = new WeakMap<BaseAudioContext, Promise<void>>();
 export function prepareQuad(ctx: BaseAudioContext) {
   const cached=tasks.get(ctx);
   if(cached) return cached;
+  if(!ctx.audioWorklet)return Promise.reject(Error("AudioWorklet unavailable"));
   const task=ctx.audioWorklet.addModule(new URL('./dsp/quad.worklet.js', import.meta.url).href)
     .catch(e=>{ tasks.delete(ctx); throw e; });
   tasks.set(ctx,task);

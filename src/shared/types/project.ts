@@ -74,7 +74,9 @@ export interface TrackRoutingSettings {
   filterCutoffHz?: number; // 120..20000
 }
 
+export interface EqBand { hz:number; gainDb:number; q:number }
 export interface TrackEqSettings {
+  bands?: EqBand[];
   enabled: boolean;
   highPassHz: number;
   lowDb: number;
@@ -85,6 +87,14 @@ export interface TrackEqSettings {
 }
 
 export interface TrackCompressorSettings {
+  manual?: boolean;
+  thresholdDb?: number;
+  ratio?: number;
+  attackMs?: number;
+  releaseMs?: number;
+  kneeDb?: number;
+  makeupDb?: number;
+  mix?: number;
   enabled: boolean;
   amount: number; // 0..1
 }

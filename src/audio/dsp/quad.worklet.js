@@ -235,13 +235,14 @@ class QuadVoice extends AudioWorkletProcessor {
   filter(c,x){
     if(this.pre>1)x=Math.tanh(x*this.pre);
     let y=c.a.step(x);
-    if(this.o.q.filterB!=='off')y=this.o.q.routing==='parallel'?.5*(y+c.b.step(x)):c.b.step(y);
+    if(this.o.q.filterB!=='off')y=this.o.q.routing==='parallel' ? .5*(y+c.b.step(x)):c.b.step(y);
     if(this.post>1)y=Math.tanh(y*this.post);
     if(this.drive>1)y=Math.tanh(y*this.drive);
     return c.color.step(y,this.mix);
   }
   process(inputs,outputs){
     const out=outputs[0],{note,p}=this.o,[a,d,s]=this.envs[0];
+    if(currentFrame+out[0].length<=this.start)return true;
     const end=(this.gate+this.release)*sampleRate;
     for(let i=0;i<out[0].length;i++){
       const frame=currentFrame+i-this.start;

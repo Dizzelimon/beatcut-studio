@@ -1,3 +1,4 @@
+import { QuadPanel } from './QuadPanel';
 import { openComposer } from '@store/composer';
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { AudioLines, Download, Keyboard, Lock, Paintbrush, Play, Plus, Redo2, Square, Undo2, Upload } from 'lucide-react';
@@ -489,7 +490,7 @@ export function InstrumentPanel({ active }: { active: boolean }) {
   };
 
   const demo = (): void => {
-    const bass = sequence.name.includes('808') || /бас|саб/i.test(sequence.name);
+    const bass = sequence.name.includes('808') || /бас|саб|Bass|Reese|303/i.test(sequence.name);
     const targetOctave = bass ? 2 : 4;
     const phrase = bass ? [0, 0, 3, 4] : [0, 2, 4, 2, 3, 4, 2, 0];
     const notes = phrase.map((degree, index) => ({
@@ -1075,7 +1076,8 @@ export function InstrumentPanel({ active }: { active: boolean }) {
           </div>
           <InstrumentLab patch={sequence.patch} assets={project.assets} change={changePatch}
             keys={() => { setOctave(4); setScaleLock(false); }} />
-          {sequence.patch.oscillators.map((osc, index) => (
+          <QuadPanel key={session+"-"+(editingId??sequence.name)} value={sequence.patch.quad} change={quad=>changePatch({quad})}/>
+          {!sequence.patch.quad && <>{sequence.patch.oscillators.map((osc, index) => (
             <OscillatorPanel key={index} index={index} osc={osc} update={(settings) => {
               const oscillators: InstrumentPatch['oscillators'] = [...sequence.patch.oscillators];
               oscillators[index] = { ...osc, ...settings };
@@ -1087,6 +1089,7 @@ export function InstrumentPanel({ active }: { active: boolean }) {
               {Object.entries(FILTERS).map(([id, label]) => <option value={id} key={id}>{label}</option>)}
             </select>
           </label>
+          </>}
           <div className="grid grid-cols-2 gap-1">
             {PARAMETERS.map(([id, label, min, max, step, fallback]) => (
               <InstrumentNumber key={id} label={label} min={min} max={max} step={step} value={(sequence.patch[id] as number | undefined) ?? fallback}
@@ -1114,15 +1117,15 @@ export function InstrumentPanel({ active }: { active: boolean }) {
                   <option value={4}>1/4</option>
                 </select>
               </label>
-              <label className="col-span-2 grid gap-1 text-[10px] text-mute">Цель LFO
+              {!sequence.patch.quad && <label className="col-span-2 grid gap-1 text-[10px] text-mute">Цель LFO
                 <select className={CONTROL} value={sequence.patch.lfoTarget ?? 'filter'}
                   onChange={(e) => changePatch({ lfoTarget: e.target.value as InstrumentPatch['lfoTarget'] })}>
                   <option value="filter">Фильтр (Вау / Воббл)</option>
                   <option value="pitch">Высота (Вибрато)</option>
                   <option value="volume">Громкость (Тремоло)</option>
                 </select>
-              </label>
-              {PRO_DSP_PARAMETERS.map(([id, label, min, max, step, fallback]) => (
+              </label>}
+              {PRO_DSP_PARAMETERS.filter(([k])=>!sequence.patch.quad||!/^fm|^lfo/.test(k)).map(([id, label, min, max, step, fallback]) => (
                 <InstrumentNumber key={id} label={label} min={min} max={max} step={step} value={(sequence.patch[id] as number | undefined) ?? fallback}
                   onChange={(value) => changePatch({ [id]: value })} />
               ))}

@@ -1,3 +1,4 @@
+import { quadPresets } from './QuadPresets';
 import { prepareQuad, monoNotes, scheduleQuad, type StopVoice } from './QuadEngine';
 import { clamp } from '@shared/defaults';
 import type { InstrumentNote, InstrumentPatch, InstrumentSequence } from '@shared/types/instrument';
@@ -226,6 +227,7 @@ export const INSTRUMENT_PRESETS: readonly InstrumentPreset[] = [
     attackMs: 480, decayMs: 320, sustain: 0.85, releaseMs: 450, cutoffHz: 1800, resonance: 4.5,
     drive: 0.35, noiseLevel: 0.35, glideSemitones: -12, unison: 4, unisonDetune: 22, filterEnv: 0.85, reverb: 0.62,
   }) },
+  ...quadPresets(INIT),
 ] as const;
 
 export function initialSequence(): InstrumentSequence {
@@ -529,9 +531,9 @@ export async function renderInstrument(
   sequence: InstrumentSequence, bpm: number, beatsPerBar: number, sample?: AudioBuffer, get?: (id: string) => AudioBuffer | undefined,
 ): Promise<AudioBuffer> {
   const { patch: instPatch, bars } = sequence;
-  const stepSeconds = (beatsPerBar / STEPS_PER_BAR) * 60 / clamp(bpm, 60, 200);
+  const stepSeconds = (instPatch.quad ? sequence.stepBeats ?? .25 : beatsPerBar / STEPS_PER_BAR) * 60 / clamp(bpm, 60, 200);
   const totalSteps = clamp(bars, 1, MAX_INSTRUMENT_BARS) * STEPS_PER_BAR;
-  const release = clamp(instPatch.releaseMs / 1000, 0.008, 2);
+  const release = clamp(instPatch.releaseMs / 1000, instPatch.quad ? .012 : .008, 2);
   const fxTail = ((instPatch.reverb ?? 0) > 0.01 ? 1.2 : 0) + ((instPatch.delay ?? 0) > 0.01 ? 0.6 : 0);
   const ctx = new OfflineAudioContext(2, Math.ceil((totalSteps * stepSeconds + release + fxTail) * RATE), RATE);
   if(instPatch.quad) await prepareQuad(ctx);

@@ -333,6 +333,44 @@ async function run() {
   const quadMeasure=()=>call(0,'analyze',{trackId:targetTrack,beat:4,beats:2});
   const quadTone=await quadMeasure();
   assert(Math.abs(quadTone.dominantHz-261.63)<16 && quadTone.lufs>-60, JSON.stringify(quadTone));
+  // Measure the live node in the renderer before any mixer processing.
+  await js(`(()=>{
+    const connect = AudioWorkletNode.prototype.connect;
+    AudioWorkletNode.prototype.connect=function(...args){
+      if(this.context instanceof AudioContext && this.numberOfInputs===0){
+        const meter=this.context.createAnalyser();
+        meter.fftSize=8192;
+        connect.call(this,meter);
+        window.quadMeter=meter;
+      }
+      return connect.apply(this,args);
+    };
+  })()`);
+  await call(0,'playback',{action:'play',beat:4});
+  const liveHz=await waitFor(()=>js(`(()=>{
+    const m=window.quadMeter;
+    if(!m)return 0;
+    const bins=new Float32Array(m.frequencyBinCount);
+    m.getFloatFrequencyData(bins);
+    const peak=Math.max(...bins);
+    return peak>-65 ? bins.indexOf(peak)*m.context.sampleRate/m.fftSize : 0;
+  })()`),3500);
+  await call(0,'playback',{action:'stop'});
+  assert(Math.abs(liveHz-quadTone.dominantHz)<16, 'Live frequency '+liveHz);
+  await js('delete AudioWorkletNode.prototype.connect; delete window.quadMeter');
+  const bands=Array.from({length:12},(_,i)=>({hz:i===11?262:60+40*i,gainDb:i===11?-12:0,q:1}));
+  await edit('eq',{trackId:targetTrack,bands});
+  const eqTone=await quadMeasure();
+  assert(quadTone.lufs-eqTone.lufs>8,JSON.stringify(eqTone));
+  await edit('eq',{trackId:targetTrack,bands:[],enabled:false});
+  await edit('compress',{trackId:targetTrack,manual:true,thresholdDb:-35,ratio:8,attackMs:3,releaseMs:75,kneeDb:4,makeupDb:-8,mix:1});
+  const compressed=await quadMeasure();
+  await edit('compress',{trackId:targetTrack,mix:0});
+  const parallel=await quadMeasure();
+  assert(Math.abs(compressed.lufs-parallel.lufs)>1);
+  assert(Math.abs(parallel.lufs-quadTone.lufs)<.3);
+  await edit('compress',{trackId:targetTrack,enabled:false});
+  report.push('Quad live '+liveHz+' Hz, offline '+quadTone.dominantHz+' Hz; 12th bell '+eqTone.lufs+', compressor '+compressed.lufs+', dry '+parallel.lufs+' LUFS.');
   await edit('update_instrument',{clipId:instrumentId,quad:{osc2Wave:'pulse',osc2Level:.22,
     osc3Level:.16,osc3FM:.28,osc4Level:.17,osc4Tune:7,distortion:'fold',amount:.8,
     routes:[{source:'lfo1',target:'osc2Pulse',depth:.25}]}});
@@ -347,6 +385,19 @@ async function run() {
   await confirm(call(0,'render_instrument',{clipId:instrumentId,format:'wav',beats:2}));
   assert(peakIn(fs.readFileSync(quadPath),.1,.5)>300);
   report.push('Quad worklet: '+quadTone.dominantHz+' Hz, dry '+quadTone.lufs+' LUFS, four oscillators + fold '+quadWet.lufs+' LUFS, transport and WAV OK.');
+  const quadProject=path.join(work,'quad.bcut');
+  dialog.showSaveDialog=async()=>({canceled:false,filePath:quadProject});
+  await confirm(edit('save_project_as',{}));
+  dialog.showOpenDialog=async()=>({canceled:false,filePaths:[quadProject]});
+  await confirm(edit('open_project',{}));
+  const q2=await quadMeasure();
+  assert(Math.abs(q2.lufs-quadWet.lufs)<.1,'Quad save and reopen');
+  await edit('create_instrument',{trackId:targetTrack,beat:4,bars:1,name:'Overlap',
+    notes:[{midi:69,velocity:1,startStep:0,lengthSteps:8}],
+    patch:{quad:{osc1Wave:'sine',filterA:'off'},reverb:0,drive:0,chorus:0}});
+  const overlap=await quadMeasure();
+  assert(overlap.lufs>q2.lufs+1);
+  report.push('Quad .bcut save/reopen and overlapping MIDI clip rendering OK.');
   await studio('configure', false, 'observer');
   assert(!(await studio('state')).running);
   report.push(

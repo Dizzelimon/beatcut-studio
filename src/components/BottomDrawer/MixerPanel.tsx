@@ -1,7 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { SlidersHorizontal } from 'lucide-react';
 import { AudioEngine } from '@audio/AudioEngine';
-import { EQ_PRESETS, TrackChannelStrip } from '@audio/dsp/ParametricEq';
+import { EQ_PRESETS, safeBands, TrackChannelStrip } from '@audio/dsp/ParametricEq';
 import { DEFAULT_TRACK_COMPRESSOR, DEFAULT_TRACK_EQ, TRACK_TYPE_META } from '@shared/defaults';
 import type { TrackBusGroup } from '@shared/types/project';
 import { useProjectStore } from '@store/useProjectStore';
@@ -164,6 +164,7 @@ function MasterChannelStrip() {
 }
 
 export function MixerPanel() {
+  const [band,chooseBand]=useState(0);
   const project = useProjectStore((s) => s.project);
   const updateTrack = useProjectStore((s) => s.updateTrack);
   const updateTrackEq = useProjectStore((s) => s.updateTrackEq);
@@ -177,6 +178,8 @@ export function MixerPanel() {
 
   const eq = activeTrack.eq ?? DEFAULT_TRACK_EQ;
   const comp = activeTrack.compressor ?? DEFAULT_TRACK_COMPRESSOR;
+  const saved=safeBands(eq);
+  const bands=[32,63,125,250,500,800,1200,2000,3500,6000,10000,16000].map((hz,i)=>saved[i]??{hz,q:1,gainDb:0});
 
   return (
     <div className="grid h-full min-h-0 grid-cols-1 gap-3 lg:grid-cols-[1.25fr_1.5fr]">
@@ -266,7 +269,7 @@ export function MixerPanel() {
               value=""
               onChange={(e) => {
                 const preset = EQ_PRESETS.find((p) => p.id === e.target.value);
-                if (preset) updateTrackEq(activeTrack.id, preset.settings);
+                if (preset) updateTrackEq(activeTrack.id, {...preset.settings,bands:[]});
               }}
               className="rounded border border-line bg-panel2 px-2 py-1 text-xs text-ink"
             >
@@ -343,6 +346,18 @@ export function MixerPanel() {
           />
         </div>
 
+        <details className="border-t border-line pt-1.5">
+          <summary className="cursor-pointer text-xs">Parametric EQ · 12</summary>
+          <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <select className="rounded-md bg-panel2 text-xs" aria-label="EQ" value={band} onChange={e=>chooseBand(+e.target.value)}>
+              {bands.map((b,i)=><option key={i} value={i}>{i+1} · {b.hz} Hz · {b.gainDb} dB</option>)}
+            </select>
+            {([['hz','Hz',20,20000,1],['gainDb','dB',-18,18,.1],['q','Q',.1,24,.1]] as const).map(([key,label,min,max,step])=>
+              <LabeledSlider key={key} label={label} tip={label} min={min} max={max} step={step} value={bands[band][key]}
+                onChange={v=>updateTrackEq(activeTrack.id,{enabled:true,bands:bands.map((b,i)=>i===band?{...b,[key]:v}:b)})}/>)}
+          </div>
+        </details>
+
         <div className="flex flex-wrap items-center gap-3 border-t border-line pt-1.5">
           <label className="flex items-center gap-1.5 text-xs font-semibold">
             <input
@@ -353,7 +368,15 @@ export function MixerPanel() {
             />
             <span>Компрессор канала (выравнивает пики)</span>
           </label>
-          <div className="w-44">
+          <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={!!comp.manual}
+            onChange={e=>updateTrackCompressor(activeTrack.id,{manual:e.target.checked,enabled:true})}/>Manual</label>
+          {comp.manual?<div className="grid w-full grid-cols-2 gap-2 sm:grid-cols-4">
+            {([['thresholdDb','Threshold · dB',-80,0,1,-18],['ratio','Ratio',1,20,.1,4],['attackMs','Attack · ms',0,1000,1,8],
+              ['releaseMs','Release · ms',1,1000,1,140],['kneeDb','Knee · dB',0,40,1,6],['makeupDb','Makeup · dB',-18,18,.1,0],
+              ['mix','Dry / Wet',0,1,.01,1]] as const).map(([key,label,min,max,step,initial])=>
+                <LabeledSlider key={key} label={label} tip={label} min={min} max={max} step={step} value={comp[key]??initial}
+                  onChange={v=>updateTrackCompressor(activeTrack.id,{enabled:true,[key]:v})}/>)}
+          </div>:<div className="w-44">
             <LabeledSlider
               label="Сжатие"
               tip="Делает тихие места плотнее, а громкие мягче"
@@ -364,7 +387,7 @@ export function MixerPanel() {
               format={(v) => `${Math.round(v * 100)}%`}
               onChange={(amount) => updateTrackCompressor(activeTrack.id, { enabled: true, amount })}
             />
-          </div>
+          </div>}
         </div>
 
         <div className="grid grid-cols-2 gap-2 border-t border-line pt-1.5 sm:grid-cols-5">

@@ -67,7 +67,7 @@ export function InstrumentLab({
       )
     )
       return toast.error('Этот пресет использует сэмплы из другого проекта');
-    change({ wavetable: undefined, zones: undefined, modulations: undefined, ...structuredClone(patch) });
+    change({ quad: undefined, wavetable: undefined, zones: undefined, modulations: undefined, ...structuredClone(patch) });
   }
   function source() {
     const b = current && AudioEngine.instance.getBuffer(current.id);
@@ -80,6 +80,7 @@ export function InstrumentLab({
     try {
       change({
         wavetable: extractCycle(b, position),
+        ...(p.quad?{quad:{...p.quad,osc1Wave:'table'}}:{}),
         sampleAssetId: null,
         zones: undefined,
         oscillators: [
@@ -249,7 +250,7 @@ export function InstrumentLab({
         </div>
       ))}
       <hr className="border-line" />
-      {routes.map((route, i) => (
+      {!p.quad && <>{routes.map((route, i) => (
         <div className="space-y-1" key={i}>
           <div className="flex gap-1">
             <select
@@ -301,7 +302,7 @@ export function InstrumentLab({
         onClick={() => change({ modulations: [...routes, { target: 'pitch', rate: 4, depth: 0.12 }] })}
       >
         + Модуляция LFO
-      </button>
+      </button></>}
       <hr className="border-line" />
       <div className="flex gap-1">
         <input
