@@ -1,4 +1,4 @@
-import { quadDefaults } from '@shared/quad';
+import { quadDefaults } from '../shared/quad';
 import type { InstrumentNote, InstrumentPatch } from '@shared/types/instrument';
 
 const tasks = new WeakMap<BaseAudioContext, Promise<void>>();

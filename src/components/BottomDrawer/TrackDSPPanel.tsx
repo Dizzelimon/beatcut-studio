@@ -54,7 +54,7 @@ export function TrackDSPPanel({track,tracks}:{track:Track;tracks:Track[]}){
   const tr=(ru:string,en:string,es:string)=>lang==='ru'?ru:lang==='es'?es:en;
   const values=rackValues(track.dsp);
   const set=(change:TrackDSP)=>update(track.id,{dsp:{...track.dsp,enabled:true,...change}});
-  return <details className="shrink-0 rounded-lg border border-line bg-panel p-2 text-xs" onToggle={e=>toggle(e.currentTarget.open)}>
+  return <details data-track-dsp={track.id} className="shrink-0 rounded-lg border border-line bg-panel p-2 text-xs" onToggle={e=>toggle(e.currentTarget.open)}>
     <summary className="cursor-pointer font-semibold">DSP · {tr('Динамика и спектр','Dynamics and spectrum','Dinámica y espectro')}</summary>
     {open&&<div className="mt-2 grid gap-2">
       <div className="flex items-center gap-2">

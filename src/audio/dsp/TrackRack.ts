@@ -1,4 +1,4 @@
-import { rackValues, type TrackDSP } from '@shared/trackDSP';
+import { rackValues, type TrackDSP } from '../../shared/trackDSP';
 
 const loading=new WeakMap<BaseAudioContext,Promise<void>>();
 const ready=new WeakSet<BaseAudioContext>();

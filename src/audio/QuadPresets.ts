@@ -1,5 +1,5 @@
 import type { InstrumentPatch } from '@shared/types/instrument';
-import type { Quad } from '@shared/quad';
+import type { Quad } from '../shared/quad';
 
 export function quadPresets(base:InstrumentPatch){
   const voice=(name:string,patch:Partial<InstrumentPatch>,quad:Quad)=>({name,category:'Quad',patch:{

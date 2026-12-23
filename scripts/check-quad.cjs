@@ -144,8 +144,8 @@ module.exports=async function checkQuad({call,edit,confirm,dialog,work,report,pr
     assert(Math.sqrt(power/rate)>100,'Silent demo bar '+bar);
   }
   await js(`[...document.querySelectorAll('[data-workspace-panel="tools"] button')].find(b=>b.textContent.trim()==='Микшер и EQ').click()`);
-  await waitFor(()=>js(`!![...document.querySelectorAll('summary')].find(s=>s.textContent.includes('DSP'))`));
-  await js(`[...document.querySelectorAll('summary')].find(s=>s.textContent.includes('DSP')).click()`);
+  await waitFor(()=>js(`!!document.querySelector('details[data-track-dsp] > summary')`));
+  await js(`document.querySelector('details[data-track-dsp] > summary').click()`);
   await waitFor(()=>js(`!!document.querySelector('select[aria-label="DSP"]')`));
   await js(`(()=>{
     const picker=document.querySelector('select[aria-label="DSP"]');
