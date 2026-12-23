@@ -1,67 +1,85 @@
-name: Verify BeatCut 6.1 release
+name: Install and launch BeatCut releases
 on:
   push:
     branches: [verify/beatcut-6.1.1]
-permissions:
-  contents: read
-  actions: read
+permissions: {}
 jobs:
-  compare-apk:
+  android:
     runs-on: ubuntu-latest
+    timeout-minutes: 12
     steps:
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: 51328869640
-          name: BeatCut-Mobile-Android-APK
-          path: rebuilt
-      - run: |
+      - name: Install public APK and open BeatCut on Android 15
+        run: |
+          set -euo pipefail
           curl -fsSL --retry 4 https://github.com/Dizzelimon/beatcut-studio/releases/download/mobile-v6.1.0/beatcut-mobile-6.1.0.apk -o published.apk
           echo "b2b8f25618eb23e176b0074e742f927490a2b5189d62745183fec0981f50ef18  published.apk" | sha256sum --check
-          python3 - <<'PY'
-          from hashlib import sha256
-          from zipfile import ZipFile
-          def contents(path):
-              with ZipFile(path) as apk:
-                  assert not apk.testzip()
-                  return {k: sha256(apk.read(k)).hexdigest() for k in apk.namelist() if not k.startswith('META-INF/')}
-          a, b = contents('published.apk'), contents('rebuilt/beatcut-mobile-6.1.0.apk')
-          assert {'classes.dex', 'AndroidManifest.xml', 'assets/web/index.html'} <= set(a)
-          print('Different entries:', [k for k in a.keys() | b.keys() if a.get(k) != b.get(k)])
-          assert a == b
-          print(len(a), 'identical payload entries excluding signatures')
-          PY
-  regression:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-      - run: npm --prefix mobile ci && npm --prefix mobile run build
-      - name: Check three interface languages
-        run: |
-          echo "CHROMIUM=$(which google-chrome)" >> "$GITHUB_ENV"
-          CHROMIUM=$(which google-chrome) npm --prefix mobile run test:languages
-      - name: Run JVM and browser provider tests with fixtures
-        if: always()
-        run: |
-          export JSON_JAR="$RUNNER_TEMP/json.jar"
-          curl -fsSL --retry 3 https://repo.maven.apache.org/maven2/org/json/json/20250517/json-20250517.jar -o "$JSON_JAR"
-          result=0
-          for provider in openrouter gemini groq; do
-            npm --prefix mobile run test:$provider || result=1
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+          image="system-images;android-35;google_apis;x86_64"
+          sdkmanager "$image" "emulator" > /tmp/sdk.log
+          echo no | avdmanager create avd -n beatcut -k "$image" --device pixel_6
+          emulator -avd beatcut -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect -no-metrics > /tmp/emulator.log 2>&1 &
+          trap 'tail -20 /tmp/emulator.log; adb emu kill || true' EXIT
+          adb start-server
+          for i in {1..100}; do
+            if adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; then break; fi
+            sleep 3
           done
-          exit "$result"
-      - name: Unit tests
-        if: always()
+          adb shell input keyevent 82
+          adb install published.apk
+          adb shell am start -W -n app.beatcut.mobile.beta/app.beatcut.mobile.MainActivity
+          sleep 12
+          adb shell pidof app.beatcut.mobile.beta
+          adb shell dumpsys activity activities | grep -iE 'resumed.*app.beatcut.mobile.beta'
+          adb shell uiautomator dump /sdcard/beatcut.xml
+          adb pull /sdcard/beatcut.xml
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          nodes = list(ET.parse("beatcut.xml").iter("node"))
+          labels = [n.get("text") or n.get("content-desc") for n in nodes if n.get("package") == "app.beatcut.mobile.beta"]
+          print([s for s in labels if s][:20])
+          assert any("BeatCut" in s or "Фонк" in s or "Проект" in s for s in labels)
+          PY
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [Setup, Portable]
+    timeout-minutes: 8
+    runs-on: windows-latest
+    steps:
+      - name: Install or run published Windows x64 build
+        shell: pwsh
         run: |
-          ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci
-          TSX_TSCONFIG_PATH=mobile/tsconfig.json node --import tsx --test tests/mobile-*.test.ts
-          npm test
+          $kind = '${{ matrix.kind }}'
+          $file = "BeatCut-Studio-6.1.1-$kind-x64.exe"
+          $url = 'https://github.com/Dizzelimon/beatcut-studio/releases/download/v6.1.1'
+          for ($i = 0; $i -lt 36; $i++) {
+            curl.exe -fsSL "$url/SHA256SUMS.txt" -o SHA256SUMS.txt
+            if ($LASTEXITCODE -eq 0) { break }
+            Start-Sleep -Seconds 5
+          }
+          $hash = ((Get-Content SHA256SUMS.txt | Where-Object { $_.EndsWith("  $file") }) -split ' ')[0]
+          curl.exe -fsSL --retry 4 "https://github.com/Dizzelimon/beatcut-studio/releases/download/v6.1.1/$file" -o $file
+          if ((Get-FileHash $file).Hash -ne $hash) { throw 'Checksum mismatch' }
+          $exe = Join-Path $PWD $file
+          if ($kind -eq 'Setup') {
+            $install = Start-Process -FilePath $exe -ArgumentList '/S', '/D=C:\BeatCutTest' -PassThru
+            if (!$install.WaitForExit(120000) -or $install.ExitCode -ne 0) { throw 'Setup failed' }
+            $exe = 'C:\BeatCutTest\BeatCut Studio.exe'
+            if (!(Test-Path $exe)) { throw 'Installed EXE missing' }
+          }
+          $proc = Start-Process -FilePath $exe -ArgumentList '--disable-gpu' -PassThru
+          for ($i = 0; $i -lt 60; $i++) {
+            Start-Sleep -Seconds 1
+            $window = Get-Process -Name 'BeatCut*' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -match 'BeatCut' -and $_.Path -ne (Join-Path $PWD $file) } | Select-Object -First 1
+            if ($window) { break }
+          }
+          if (!$window) { Get-Process -Name 'BeatCut*' -ErrorAction SilentlyContinue; throw 'No editor window' }
+          Start-Sleep -Seconds 6
+          $window.Refresh()
+          if ($window.HasExited -or !$window.Responding -or !$window.MainWindowHandle) { throw 'Editor is unresponsive' }
+          $window | Select-Object MainWindowTitle, Responding, Path, ProductVersion | Format-List
+          if ($window.ProductVersion -notlike '6.1.1*') { throw 'Wrong version' }
+          [void]$window.CloseMainWindow()
