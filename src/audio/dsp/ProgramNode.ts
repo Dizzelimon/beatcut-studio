@@ -48,6 +48,11 @@ export class ProgramInsert {
   private pending?:DSPProgram;
   private bpm=120;
   private disposed=false;
+  private clock={beat:0,time:0,active:false};
+  sync(beat:number,time:number,active=true,reset=false){
+    this.clock={beat,time,active};
+    this.node?.port.postMessage({clock:this.clock,reset});
+  }
   constructor(private ctx:BaseAudioContext){
     this.input=ctx.createGain();this.output=ctx.createGain();this.input.connect(this.output);
   }
@@ -69,7 +74,7 @@ export class ProgramInsert {
     }
     const node=new AudioWorkletNode(this.ctx,'beatcut-program',{numberOfInputs:1,numberOfOutputs:1,
       channelCount:2,channelCountMode:'explicit',outputChannelCount:[2],
-      processorOptions:{effect:true,code,bpm,start:this.ctx.currentTime}});
+      processorOptions:{effect:true,code,bpm,clock:this.clock}});
     this.bypass();this.input.disconnect();
     this.input.connect(node).connect(this.output);this.node=node;this.key=key;
   }

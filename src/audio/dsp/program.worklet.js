@@ -85,6 +85,8 @@ class ProgramProcessor extends AudioWorkletProcessor {
     if(![1,2,4].includes(code.factor)||!code.ops.length||code.ops.length>80||code.ops.length!==code.args.length||
       code.values.length>12||code.cost>320)throw Error('DSP budget');
     this.effect=o.effect;
+    this.clock=o.clock??{time:0,beat:0,active:true};
+    this.clocks=[];
     this.left=new Channel(code,18181);this.right=o.effect?new Channel(code,27271):null;
     this.values=code.values.slice();this.target=code.values;
     this.start=o.start??0;this.gate=o.gate??0;this.release=o.release??.03;
@@ -93,6 +95,12 @@ class ProgramProcessor extends AudioWorkletProcessor {
     this.bpm=o.bpm;this.hz=o.hz??440;this.velocity=bound(o.velocity??1,0,1);
     this.port.onmessage=({data})=>{
       if(data.dispose)this.disposed=true;
+      if(data.clock){
+        if(data.reset){
+          this.clocks.length=0;this.clock=data.clock;
+          this.left=new Channel(code,18181);this.right=new Channel(code,27271);
+        }else if(this.clocks.length<64)this.clocks.push(data.clock);
+      }
       if(Number.isFinite(data.stop)){this.gate=Math.min(this.gate,data.stop-this.start);this.release=bound(data.fade,.005,2);}
       if(Number.isFinite(data.hz))this.hz=data.hz;
       if(Number.isFinite(data.bpm))this.bpm=data.bpm;
@@ -103,8 +111,16 @@ class ProgramProcessor extends AudioWorkletProcessor {
   process(inputs,outputs){
     if(this.disposed)return false;
     const out=outputs[0],input=inputs[0];
+    if(!this.effect&&currentFrame+out[0].length<=this.start*sampleRate)return true;
+    if(this.effect&&!this.clock.active&&!this.clocks.length)return true;
     for(let i=0;i<out[0].length;i++){
-      const t=(currentFrame+i)/sampleRate-this.start;
+      const now=(currentFrame+i)/sampleRate;
+      let t=now-this.start;
+      if(this.effect){
+        while(this.clocks.length&&now>=this.clocks[0].time)this.clock=this.clocks.shift();
+        if(!this.clock.active||now<this.clock.time)continue;
+        t=now-this.clock.time+this.clock.beat*60/this.bpm;
+      }
       if(t<0)continue;
       if(!this.effect&&t>=this.gate+this.release)return false;
       for(let j=0;j<this.values.length;j++)this.values[j]+=.006*(this.target[j]-this.values[j]);

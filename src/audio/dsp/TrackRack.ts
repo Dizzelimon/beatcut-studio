@@ -25,7 +25,8 @@ export class TrackRack {
     this.input=ctx.createGain();this.program=new ProgramInsert(ctx);this.output=this.program.output;
     this.input.connect(this.program.input);
   }
-  sync(beat:number,time:number,bpm:number,reset=false){
+  sync(beat:number,time:number,bpm:number,reset=false,active=true){
+    this.program.sync(beat,time,active,reset);
     this.clock={beat,time,bpm};
     this.node?.port.postMessage({clock:this.clock,reset});
   }

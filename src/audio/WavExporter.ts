@@ -145,8 +145,8 @@ export async function renderProjectToBuffer(
     const chain = new EffectChain(ctx, bus.input);
     chain.connectSendBuses(sendBuses);
     chain.setBpm(project.bpm);
-    chain.rack.program.set(track.bypassProgramFX?undefined:track.programFX,project.bpm);
     chain.rack.sync(rangeStart,0,project.bpm);
+    chain.rack.program.set(track.bypassProgramFX?undefined:track.programFX,project.bpm);
     chain.rack.set(track.dsp?.enabled===true?track.dsp:undefined);
     chain.setVolume(track.volume, true);
     chain.setPan(track.pan, true);

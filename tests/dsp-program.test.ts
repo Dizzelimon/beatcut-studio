@@ -63,3 +63,24 @@ test('Examples produce audio, pathological arithmetic stays bounded and seeds ar
   assert.deepEqual(render(stress).a,a);
   assert(a.every((v,i)=>!i||Math.abs(v-a[i-1])<=.3));
 });
+test('Track formulas stay silent at rest and use transport time after play, seek, loop and stop',()=>{
+  const code=compileDSP(patch('input * 0 + 0.1 * time'),'effect');
+  const node=new Processor({processorOptions:{code,effect:true,bpm:120,clock:{time:0,beat:0,active:false}}});
+  function block(frame:number){
+    context.currentFrame=frame;
+    const a=new Float32Array(128);
+    node.process([[]],[[a,a.slice()]]);return a;
+  }
+  assert.equal(rms(block(0),0),0);
+  const sync=(time:number,beat:number,active=true,reset=true)=>node.port.onmessage({data:{clock:{time,beat,active},reset}});
+  sync(1,4);
+  assert.equal(rms(block(48000-128),0),0);
+  assert(Math.abs(block(48000)[0]-.2)<1e-5);
+  sync(2,2);
+  assert(Math.abs(block(96000)[0]-.1)<1e-5);
+  sync(2+192/sampleRate,0,true,false);
+  const wrap=block(96128);
+  assert(wrap[64]<wrap[63]-.095);
+  sync(3,0,false);
+  assert.equal(rms(block(144000),0),0);
+});

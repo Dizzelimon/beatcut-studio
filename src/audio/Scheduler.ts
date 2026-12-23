@@ -207,7 +207,7 @@ export class Scheduler {
       this.timer = null;
     }
     this.stopAllVoices();
-    for(const chain of this.chains.values())chain.rack.sync(0,this.engine.context.currentTime,this.bpm,true);
+    for(const chain of this.chains.values())chain.rack.sync(0,this.engine.context.currentTime,this.bpm,true,false);
     this.anchors = [];
   }
 
@@ -472,12 +472,13 @@ export class Scheduler {
         this.chains.set(track.id, chain);
       }
       chain.setBpm(this.bpm);
-      chain.rack.program.set(track.bypassProgramFX?undefined:track.programFX,this.bpm);
-      if(track.dsp?.enabled===true){
+      const insert=track.bypassProgramFX?undefined:track.programFX;
+      if(track.dsp?.enabled===true||insert){
         const anchor=this.anchors.at(-1);
-        chain.rack.sync(anchor?.beat??this.positionBeat,anchor?.time??ctx.currentTime,this.bpm);
-        chain.rack.set(track.dsp);
-      }else chain.rack.set();
+        chain.rack.sync(anchor?.beat??this.positionBeat,anchor?.time??ctx.currentTime,this.bpm,false,this.status==='playing');
+      }
+      chain.rack.program.set(insert,this.bpm);
+      chain.rack.set(track.dsp?.enabled===true?track.dsp:undefined);
       chain.setVolume(track.volume);
       chain.setPan(track.pan);
       chain.setAudible(anySolo ? track.solo : !track.muted);
