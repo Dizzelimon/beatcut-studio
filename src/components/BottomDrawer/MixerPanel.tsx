@@ -7,6 +7,7 @@ import type { TrackBusGroup } from '@shared/types/project';
 import { useProjectStore } from '@store/useProjectStore';
 import { useUIStore } from '@store/useUIStore';
 import { getScheduler } from '../../services/audioRuntime';
+import {ProgramEditor} from './ProgramEditor';
 import { TrackDSPPanel } from './TrackDSPPanel';
 import { LabeledSlider } from '../common/LabeledSlider';
 
@@ -282,6 +283,9 @@ export function MixerPanel() {
           </div>
         </div>
 
+        <ProgramEditor key={'fx-'+activeTrack.id} kind="effect" value={activeTrack.programFX} bypass={activeTrack.bypassProgramFX}
+          toggle={()=>updateTrack(activeTrack.id,{bypassProgramFX:!activeTrack.bypassProgramFX})}
+          apply={programFX=>updateTrack(activeTrack.id,{programFX,bypassProgramFX:false})}/>
         <TrackDSPPanel key={activeTrack.id} track={activeTrack} tracks={project.tracks}/>
         <EqCurveCanvas trackId={activeTrack.id} />
 

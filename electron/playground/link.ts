@@ -1,6 +1,7 @@
 import { app, clipboard, dialog, ipcMain, safeStorage, type BrowserWindow } from 'electron';
 import { existsSync, readFileSync, writeFileSync, mkdirSync, renameSync, copyFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
+import {readProgramPreset} from '../../src/shared/dspProgram';
 import { parseInstrumentPreset } from '../../src/shared/instrumentPreset';
 import { writeAtomically } from '../ipc/projectFiles';
 import { join, dirname } from 'node:path';
@@ -110,6 +111,25 @@ export function attachStudio(win: BrowserWindow, valid: (contents: Electron.WebC
   function checkEditorSender(event: Electron.IpcMainInvokeEvent) {
     if (!valid(event.sender) || event.senderFrame !== win.webContents.mainFrame) throw Error('Нет доступа');
   }
+  const dspFilters=[{name:'BeatCut DSP',extensions:['bcdsp']}];
+  ipcMain.handle('studio:dsp-save',async(event,data:unknown)=>{
+    checkEditorSender(event);
+    const preset=readProgramPreset(data);
+    const filename=preset.program.name.replace(/[^a-zA-Z0-9а-яА-ЯёЁ _-]/g,'_')+'.bcdsp';
+    const result=await dialog.showSaveDialog(win,{defaultPath:filename,filters:dspFilters});
+    if(result.canceled||!result.filePath)return false;
+    const target=result.filePath.toLowerCase().endsWith('.bcdsp')?result.filePath:result.filePath+'.bcdsp';
+    await writeAtomically(target,JSON.stringify(preset,null,2));
+    return true;
+  });
+  ipcMain.handle('studio:dsp-load',async event=>{
+    checkEditorSender(event);
+    const result=await dialog.showOpenDialog(win,{properties:['openFile'],filters:dspFilters});
+    if(result.canceled||!result.filePaths[0])return null;
+    const filename=result.filePaths[0],stat=await fs.stat(filename);
+    if(!stat.isFile()||stat.size>32768||!filename.toLowerCase().endsWith('.bcdsp'))throw Error('Invalid DSP file');
+    return readProgramPreset(JSON.parse(await fs.readFile(filename,'utf8')));
+  });
   ipcMain.handle('studio:preset-save', async (event, data: unknown) => {
     checkEditorSender(event);
     const preset = parseInstrumentPreset(data);
@@ -190,6 +210,8 @@ export function attachStudio(win: BrowserWindow, valid: (contents: Electron.WebC
     ipcMain.removeHandler('studio:audio-folder');
     ipcMain.removeHandler('studio:audio-read');
     ipcMain.removeHandler('studio:audio-revoke');
+    ipcMain.removeHandler('studio:dsp-save');
+    ipcMain.removeHandler('studio:dsp-load');
     ipcMain.removeHandler('studio:preset-save');
     ipcMain.removeHandler('studio:preset-load');
     ipcMain.removeHandler('studio:link');

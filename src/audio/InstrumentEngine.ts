@@ -1,3 +1,4 @@
+import {prepareProgram,scheduleProgram} from './dsp/ProgramNode';
 import { quadPresets } from './QuadPresets';
 import { prepareQuad, monoNotes, scheduleQuad, type StopVoice, type LiveControls } from './QuadEngine';
 import { clamp } from '@shared/defaults';
@@ -378,7 +379,7 @@ export function createInstrumentFxBus(
   destination: AudioNode,
   instPatch: InstrumentPatch,
 ): { input: GainNode; cleanup: () => void } {
-  if (instPatch.quad) return buildMasterFxChain(ctx,destination,instPatch);
+  if (instPatch.quad||instPatch.program) return buildMasterFxChain(ctx,destination,instPatch);
   const input = ctx.createGain();
   input.gain.value = clamp(instPatch.volume, 0, 1) * 0.65;
   const nodes: AudioNode[] = [input];
@@ -438,7 +439,7 @@ export function scheduleMidiNoteAt(
   clipGain=1, bpm=120, stepSeconds=15/bpm, changes?: {step:number;midi:number}[],
 ): () => void {
   const lightPatch = instPatch;
-  const release = clamp(lightPatch.releaseMs / 1000, 0.012, instPatch.quad ? 2 : 0.75);
+  const release = clamp(lightPatch.releaseMs / 1000, 0.012, instPatch.quad||instPatch.program ? 2 : 0.75);
   const start = Math.max(ctx.currentTime, whenSec);
   const endVoice = scheduleVoice(ctx, destination, note, lightPatch, start, Math.max(0.03, durationSec), release, sample, previousMidi, clamp((lightPatch.portamentoMs??0)/1000,0,.4),clipGain,bpm,stepSeconds,changes);
   return () => {
@@ -531,11 +532,12 @@ export async function renderInstrument(
   sequence: InstrumentSequence, bpm: number, beatsPerBar: number, sample?: AudioBuffer, get?: (id: string) => AudioBuffer | undefined,
 ): Promise<AudioBuffer> {
   const { patch: instPatch, bars } = sequence;
-  const stepSeconds = (instPatch.quad ? sequence.stepBeats ?? .25 : beatsPerBar / STEPS_PER_BAR) * 60 / clamp(bpm, 60, 200);
+  const stepSeconds = (instPatch.quad||instPatch.program ? sequence.stepBeats ?? .25 : beatsPerBar / STEPS_PER_BAR) * 60 / clamp(bpm, 60, 200);
   const totalSteps = clamp(bars, 1, MAX_INSTRUMENT_BARS) * STEPS_PER_BAR;
-  const release = clamp(instPatch.releaseMs / 1000, instPatch.quad ? .012 : .008, 2);
+  const release = clamp(instPatch.releaseMs / 1000, instPatch.quad||instPatch.program ? .012 : .008, 2);
   const fxTail = ((instPatch.reverb ?? 0) > 0.01 ? 1.2 : 0) + ((instPatch.delay ?? 0) > 0.01 ? 0.6 : 0);
   const ctx = new OfflineAudioContext(2, Math.ceil((totalSteps * stepSeconds + release + fxTail) * RATE), RATE);
+  if(instPatch.program) await prepareProgram(ctx);
   if(instPatch.quad) await prepareQuad(ctx);
   const fx = buildMasterFxChain(ctx, ctx.destination, instPatch);
 
@@ -587,6 +589,7 @@ function scheduleVoice(
   start: number, gate: number, release: number, sample?: AudioBuffer,
   glideFromMidi?: number, portamentoSec = 0, clipGain=1, bpm=120, stepSeconds=15/bpm, changes?:{step:number;midi:number}[],
 ): StopVoice {
+  if(instPatch.program)return scheduleProgram(ctx,mix,note,instPatch,start,gate,release,clipGain,bpm);
   if(instPatch.quad){
     const end=scheduleQuad(ctx,mix,note,instPatch,start,gate,release,glideFromMidi,clipGain,bpm,stepSeconds,changes);
     if(!sample || !instPatch.sampleLevel) return end;

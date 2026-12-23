@@ -1,3 +1,4 @@
+import {ProgramEditor} from './ProgramEditor';
 import { QuadPanel } from './QuadPanel';
 import { openComposer } from '@store/composer';
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
@@ -1025,6 +1026,12 @@ export function InstrumentPanel({ active }: { active: boolean }) {
 
         <aside className="min-h-0 space-y-2 overflow-y-auto rounded-xl bg-bg p-2">
           <div className="flex items-center gap-1.5 text-xs font-bold"><AudioLines size={14} /> Настройки тембра</div>
+          <ProgramEditor kind="instrument" key={'synth-'+session+'-'+editingId} value={sequence.patch.program}
+            apply={program=>{
+              if(!program||program.source!==sequence.patch.program?.source)releaseAll();
+              changePatch({program,...(program?{quad:undefined}:{})});
+            }}/>
+          {!sequence.patch.program&&<>
           <div className="space-y-1.5 border-b border-line pb-2">
             <label className="grid gap-1 text-[11px] text-mute">Коллекция звуков CC0 ({RECORDED_SOUNDS.length})
               <select className={CONTROL} value={cc0Category} onChange={(e) => setCc0Category(e.target.value)}>
@@ -1090,8 +1097,9 @@ export function InstrumentPanel({ active }: { active: boolean }) {
             </select>
           </label>
           </>}
+          </>}
           <div className="grid grid-cols-2 gap-1">
-            {PARAMETERS.map(([id, label, min, max, step, fallback]) => (
+            {PARAMETERS.filter(([k])=>!sequence.patch.program||['attackMs','decayMs','sustain','releaseMs','drive','volume'].includes(k)).map(([id, label, min, max, step, fallback]) => (
               <InstrumentNumber key={id} label={label} min={min} max={max} step={step} value={(sequence.patch[id] as number | undefined) ?? fallback}
                 onChange={(value) => changePatch({ [id]: value })} />
             ))}
@@ -1117,7 +1125,7 @@ export function InstrumentPanel({ active }: { active: boolean }) {
                   <option value={4}>1/4</option>
                 </select>
               </label>
-              {!sequence.patch.quad && <label className="col-span-2 grid gap-1 text-[10px] text-mute">Цель LFO
+              {!sequence.patch.program&&!sequence.patch.quad && <label className="col-span-2 grid gap-1 text-[10px] text-mute">Цель LFO
                 <select className={CONTROL} value={sequence.patch.lfoTarget ?? 'filter'}
                   onChange={(e) => changePatch({ lfoTarget: e.target.value as InstrumentPatch['lfoTarget'] })}>
                   <option value="filter">Фильтр (Вау / Воббл)</option>
@@ -1125,7 +1133,7 @@ export function InstrumentPanel({ active }: { active: boolean }) {
                   <option value="volume">Громкость (Тремоло)</option>
                 </select>
               </label>}
-              {PRO_DSP_PARAMETERS.filter(([k])=>!sequence.patch.quad||!/^fm|^lfo/.test(k)).map(([id, label, min, max, step, fallback]) => (
+              {PRO_DSP_PARAMETERS.filter(([k])=>sequence.patch.program?["chorus","delay","reverb"].includes(k):!sequence.patch.quad||!/^fm|^lfo/.test(k)).map(([id, label, min, max, step, fallback]) => (
                 <InstrumentNumber key={id} label={label} min={min} max={max} step={step} value={(sequence.patch[id] as number | undefined) ?? fallback}
                   onChange={(value) => changePatch({ [id]: value })} />
               ))}

@@ -31,6 +31,8 @@ export interface LinkAPI {
   audioFolder(client: Client): Promise<boolean>;
   readAudio(client: Client, relativePath: string): Promise<{ name: string; bytes: Uint8Array }>;
   revokeAudioFolders(): Promise<void>;
+  saveDSP(preset:import('./dspProgram').ProgramPreset):Promise<boolean>;
+  loadDSP():Promise<import('./dspProgram').ProgramPreset|null>;
   saveInstrumentPreset(preset: import('./instrumentPreset').PortableInstrumentPreset): Promise<boolean>;
   loadInstrumentPreset(): Promise<import('./instrumentPreset').PortableInstrumentPreset | null>;
   handle(run: (request: Request) => Promise<Reply>, cancel: (id: string) => void): () => void;
@@ -761,7 +763,24 @@ tools.push(
   tool('render_instrument', 'Export a single MIDI instrument clip through the real audio engine. Native save dialog, optional range.', 'save', { clipId: id, ...renderFields }, ['clipId', 'format']),
   tool('render_selection', 'Export the specified clips together through the real audio engine. Native save dialog, optional range.', 'save', { clipIds: arr(id, 128), ...renderFields }, ['clipIds', 'format']),
 );
+const dialNumber=num(-100000,100000);
+const dspFields={
+  source:str(1024,'One expression. + - * /, hz velocity time bpm pi rate, sine(hz) saw(hz) tri(hz) pulse(hz,duty) noise() decay(ms) lp(x,hz) hp(x,hz) bp(x,hz) follow(x,ms) abs tanh sin clip fold min max sqrt. Effects must use input.'),
+  parameters:arr(obj({name:str(24),min:dialNumber,max:dialNumber,default:dialNumber,value:dialNumber},['name','min','max','default']),12),
+  oversampling:{...int(1,4),description:'1, 2 or 4 times host sample rate'}
+};
+tools.push(
+  tool('validate_dsp','Compile without sound or edits. Returns the validated program and cost per channel. Maximum cost 320.', 'read',
+    {kind:pick('instrument','effect'),...dspFields},['kind','source']),
+  edit('create_dsp_instrument','Create a MIDI clip playing a programmable synth. ADSR and level remain editable via update_instrument.',
+    {trackId:id,instrumentName:str(80),...dspFields,beat,bars:int(1,256),notes},['trackId','instrumentName','source']),
+  edit('create_dsp_effect','Set the programmable stereo insert after track_dsp. One per track. Read via inspect.',
+    {trackId:id,effectName:str(80),...dspFields},['trackId','effectName','source']),
+  edit('update_dsp_program','Choose clipId for synth or trackId for insert. Merge named values, replace parameters or formula. enabled toggles an effect.',
+    {trackId:id,clipId:id,...dspFields,enabled:flag,values:arr(obj({name:str(24),value:dialNumber},['name','value']),12)})
+);
 const batchNames = [
+  'create_dsp_instrument','create_dsp_effect','update_dsp_program',
   'create_instrument',
   'update_instrument',
   'create_effect_chain',

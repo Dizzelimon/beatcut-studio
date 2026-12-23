@@ -3,6 +3,7 @@ import { AudioEngine } from '@audio/AudioEngine';
 import { playLiveNote, sampleVoice } from '@audio/InstrumentEngine';
 import type { InstrumentPatch } from '@shared/types/instrument';
 
+import {prepareProgram} from '@audio/dsp/ProgramNode';
 import { prepareQuad } from '@audio/QuadEngine';
 import { useProjectStore } from '@store/useProjectStore';
 import { toast } from '@store/useUIStore';
@@ -50,13 +51,14 @@ export function useInstrumentVoices(patch: InstrumentPatch, velocity: number, ga
       voice.stop = playLiveNote(engine.context, engine.masterInput, midi, strength,
         { ...resolved.patch, volume: state.patch.volume * state.gain }, id === 'preview' ? .23 : 20, resolved.sample,useProjectStore.getState().project.bpm,mode==="mono"?held?.midi:undefined);
     };
-    if(latest.current.patch.quad) void engine.resume().then(()=>prepareQuad(engine.context)).then(start).catch(e=>{release(id);toast.error(String(e));});
+    if(latest.current.patch.program)void engine.resume().then(()=>prepareProgram(engine.context)).then(start).catch(e=>{release(id);toast.error(String(e));});
+    else if(latest.current.patch.quad) void engine.resume().then(()=>prepareQuad(engine.context)).then(start).catch(e=>{release(id);toast.error(String(e));});
     else if (engine.context.state === 'running') start();
     else void engine.resume().then(start, () => release(id));
   }, [refresh, release, releaseAll]);
 
   useEffect(()=>{
-    if (patch.quad) for(const key of voices.current.values())key.stop?.adjust?.(patch);
+    if (patch.program||patch.quad) for(const key of voices.current.values())key.stop?.adjust?.(patch);
   },[patch]);
   useEffect(() => {
     if (!active) return;

@@ -23,6 +23,8 @@ const api: BeatCutApi = {
     audioFolder: client => ipcRenderer.invoke('studio:audio-folder', client),
     readAudio: (client, relativePath) => ipcRenderer.invoke('studio:audio-read', client, relativePath),
     revokeAudioFolders: () => ipcRenderer.invoke('studio:audio-revoke'),
+    saveDSP: preset=>ipcRenderer.invoke('studio:dsp-save',preset),
+    loadDSP: ()=>ipcRenderer.invoke('studio:dsp-load'),
     saveInstrumentPreset: preset => ipcRenderer.invoke('studio:preset-save', preset),
     loadInstrumentPreset: () => ipcRenderer.invoke('studio:preset-load'),
     handle(run, cancel) {

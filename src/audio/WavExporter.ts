@@ -1,3 +1,4 @@
+import {prepareProgram} from './dsp/ProgramNode';
 import { prepareRack } from './dsp/TrackRack';
 import { limitTruePeak } from './dsp/TruePeak';
 import { prepareQuad } from './QuadEngine';
@@ -115,6 +116,7 @@ export async function renderProjectToBuffer(
   const lengthSec = (endBeat - rangeStart) * spb + opts.tailSeconds;
   const frames = Math.ceil(lengthSec * sr);
   const ctx = new OfflineAudioContext(2, frames, sr);
+  if(audibleTracks.some(t=>(t.programFX&&!t.bypassProgramFX)||t.clips.some(c=>c.midiData?.patch.program))) await prepareProgram(ctx);
   if(audibleTracks.some(t=>t.clips.some(c=>c.midiData?.patch.quad))) await prepareQuad(ctx);
   if(audibleTracks.some(t=>t.dsp?.enabled===true))await prepareRack(ctx);
   let destination: AudioNode = ctx.destination;
@@ -143,6 +145,7 @@ export async function renderProjectToBuffer(
     const chain = new EffectChain(ctx, bus.input);
     chain.connectSendBuses(sendBuses);
     chain.setBpm(project.bpm);
+    chain.rack.program.set(track.bypassProgramFX?undefined:track.programFX,project.bpm);
     chain.rack.sync(rangeStart,0,project.bpm);
     chain.rack.set(track.dsp?.enabled===true?track.dsp:undefined);
     chain.setVolume(track.volume, true);

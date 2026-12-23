@@ -1,3 +1,4 @@
+import {prepareProgram} from './dsp/ProgramNode';
 import { prepareRack } from './dsp/TrackRack';
 import { prepareQuad } from './QuadEngine';
 import type { LoopRegion, SchedulerHooks, TransportStatus } from '@shared/types/audio';
@@ -121,6 +122,7 @@ export class Scheduler {
     if (this.status === 'playing') return;
     await this.engine.resume();
     if(this.getProject().tracks.some(t=>t.dsp?.enabled===true))await prepareRack(this.engine.context);
+    if(this.getProject().tracks.some(t=>(t.programFX&&!t.bypassProgramFX)||t.clips.some(c=>c.midiData?.patch.program))) await prepareProgram(this.engine.context);
     if(this.getProject().tracks.some(t=>t.clips.some(c=>c.midiData?.patch.quad))) await prepareQuad(this.engine.context);
     this.syncProject();
     const ctx = this.engine.context;
@@ -327,7 +329,7 @@ export class Scheduler {
             const voice=sampleVoice(patch,note,sample,id=>this.engine.getBuffer(id));
             const stopFn=scheduleMidiNoteAt(this.engine.context,cachedBus.bus.input,note,voice.patch,noteTime,noteDur,voice.sample,previous,clip.gain,this.bpm,stepSeconds,changes);
             this.midiStoppers.add(stopFn);
-            const lifeMs=Math.max(80,Math.ceil(((noteTime-this.engine.context.currentTime)+noteDur+Math.min(patch.quad?2:.75,patch.releaseMs/1000)+.05)*1000));
+            const lifeMs=Math.max(80,Math.ceil(((noteTime-this.engine.context.currentTime)+noteDur+Math.min(patch.quad||patch.program?2:.75,patch.releaseMs/1000)+.05)*1000));
             window.setTimeout(()=>this.midiStoppers.delete(stopFn),lifeMs);
           }
         } else if (clip.startBeat >= from - EPS && clip.startBeat < to - EPS) {
@@ -470,6 +472,7 @@ export class Scheduler {
         this.chains.set(track.id, chain);
       }
       chain.setBpm(this.bpm);
+      chain.rack.program.set(track.bypassProgramFX?undefined:track.programFX,this.bpm);
       if(track.dsp?.enabled===true){
         const anchor=this.anchors.at(-1);
         chain.rack.sync(anchor?.beat??this.positionBeat,anchor?.time??ctx.currentTime,this.bpm);

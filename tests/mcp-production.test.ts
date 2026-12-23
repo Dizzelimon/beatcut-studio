@@ -167,3 +167,38 @@ test('Track DSP edits are atomic, inspectable, reversible, validated and respect
   await assert.rejects(change({width:0}));
   assert.equal(get()?.width,undefined);
 });
+
+test('DSP programs support validation, parameter updates, preset transfer, bypass, rollback and undo',async()=>{
+  const {portablePreset,parseInstrumentPreset}=await import('../src/shared/instrumentPreset');
+  const {readProgramPreset}=await import('../src/shared/dspProgram');
+  store.getState().newProject();
+  const prior=store.getState().project,trackId=prior.tracks[0].id;
+  const formula={source:'lp(saw(hz), cutoff)',oversampling:2,parameters:[{name:'cutoff',min:30,max:8000,default:1200}]};
+  const check=await call('validate_dsp',{...formula,kind:'instrument'},'observer') as {cost:number};
+  assert(check.cost>0);
+  const steps=[
+    {create_dsp_instrument:{trackId,instrumentName:'Glass',...formula,notes:[{midi:60,velocity:.8,startStep:0,lengthSteps:4}]}},
+    {update_dsp_program:{clipId:'$0.clipId',values:[{name:'cutoff',value:400}]}},
+    {create_dsp_effect:{trackId,effectName:'Drive',source:'tanh(input*3)'}},
+    {update_dsp_program:{trackId,enabled:false}},
+  ];
+  const batch=(s:unknown[])=>call('batch',{revision:revision(),steps:s});
+  await assert.rejects(batch([...steps,{update_dsp_program:{trackId,source:'import(x)'}}]),/DSP/);
+  assert.equal(store.getState().project,prior);
+  await batch(steps);
+  const t=store.getState().project.tracks[0],c=t.clips[0],p=c.midiData!.patch;
+  assert.equal(t.programFX?.source,'tanh(input*3)');
+  assert(t.bypassProgramFX);
+  assert.equal(p.program?.parameters[0].value,400);
+  const preset=JSON.parse(JSON.stringify(portablePreset('Glass',p)));
+  assert.deepEqual(parseInstrumentPreset(preset).patch.program,p.program);
+  const fx={kind:'effect',schema:'BeatCut.dsp.v1',program:t.programFX};
+  assert.deepEqual(readProgramPreset(JSON.parse(JSON.stringify(fx))),fx);
+  assert.throws(()=>readProgramPreset({...fx,kind:'instrument'}));
+  preset.patch.program.source='alert(1)';
+  assert.throws(()=>parseInstrumentPreset(preset));
+  await assert.rejects(call('update_dsp_program',{revision:revision(),clipId:c.id,values:[{name:'cutoff',value:9000}]}));
+  await assert.rejects(call('update_dsp_program',{revision:revision(),clipId:c.id,trackId,source:'1'}));
+  store.getState().undo();
+  assert.equal(store.getState().project,prior);
+});

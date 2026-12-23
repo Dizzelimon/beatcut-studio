@@ -1,3 +1,4 @@
+import {buildProgram} from '@shared/dspProgram';
 import { focusRange, productionScene } from './production';
 import { createClipDefaults, createId, clamp } from '@shared/defaults';
 import type { Project, MediaAsset, BeatPattern } from '@shared/types/project';
@@ -237,6 +238,25 @@ export async function makeMusic(draft: Draft, r: Request, signal: AbortSignal): 
         signal,
       );
     }
+    case 'create_dsp_effect':
+    case 'update_dsp_program': {
+      const updating=r.name==='update_dsp_program';
+      if(Boolean(trackId)===Boolean(clipId))throw Error('DSP · choose trackId or clipId');
+      if(clipId){
+        if(props.enabled!==undefined)throw Error('DSP · enabled applies to effects');
+        const c=lookup(p,clipId).clip;
+        const midiData=required(c.midiData,'MIDI');
+        const {program,cost}=buildProgram(props,'instrument',required(midiData.patch.program,'DSP'));
+        s.updateClip(c.id,{midiData:{...midiData,patch:{...midiData.patch,program}}});
+        return {clipId,cost};
+      }
+      const track=required(p.tracks.find(t=>t.id===tid),'trackId');
+      const {program,cost}=buildProgram(props,'effect',updating?required(track.programFX,'DSP'):undefined);
+      const bypassProgramFX=props.enabled===undefined?Boolean(updating&&track.bypassProgramFX):!props.enabled;
+      s.updateTrack(track.id,{programFX:program,bypassProgramFX});
+      return {trackId,cost,enabled:!bypassProgramFX};
+    }
+    case 'create_dsp_instrument':
     case 'create_instrument': {
       required(p.tracks.find(t => t.id === tid), 'trackId');
       const notes = a.notes ?? [];
@@ -244,6 +264,12 @@ export async function makeMusic(draft: Draft, r: Request, signal: AbortSignal): 
       if (notes.some(n => n.startStep + n.lengthSteps > bars * 16)) throw Error('Проверь длину MIDI');
       const c = createClipDefaults('midi-virtual', a.name || 'Instrument', pos, bars * 4);
       c.midiData = { patch: patch(0), notes, bars, name: c.name };
+      if(r.name==='create_dsp_instrument'){
+        const {program}=buildProgram(props,'instrument');
+        c.name=c.midiData.name=program.name;
+        Object.assign(c.midiData.patch,{program,drive:0,delay:0,chorus:0,reverb:0,
+          attackMs:4,decayMs:100,sustain:.85,releaseMs:90,volume:.7});
+      }
       if (!isInstrumentSequence(c.midiData)) throw Error('Проверь ноты');
       s.addClip(tid, c);
       if (props.patch) await makeMusic(draft, { ...r, name: 'synth', args: { ...(props.patch as Record<string, unknown>), clipId: c.id } }, signal);
@@ -276,6 +302,7 @@ export async function makeMusic(draft: Draft, r: Request, signal: AbortSignal): 
         }
         const { waveAssetId, wavePosition, quad, classic, ...fields } = props;
         if (classic && quad) throw Error('Choose Quad or classic');
+        if(classic||quad)delete seq.patch.program;
         if (classic) delete seq.patch.quad;
         if (quad && typeof quad === 'object') seq.patch.quad = { ...seq.patch.quad, ...quad };
         if (typeof waveAssetId === 'string') {

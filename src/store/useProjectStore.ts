@@ -34,7 +34,7 @@ import type {
   TrackType,
 } from '@shared/types/project';
 
-export type TrackPatch = Partial<Pick<Track, 'name' | 'volume' | 'pan' | 'muted' | 'solo' | 'locked' | 'color' | 'effects' | 'dsp' | 'eq' | 'compressor' | 'routing' | 'automation'>>;
+export type TrackPatch = Partial<Pick<Track, 'name' | 'volume' | 'pan' | 'muted' | 'solo' | 'locked' | 'color' | 'effects' | 'programFX' | 'bypassProgramFX' | 'dsp' | 'eq' | 'compressor' | 'routing' | 'automation'>>;
 export type ClipPatch = Partial<Omit<AudioClip, 'id' | 'assetId'>>;
 export interface ClipMove {
   clipId: string;
@@ -377,7 +377,8 @@ export const createProjectStore = (isolated = false) => create<ProjectState>((se
               }
             : t,
         ),
-      }), patch.dsp !== undefined ? `track-dsp:${trackId}` :
+      }), patch.programFX !== undefined ? `program-fx:${trackId}` :
+        patch.dsp !== undefined ? `track-dsp:${trackId}` :
         patch.volume !== undefined ? `track-volume:${trackId}` :
         patch.pan !== undefined ? `track-pan:${trackId}` :
           patch.name !== undefined ? `track-name:${trackId}` : undefined),

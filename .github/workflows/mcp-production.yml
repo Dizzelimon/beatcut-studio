@@ -1,7 +1,7 @@
-name: MCP production stage 2
+name: MCP production stage 3
 on:
   push:
-    branches: [feat/production-stage2]
+    branches: [feat/production-stage3]
   workflow_dispatch:
 permissions:
   contents: read
@@ -38,10 +38,12 @@ jobs:
       - name: Save separate MCP example
         uses: actions/upload-artifact@v4
         with:
-          name: BeatCut-DSP-Example
+          name: BeatCut-Program-DSP-Example
           path: |
-            verified-demo/Cold-Circuit.bcut
-            verified-demo/Cold-Circuit.wav
+            verified-demo/Signal-Glass.bcut
+            verified-demo/Signal-Glass.wav
+            verified-demo/Razor-Bass.bcdsp
+            verified-demo/Razor-Bass.bcpreset
           if-no-files-found: error
       - name: Hash installers
         shell: pwsh
@@ -52,7 +54,7 @@ jobs:
       - name: Save tested installers
         uses: actions/upload-artifact@v4
         with:
-          name: BeatCut-DSP-Windows-x64
+          name: BeatCut-Program-DSP-Windows-x64
           path: |
             release/*/*.exe
             release/*/SHA256SUMS.txt
@@ -67,7 +69,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: BeatCut-DSP-Windows-x64
+          name: BeatCut-Program-DSP-Windows-x64
           path: build
       - name: Check checksum and open actual editor
         shell: pwsh

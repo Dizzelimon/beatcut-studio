@@ -1,3 +1,4 @@
+import { ProgramInsert } from './ProgramNode';
 import { rackValues, type TrackDSP } from '../../shared/trackDSP';
 
 const loading=new WeakMap<BaseAudioContext,Promise<void>>();
@@ -15,13 +16,14 @@ export function prepareRack(ctx:BaseAudioContext){
 export class TrackRack {
   readonly input:GainNode;
   readonly output:GainNode;
+  readonly program:ProgramInsert;
   private node?:AudioWorkletNode;
   private settings?:TrackDSP;
   private clock={beat:0,time:0,bpm:120};
   private disposed=false;
   constructor(private ctx:BaseAudioContext){
-    this.input=ctx.createGain();this.output=ctx.createGain();
-    this.input.connect(this.output);
+    this.input=ctx.createGain();this.program=new ProgramInsert(ctx);this.output=this.program.output;
+    this.input.connect(this.program.input);
   }
   sync(beat:number,time:number,bpm:number,reset=false){
     this.clock={beat,time,bpm};
@@ -32,7 +34,7 @@ export class TrackRack {
     if(this.settings===config&&(!config||this.node))return;
     this.settings=config;
     if(!config){
-      if(this.node){this.disconnect();this.input.connect(this.output);}
+      if(this.node){this.disconnect();this.input.connect(this.program.input);}
       return;
     }
     if(!ready.has(this.ctx)){
@@ -46,7 +48,7 @@ export class TrackRack {
       processorOptions:{settings,clock:this.clock},
     });
     this.input.disconnect();
-    this.input.connect(node).connect(this.output);
+    this.input.connect(node).connect(this.program.input);
     this.node=node;
   }
   private disconnect(){
@@ -57,6 +59,6 @@ export class TrackRack {
     this.node=undefined;
   }
   dispose(){
-    this.disposed=true;this.disconnect();this.output.disconnect();
+    this.disposed=true;this.disconnect();this.program.dispose();
   }
 }

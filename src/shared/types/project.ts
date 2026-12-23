@@ -176,6 +176,8 @@ export interface Track {
   locked?: boolean;
   color?: string;
   effects: TrackEffect[];
+  programFX?: import('../dspProgram').DSPProgram;
+  bypassProgramFX?: boolean;
   dsp?: import('../trackDSP').TrackDSP;
   eq?: TrackEqSettings;
   compressor?: TrackCompressorSettings;

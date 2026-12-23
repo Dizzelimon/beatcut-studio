@@ -1,3 +1,4 @@
+import {buildProgram,type ProgramKind} from '@shared/dspProgram';
 import { rackValues } from '@shared/trackDSP';
 import { quadDefaults } from '@shared/quad';
 import { messaging } from './messages';
@@ -21,6 +22,7 @@ export async function execute(r: Request, signal: AbortSignal): Promise<unknown>
   signal.throwIfAborted();
   if (projectTransitionInProgress()) throw Error('Project is switching; retry after the transition');
   const { project: p, session } = projects.getState();
+  if(name==='validate_dsp')return buildProgram(args,args.kind as ProgramKind);
   if (name === 'project_versions') return projectVersions(Number(args.offset ?? 0));
   if (name === 'get_instrument_parameters') {
     const c = lookup(p, args.clipId).clip;

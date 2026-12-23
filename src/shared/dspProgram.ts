@@ -99,3 +99,31 @@ export const programExamples:Record<ProgramKind,DSPProgram[]>={
       source:'input * min(1, threshold / max(0.001, follow(input, release)))'}
   ],
 };
+
+export function buildProgram(args:Record<string,unknown>,kind:ProgramKind,base?:DSPProgram){
+  const program:DSPProgram={
+    name:(args.instrumentName??args.effectName??args.name??base?.name??'DSP') as string,
+    source:(args.source??base?.source) as string,
+    parameters:(args.parameters??base?.parameters??[]) as Dial[],
+    oversampling:(args.oversampling??base?.oversampling??1) as DSPProgram['oversampling'],
+  };
+  if(Array.isArray(args.values)){
+    const map=new Map(program.parameters.map(p=>[p.name,{...p}]));
+    for(const {name,value} of args.values){
+      const dial=map.get(name);
+      if(!dial)throw Error('DSP · unknown parameter '+name);
+      dial.value=value;
+    }
+    program.parameters=Array.from(map.values());
+  }
+  const code=compileDSP(program,kind);
+  return {program,cost:code.cost};
+}
+export interface ProgramPreset {schema:'BeatCut.dsp.v1';kind:ProgramKind;program:DSPProgram}
+export function readProgramPreset(raw:unknown):ProgramPreset{
+  fields(raw,['schema','kind','program']);
+  const preset=raw as ProgramPreset;
+  if(preset.schema!=='BeatCut.dsp.v1'||!['instrument','effect'].includes(preset.kind))throw Error('Invalid DSP preset');
+  compileDSP(preset.program,preset.kind);
+  return preset;
+}
