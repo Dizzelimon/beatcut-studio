@@ -413,6 +413,7 @@ async function run() {
   await waitFor(()=>js(`document.querySelectorAll('section[aria-label="Quad"] input[type="range"]').length===2`));
   report.push('Quad editor applied Industrial Reese and displayed its two editable modulation routes.');
   await require('./check-program.cjs')({call,edit,confirm,dialog,work,report,project,js,waitFor});
+  await require('./check-reference.cjs')({call,rpc,edit,confirm,dialog,work,report,project,js,waitFor});
   await studio('configure', false, 'observer');
   assert(!(await studio('state')).running);
   report.push(

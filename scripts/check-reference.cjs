@@ -1,0 +1,48 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+module.exports=async function checkReference({call,rpc,edit,confirm,dialog,work,report,project,js,waitFor}){
+  const before=await project();
+  const file=name=>path.join(work,name);
+  const input=file('reference-input');
+  fs.mkdirSync(input);
+  fs.copyFileSync(file('Signal-Glass.wav'),path.join(input,'mix.wav'));
+  dialog.showOpenDialog=async()=>({canceled:false,filePaths:[input]});
+  await confirm(edit('authorize_audio_folder',{}));
+  await confirm(call(0,'load_reference',{relativePath:'mix.wav'}));
+  await assert.rejects(call(1,'analyze_reference',{}));
+  const a=await call(0,'analyze_reference',{});
+  assert.equal(a.duration,16.5);
+  assert(a.shortTerm.length>5&&a.bands.length===6&&a.integratedLufs>-60);
+  assert(Math.abs(a.bpm-128)<=2,'Tempo: '+a.bpm);
+  const comparison=await call(0,'compare_reference',{seconds:10});
+  assert(comparison.targetLufs<=Math.min(comparison.A.integratedLufs,comparison.B.integratedLufs));
+  assert(comparison.bands.some(b=>Number.isFinite(b.matchedDb)));
+  for(const name of ['compare_sections','compare_stereo','compare_spectrum','compare_dynamics']){
+    const result=await call(0,name,{seconds:5,referenceStart:2,beat:4});
+    assert(result.A&&result.B);
+  }
+  const processing=await call(0,'compare_processing',{seconds:5,trackId:before.tracks[1].id});
+  assert(processing.bands.some(b=>Math.abs(b.matchedDb)>.05));
+  const response=await confirm(rpc(0,'tools/call',{name:'audio_visual',arguments:{reference:true,seconds:15}}));
+  const image=response.content[0];
+  assert.equal(image.type,'image',image.text);
+  const png=Buffer.from(image.data,'base64');
+  assert.equal(png.toString('hex',0,8),'89504e470d0a1a0a');
+  assert(png.length>5000);
+  fs.writeFileSync(file('Reference-Graphs.png'),png);
+  fs.writeFileSync(file('Reference-Analysis.json'),JSON.stringify({reference:a,comparison,processing},null,2));
+  const dry=await confirm(rpc(0,'tools/call',{name:'audio_excerpt',arguments:{seconds:5,dry:true}}));
+  assert.equal(dry.content[0].type,'audio');
+  assert.equal(Buffer.from(dry.content[0].data,'base64').length,44+5*44100*4);
+  await js(`[...document.querySelectorAll('[data-workspace-panel="tools"] button')].find(b=>b.textContent.trim()==='Reference Studio').click()`);
+  await waitFor(()=>js(`!!document.querySelector('[data-reference-studio] canvas')`));
+  await js(`document.querySelector('[data-compare]').click()`);
+  await waitFor(()=>js(`document.querySelectorAll('[data-reference-studio] canvas').length===2`),30000);
+  await js(`document.querySelector('[data-audition=A]').click()`);
+  await waitFor(()=>js(`document.querySelector('[data-audition=A]').classList.contains('ring-1')`));
+  await js(`document.querySelector('[data-audition=B]').click()`);
+  await waitFor(()=>js(`document.querySelector('[data-audition=B]').classList.contains('ring-1')`));
+  assert.equal((await project()).revision,before.revision);
+  report.push('Reference Studio: '+a.bpm+' BPM, '+a.integratedLufs+' LUFS, native worker, isolated grant, comparison, PNG, dry WAV and A/B panel OK.');
+};

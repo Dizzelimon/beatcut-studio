@@ -6,7 +6,7 @@ import { messaging } from './messages';
 import { useProjectStore as projects } from '@store/useProjectStore';
 import { useUIStore } from '@store/useUIStore';
 import { useTransportStore } from '@store/useTransportStore';
-import { checkTool, projectActions, switchingActions, type Request, type Reply } from '../shared/playground';
+import { referenceTools,checkTool, projectActions, switchingActions, type Request, type Reply } from '../shared/playground';
 import { catalog } from './music';
 import { approve, room, team, transaction, cooperate, play, findTake, listTakes, audition } from './session';
 import { lookup, required } from './editor';
@@ -23,6 +23,7 @@ export async function execute(r: Request, signal: AbortSignal): Promise<unknown>
   signal.throwIfAborted();
   if (projectTransitionInProgress()) throw Error('Project is switching; retry after the transition');
   const { project: p, session } = projects.getState();
+  if(referenceTools.includes(name))return (await import('./reference')).referenceRequest(p,r,signal);
   if(name==='mixer'){
     const sampleRate=Number(args.sampleRate??44100),plan=latencyPlan(p.mixer,p.tracks,sampleRate);
     return {sampleRate,mono:!!p.mixer?.mono,reverbReturn:p.mixer?.reverbReturn??.65,delayReturn:p.mixer?.delayReturn??.55,

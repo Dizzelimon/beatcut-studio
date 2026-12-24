@@ -320,3 +320,30 @@ Read `mixer({sampleRate:48000})` for current routes, effective bus settings, FX,
 - Curves start at each point. Choices are linear, exponential, smooth and bezier with two normalized control heights. Filter values use Hz through MCP, legacy project values 0..1 remain supported. Links scale the source across the target range. A target's own enabled lane takes priority. Pass links [] to clear.
 - Use save_effect_chain and load_effect_chain individually with trackId and revision. The user selects a .bcchain file. It carries ordered inserts, enabled flags, intensity, branches and static blend. Loading replaces those settings and preserves sends, EQ, programmable DSP and automation.
 - Open the routing panel in the mixer to view the selected path. Track peak and RMS are post-pan, before the group. The LUFS button measures a solo render through master for eight beats from the cursor, with no normalization or extra mastering. Use analyze for explicit ranges.
+
+## Stage 5 — Reference Studio on Windows
+
+The reference is a session-only recording. Loading one replaces the previous reference without creating a track, editing history or changing project revision. Opening a new project drops the reference. The panel accepts local audio. Agent access to a UI-loaded reference requires the user to enable analysis sharing. A client loading its own reference can query it privately. UI sharing grants analysis to all connected MCP clients. Keep this off for confidential recordings.
+
+1. Read project. With the current revision, call authorize_audio_folder. The user selects a directory for this client.
+2. Call load_reference with a relative WAV, MP3, FLAC or OGG path. The user confirms replacement. Files must be mono or stereo, 0.4–300 seconds, at most 64 MiB. Analysis uses decoded PCM at 44.1 kHz.
+3. Call analyze_reference for the whole recording, or supply referenceStart and seconds. Use compare_reference for the full report. compare_spectrum, compare_stereo, compare_dynamics and compare_sections give focused views. Times in reports are relative to the selected excerpt.
+4. Use compare_processing for A dry and B processed over 1–30 seconds. Dry bypasses track EQ, compressor, DSP, inserts, group routes and sends. It retains clip processing, instruments, volume, pan and master output. This comparison does not require a reference.
+5. For each alternative pass takeId, optional trackId and beat. audio_excerpt returns a WAV with approval. Request dry true to check the unprocessed variant. Repeat the same range for other takes. audio_visual returns a PNG with approval. Views are all, waveform, spectrogram, dynamics and correlation. Set reference true for a graph of the loaded file. The reference itself cannot be exported through audio_excerpt.
+
+Example tool arguments in order
+
+```json
+[
+  {"name":"load_reference","arguments":{"relativePath":"mix.wav"}},
+  {"name":"analyze_reference","arguments":{}},
+  {"name":"compare_reference","arguments":{"referenceStart":2,"beat":4,"seconds":10}},
+  {"name":"compare_processing","arguments":{"beat":4,"seconds":5}},
+  {"name":"audio_visual","arguments":{"beat":4,"seconds":10,"view":"all"}},
+  {"name":"audio_excerpt","arguments":{"beat":4,"seconds":10,"dry":true}}
+]
+```
+
+All numeric comparisons use B minus A. Spectral deltas use a common integrated loudness with 1 dB true-peak headroom, attenuation only. Absolute levels remain unadjusted. A and B start at the same playback time without time stretching. Stereo width is the square root of the Side power fraction in percent. Correlation is normalized L/R cross power. Empty bands can have null deltas. Short-term LUFS uses 3 s windows at 0.5 s steps. Range is P95 minus P10 of 400 ms windows above the absolute gate. True peak uses 4× interpolation. These are engineering estimates. No broadcast certification is claimed.
+
+BPM may have half/double time ambiguity. Key confidence measures profile separation, not a probability. Bass and kick are low-frequency peaks in sustained and onset windows, not isolated stems. Section boundaries and possible drops use energy and timbre changes. Repetition compares bar-length spectral envelopes assuming 4/4. The plots use 10 ms peak ranges, 48 logarithmic spectral bins sampled at about 10 fps, short RMS and correlation. The PNG is intended for visual inspection. Use the numeric report for precision.

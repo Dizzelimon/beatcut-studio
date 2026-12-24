@@ -80,11 +80,11 @@ export function inspectPCM(left:Float32Array,right:Float32Array,sr:number){
   const weighted:number[]=[],flux:number[]=[],trace=[];
   const block=Math.round(sr/100);
   for(let start=0;start<length;start+=block){
-    let x=0,y=0,c=0,w=0,peak=0;
+    let x=0,y=0,c=0,w=0,lo=1,hi=-1;
     const end=Math.min(start+block,length);
     for(let j=start;j<end;j++){
       const l=left[j],r=right[j];
-      x+=l*l;y+=r*r;c+=l*r;peak=Math.max(peak,Math.abs(l),Math.abs(r));
+      x+=l*l;y+=r*r;c+=l*r;lo=Math.min(lo,l,r);hi=Math.max(hi,l,r);
       w+=filters[0](l)**2+filters[1](r)**2;
     }
     const rms=(x+y)/(2*(end-start));
@@ -93,7 +93,7 @@ export function inspectPCM(left:Float32Array,right:Float32Array,sr:number){
     weighted.push(w/block);
     const level=Math.sqrt(rms);
     flux.push(Math.max(0,level-prev));prev=level;
-    trace.push({peak,rmsDb:round(db(rms)),correlation:spatial(x,y,c).correlation});
+    trace.push({lo,hi,rmsDb:round(db(rms)),correlation:spatial(x,y,c).correlation});
   }
   const windows:number[]=[],short:{time:number;lufs:number}[]=[];
   for(let i=40;i<=weighted.length;i+=10){

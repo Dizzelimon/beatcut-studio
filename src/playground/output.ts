@@ -7,12 +7,11 @@ import { soloStem } from '@audio/stems';
 import { portablePreset } from '../shared/instrumentPreset';
 import { bundleCurrentProject, exportProjectVideoMp4 } from '../services/projectService';
 export async function writeExport(p: Project, r: Request, signal: AbortSignal) {
+  if(r.name==='load_reference'||r.name==='audio_visual')
+    return (await import('./reference')).referenceRequest(p,r,signal);
   if (r.name === 'audio_excerpt') {
     const { encodeWav16 } = await import('@audio/WavExporter');
-    const beats = r.args.seconds === undefined ? Math.min(Number(r.args.beats ?? 4), 6) : Number(r.args.seconds) * p.bpm / 60;
-    const audio = await (
-      await import('./analysis')
-    ).excerpt(p, { ...r.args, beats });
+    const audio=await (await import('./reference')).renderVariant(p,r.args,r.args.seconds as number|undefined);
     if (audio.duration > 30.001) throw Error('Audio excerpt exceeds 30 seconds');
     signal.throwIfAborted();
     const bytes = encodeWav16(audio, false);

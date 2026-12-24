@@ -325,6 +325,7 @@ export function Desk() {
     ['Музыка по примеру', () => openComposer({ kind: 'example' })],
     ['Синтезатор и Piano Roll', () => tabTo('instrument')],
     ['Микшер и EQ', () => tabTo('mixer')],
+    ['Reference Studio', () => tabTo('reference')],
     ['Редактор клипа', () => tabTo('clip')],
     ['Jam Pads', () => tabTo('pads')],
     ['Бит-машина', () => tabTo('beat')],

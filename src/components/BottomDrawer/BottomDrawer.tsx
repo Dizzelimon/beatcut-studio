@@ -6,12 +6,14 @@ import { ClipInspector } from './ClipInspector';
 import { EnjoykinPanel } from './EnjoykinPanel';
 import { InstrumentPanel } from './InstrumentPanel';
 import { JamPadsPanel } from './JamPadsPanel';
+import { ReferenceStudio } from './ReferenceStudio';
 import { MixerPanel } from './MixerPanel';
 import { SoundForgePanel } from './SoundForgePanel';
 
 const TABS: Array<{ id: DrawerTab; label: string; icon: ReactNode; color: string }> = [
   { id: 'clip', label: 'Свойства клипа', icon: <Sliders size={14} />, color: 'text-ink' },
   { id: 'mixer', label: 'Микшер и EQ', icon: <SlidersHorizontal size={14} />, color: 'text-accent' },
+  { id: 'reference', label:'Reference Studio', icon:<Sliders size={14}/>, color:'text-track-jam' },
   { id: 'instrument', label: 'Синтезатор', icon: <Piano size={14} />, color: 'text-track-melody' },
   { id: 'forge', label: 'Генератор звуков', icon: <Sparkles size={14} />, color: 'text-sky-400' },
   { id: 'beat', label: 'Бит-машина', icon: <Drum size={14} />, color: 'text-track-beat' },
@@ -68,6 +70,7 @@ export function BottomDrawer({ visible }: { visible: boolean }) {
         <div className="min-h-0 flex-1 p-3">
           {drawerTab === 'clip' && <ClipInspector />}
           {drawerTab === 'mixer' && <MixerPanel />}
+          {drawerTab === 'reference' && <ReferenceStudio />}
           {drawerTab === 'forge' && <SoundForgePanel />}
           {drawerTab === 'beat' && <BeatMakerPanel />}
           {drawerTab === 'pads' && <JamPadsPanel />}

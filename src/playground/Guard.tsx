@@ -90,6 +90,9 @@ export function Guard() {
             : 'Экспорт · ' + String(request.args.format).toUpperCase()}
         </p>
       )}
+      {request.name==='load_reference'&&<p className="text-amber-300">Загрузить для анализа из разрешённой папки · {String(request.args.relativePath)}. Заменит текущий референс.</p>}
+      {request.name==='audio_visual'&&<p className="text-amber-300">Агент получит график PNG · {request.args.reference?'референс':'проект'} · {Number(request.args.seconds??10)} с. Клиент может передать его облачной модели.</p>}
+      {['audio_visual','audio_excerpt'].includes(request.name)&&!request.args.reference&&<p>{String(request.args.trackId??'Master')} · {String(request.args.takeId??'Project')} · {request.args.dry?'Dry':'FX'} · ♩ {Number(request.args.beat??0)}</p>}
       {request.name === 'audio_excerpt' && (
         <p className="text-amber-300">
           Агент получит до {request.args.seconds === undefined ? 6 : Number(request.args.seconds)} {request.args.seconds === undefined ? 'долей' : 'секунд'} звука в формате WAV. Клиент может отправить его своей облачной модели.

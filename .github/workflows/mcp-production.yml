@@ -1,7 +1,7 @@
-name: MCP production stage 4
+name: MCP production stage 5
 on:
   push:
-    branches: [feat/production-stage4]
+    branches: [feat/production-stage5]
   workflow_dispatch:
 permissions:
   contents: read
@@ -39,13 +39,15 @@ jobs:
       - name: Save separate MCP example
         uses: actions/upload-artifact@v4
         with:
-          name: BeatCut-Mixer-Example
+          name: BeatCut-Reference-Example
           path: |
             verified-demo/Signal-Glass.bcut
             verified-demo/Signal-Glass.wav
             verified-demo/Razor-Bass.bcdsp
             verified-demo/Razor-Bass.bcpreset
             verified-demo/Bass-Parallel.bcchain
+            verified-demo/Reference-Analysis.json
+            verified-demo/Reference-Graphs.png
           if-no-files-found: error
       - name: Hash installers
         shell: pwsh
@@ -56,7 +58,7 @@ jobs:
       - name: Save tested installers
         uses: actions/upload-artifact@v4
         with:
-          name: BeatCut-Mixer-Windows-x64
+          name: BeatCut-Reference-Windows-x64
           path: |
             release/*/*.exe
             release/*/SHA256SUMS.txt
@@ -71,7 +73,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: BeatCut-Mixer-Windows-x64
+          name: BeatCut-Reference-Windows-x64
           path: build
       - name: Check checksum and open actual editor
         shell: pwsh
@@ -83,9 +85,9 @@ jobs:
           if ((Get-FileHash $file.FullName).Hash -ne $expected) { throw 'Checksum mismatch' }
           $exe = $file.FullName
           if ('${{ matrix.kind }}' -eq 'Setup') {
-            $install = Start-Process $exe -ArgumentList '/S', '/D=C:\BeatCutStage4Test' -PassThru
+            $install = Start-Process $exe -ArgumentList '/S', '/D=C:\BeatCutStage5Test' -PassThru
             if (!$install.WaitForExit(120000) -or $install.ExitCode -ne 0) { throw 'Setup failed' }
-            $exe = 'C:\BeatCutStage4Test\BeatCut Studio.exe'
+            $exe = 'C:\BeatCutStage5Test\BeatCut Studio.exe'
           }
           $proc = Start-Process $exe -ArgumentList '--disable-gpu' -PassThru
           for ($i = 0; $i -lt 60; $i++) {

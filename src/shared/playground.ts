@@ -129,7 +129,15 @@ export const switchingActions = ['new_project', 'open_project', 'restore_version
 const projectRevision = { revision: int(1, 2147483647) };
 const importedFile = obj({ relativePath: str(512), trackId: id, beat }, ['relativePath']);
 
+const variant={beat,trackId:id,takeId:id,dry:flag};
+const referenceRange={referenceStart:num(0,300),seconds:num(.4,300)};
+export const referenceTools=['analyze_reference','compare_reference','compare_sections','compare_spectrum','compare_dynamics','compare_stereo','compare_processing'];
 export const tools: Tool[] = [
+  tool('load_reference','With confirmation load a private WAV/MP3/FLAC/OGG from your authorized audio folder for this project session. Leaves timeline unchanged.', 'save',{relativePath:str(512)},['relativePath']),
+  tool('analyze_reference','Measure the loaded recording or selected time range. Sections, drop flags, tempo, tonal confidence, kick and bass are estimates.', 'read',referenceRange),
+  ...referenceTools.slice(1,-1).map(name=>tool(name,'Compare '+name.slice(8)+' with the loaded reference. B minus A after LUFS matching for spectrum. Reference offset in seconds, render offset in beats. Default remaining reference length up to 300 seconds.', 'read',{...variant,...referenceRange})),
+  tool('compare_processing','Compare A without channel inserts, EQ, compressor, DSP, sends or group processing with B processed. Keeps instruments, faders, pan and master output stage.', 'read',{beat,trackId:id,takeId:id,seconds:num(1,30)}),
+  tool('audio_visual','With confirmation return PNG from project, take, track or reference. Defaults to four graphs over 10 seconds.', 'save',{...variant,reference:flag,referenceStart:num(0,300),seconds:num(1,30),view:pick('all','waveform','spectrogram','dynamics','correlation')}),
   tool('new_project', 'With explicit user approval create a blank project; unsaved changes handled by the normal editor dialog. Connection remains active.', 'save', { ...projectRevision, name: str() }, ['revision']),
   tool('open_project', 'With explicit user approval, open a .bcut project selected in the native file chooser. Connection remains active.', 'save', projectRevision, ['revision']),
   tool('save_project', 'Save the current document through the normal editor save flow with approval.', 'save', projectRevision, ['revision']),
@@ -352,9 +360,10 @@ export const tools: Tool[] = [
   tool('analyze_asset', 'Assess local recording BPM, key, groove, energy and spectrum.', 'read', { assetId: id }, [
     'assetId',
   ]),
-  tool('audio_excerpt', 'With user confirmation send a real WAV excerpt. Use seconds (1–30) or legacy beats (1–6). Select an optional track.', 'save', {
+  tool('audio_excerpt', 'With user confirmation send a real WAV excerpt. Use seconds (1–30) or legacy beats (1–6). Optional trackId, takeId and dry (bypass track and bus processing).', 'save', {
     beat,
     beats: num(1, 6),
+    takeId:id,dry:flag,
     seconds: num(1, 30),
     trackId: id,
   }),

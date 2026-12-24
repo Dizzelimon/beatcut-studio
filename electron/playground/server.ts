@@ -141,6 +141,8 @@ export class BeatCutServer {
         content:
           name === 'audio_excerpt' && reply.ok && typeof reply.data === 'string'
             ? [{ type: 'audio', data: reply.data, mimeType: 'audio/wav' }]
+            : name==='audio_visual'&&reply.ok&&typeof reply.data==='string'
+              ? [{type:'image',data:reply.data,mimeType:'image/png'}]
             : [{ type: 'text', text: reply.ok ? JSON.stringify(reply.data) : reply.error }],
         isError: !reply.ok,
       });
