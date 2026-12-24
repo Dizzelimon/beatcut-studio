@@ -8,3 +8,7 @@ release
 /mobile/public/sounds/
 /mobile/.beatcut-preview.keystore
 /mobile/out/
+/native/out/
+/native/sdk/
+/native/runtime/
+/native/fixtures/
