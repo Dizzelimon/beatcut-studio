@@ -1,0 +1,16 @@
+name: Verify native dependencies
+on:
+  push:
+    branches: [feat/production-stage7]
+    paths: ['native/**','.github/workflows/native-test.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          curl.exe -fsSL --retry 4 https://github.com/DISTRHO/DPF-Plugins/releases/download/v1.7/DPF-Plugins-v1.7-win64.zip -o fixtures.zip
+          (Get-FileHash fixtures.zip).Hash
+          tar -tf fixtures.zip | Select-String -Pattern "3BandEQ|MaBitcrush"
