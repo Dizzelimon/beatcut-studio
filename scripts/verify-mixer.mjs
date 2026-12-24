@@ -50,9 +50,25 @@ try{
     const mixer={buses:{drums:{compress:true,threshold:0,ratio:1}}};
     await render('align'+r,{group:'drums',mixer,r,impulse:true});await render('dry'+r,{mixer,r,impulse:true});
   }
+  const {playGame}=await import('/src/audio/gamePlayer.ts');
+  const sr=48000;
+  const ctx=new OfflineAudioContext(2,2*sr,sr);
+  const probe=ctx.createBuffer(2,sr,sr);
+  probe.getChannelData(0).fill(.5);
+  const bank={bpm:120,meter:4,layers:[{id:'one',audio:probe}],config:{
+    startFrame:0,endFrame:sr,sampleRate:sr,fadeBeats:1,quantize:'beat',states:[{gains:[{trackId:'one',gain:0}]},{gains:[]}]
+  }};
+  playGame(ctx,bank,0);
+  playGame(ctx,bank,.25);
+  const move=playGame(ctx,bank,1);
+  const data=(await ctx.startRendering()).getChannelData(0);
+  const boundary=Math.round(move.inSeconds*sr);
+  result.gridTransition=[boundary,data.findIndex(v=>v>0),data[boundary+12000],data[boundary+24000]];
   return result;
  });
  console.log(tests);
+ assert.deepEqual(tests.gridTransition.slice(0,2),[26400,26401]);
+ assert(Math.abs(tests.gridTransition[2]-.25)<1e-5&&Math.abs(tests.gridTransition[3]-.5)<1e-5);
  assert(tests.mono[1]===0&&tests.pre[1]>.005&&tests.post[1]===0);
  assert(Math.abs(tests.sub[1]/tests.base[1]-.25)<.001);
  assert(Math.abs(tests.parallel[1]/tests.base[1]-.625)<.001);
