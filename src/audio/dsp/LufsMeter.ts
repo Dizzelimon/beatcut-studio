@@ -34,7 +34,7 @@ class BiquadState {
   }
 }
 
-function makePreFilter(sr: number): BiquadState {
+export function makePreFilter(sr: number): BiquadState {
   // Stage 1: +4 dB high-shelf around 1681.97 Hz (pre-computed bilinear transform)
   const db = 3.999843853973347;
   const f0 = 1681.974450955533;
@@ -52,7 +52,7 @@ function makePreFilter(sr: number): BiquadState {
   );
 }
 
-function makeRlbFilter(sr: number): BiquadState {
+export function makeRlbFilter(sr: number): BiquadState {
   // Stage 2: Revised Low-frequency B-weighting high-pass (~38.13 Hz)
   const f0 = 38.13547087602444;
   const q = 0.5003270373238773;
@@ -67,7 +67,7 @@ function makeRlbFilter(sr: number): BiquadState {
   );
 }
 
-function energyToLufs(meanSquare: number): number {
+export function energyToLufs(meanSquare: number): number {
   if (meanSquare <= 1e-10) return -70;
   return Math.max(-70, -0.691 + 10 * Math.log10(meanSquare));
 }
