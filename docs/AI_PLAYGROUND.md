@@ -347,3 +347,28 @@ Example tool arguments in order
 All numeric comparisons use B minus A. Spectral deltas use a common integrated loudness with 1 dB true-peak headroom, attenuation only. Absolute levels remain unadjusted. A and B start at the same playback time without time stretching. Stereo width is the square root of the Side power fraction in percent. Correlation is normalized L/R cross power. Empty bands can have null deltas. Short-term LUFS uses 3 s windows at 0.5 s steps. Range is P95 minus P10 of 400 ms windows above the absolute gate. True peak uses 4× interpolation. These are engineering estimates. No broadcast certification is claimed.
 
 BPM may have half/double time ambiguity. Key confidence measures profile separation, not a probability. Bass and kick are low-frequency peaks in sustained and onset windows, not isolated stems. Section boundaries and possible drops use energy and timbre changes. Repetition compares bar-length spectral envelopes assuming 4/4. The plots use 10 ms peak ranges, 48 logarithmic spectral bins sampled at about 10 fps, short RMS and correlation. The PNG is intended for visual inspection. Use the numeric report for precision.
+
+## Stage 6 — Game Audio Studio (Windows)
+
+Read project, then game_audio for active layers and game settings. Loop Start is inclusive, Loop End is exclusive. One frame contains both channels. The saved frame offsets stay fixed when tempo changes. Changing sampleRate rescales any omitted boundary to preserve time. Choose 44100 or 48000 Hz. For beat boundaries use round(beat × 60 × sampleRate / bpm). Recheck the grid after changing BPM. An old project defaults to a single full state.
+
+Example for eight beats at 128 BPM and 48 kHz. Replace the revision with the current project revision before both writes.
+
+```json
+[
+  {"name":"set_game_audio","arguments":{"revision":10,"sampleRate":48000,"startFrame":0,"endFrame":180000,"tailSeconds":2,"smoothMs":5,"autoStates":true,"quantize":"beat","fadeBeats":1}},
+  {"name":"check_game_loop","arguments":{}},
+  {"name":"preview_game","arguments":{"state":0}},
+  {"name":"preview_game","arguments":{"intensity":0.65}},
+  {"name":"preview_game","arguments":{"stop":true}},
+  {"name":"export_game_audio","arguments":{"revision":11,"formats":["wav","ogg","flac"],"includeStems":true,"transitions":true}}
+]
+```
+
+- set_game_audio edits project settings in one undoable operation. autoStates replaces the list with three editable gain presets. To supply custom states, pass states instead. Each state has name and gains, e.g. `{"name":"Explore","gains":[{"trackId":"existing-id","gain":0.3}]}`. Omitted layers play at unity. Use gains from 0 to 1. Muted, non-soloed under solo, and out-of-range layers follow the stem export rules.
+- Each layer is a separate solo render with effects. Group processing and limiting therefore act per layer. One common attenuation leaves headroom for every state. State files sum the same layers used in preview. Avoid playing a premix and its stems simultaneously.
+- Tail folding adds the selected release and reverb tail modulo the loop length. Its last 10 ms taper out. Set tailSeconds to 0 to disable. Smoothing matches seam values and local slopes without removing frames. Set smoothMs to 0 to omit smoothing. check_game_loop reports original and processed channel steps, slope differences, RMS of adjacent differences and heuristic warnings. A smooth waveform does not ensure musical phrasing or gapless playback with every decoder.
+- preview_game starts phase-locked stems and changes gains on a shared clock. State indices start at zero. Intensity from 0 to 1 interpolates adjacent states. Quantization choices are now, beat, bar and loop. The grid restarts on wrap. Fades are limited to one cycle. Stop the preview when done.
+- export_game_audio uses a confirmation and a native ZIP picker. State and stem WAVs have an inclusive smpl end. FLAC and Vorbis carry LOOPSTART=0, LOOPEND and LOOPLENGTH in frames. Transition clips are one-shot forward bridges from each state to the next. Start them at loop phase zero instead of the current mix. Start the next state at frame zero after the bridge. Arbitrary state changes use the runtime gain matrix.
+- GameAudio.json maps files to states, layer gains, timing and transitions. Unity.json, Godot.json, Unreal.csv, FMOD.json and Wwise.json provide import data using the first selected format. Map these fields in your project or importer. Native engine projects, plug-ins and sound banks are not included. Verify decoder padding and import settings in the target engine.
+- Bounds: 128 frames to 300 seconds, up to 10 seconds of tails, 100 ms of smoothing, 8 states, 64 active layers and a 512 MiB estimated PCM budget. Reduce the region or layer count if necessary.

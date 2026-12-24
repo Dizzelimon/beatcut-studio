@@ -1,3 +1,4 @@
+import {cancelGame} from '../services/gameService';
 import { mergeProjectTracks } from '../shared/mergeProjectTracks';
 import { saveVersion } from '../services/projectService';
 import { create } from 'zustand';
@@ -32,6 +33,7 @@ const fresh = (): Session => ({ takes: [], log: [], board: [], locks: {}, histor
 export const room = create<Session>(fresh);
 const active = new Set<AbortController>();
 export function stopAll() {
+  cancelGame();
   for (const ac of active) ac.abort();
   room.getState().pending?.choose(false);
   AudioEngine.instance.stopPreview();

@@ -1,3 +1,4 @@
+import {stopGame} from '@audio/gamePlayer';
 import { AudioEngine } from '@audio/AudioEngine';
 import { Scheduler } from '@audio/Scheduler';
 import type { SchedulerHooks } from '@shared/types/audio';
@@ -119,11 +120,13 @@ export function initAudioRuntime(): void {
 }
 
 export async function transportPlay(): Promise<void> {
+  stopGame();
   const pos = useTransportStore.getState().positionBeat;
   await getScheduler().play(pos);
 }
 
 export function transportPause(): void {
+  stopGame();
   const s = getScheduler();
   s.pause();
   useTransportStore.getState().setPosition(s.getCurrentBeat());
@@ -136,6 +139,7 @@ export async function transportToggle(): Promise<void> {
 }
 
 export function transportStop(): void {
+  stopGame();
   getScheduler().stop();
   useTransportStore.getState().setPosition(0);
 }

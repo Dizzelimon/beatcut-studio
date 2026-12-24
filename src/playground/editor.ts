@@ -1,3 +1,4 @@
+import {checkGame,gameSettings,intensityStates,type GameSettings} from '../shared/gameAudio';
 import {changeBus,type Bus} from '../shared/mixer';
 import { createProjectStore, findClipInProject } from '@store/useProjectStore';
 import { createClipDefaults, createId } from '@shared/defaults';
@@ -156,6 +157,17 @@ export async function makeEdit(draft: Draft, r: Request, signal: AbortSignal) {
     case 'compress':
       s.updateTrackCompressor(tid, { enabled: true, ...props });
       break;
+    case 'set_game_audio':{
+      const {autoStates,...changes}=props;
+      if(autoStates&&changes.states)throw Error('Specify states or autoStates');
+      const old=gameSettings(p),c={...old,...changes} as GameSettings;
+      if(old.sampleRate!==c.sampleRate){
+        for(const k of ['startFrame','endFrame'] as const)if(changes[k]===undefined)c[k]=Math.round(old[k]*c.sampleRate/old.sampleRate);
+      }
+      if(autoStates)c.states=intensityStates(p,c);
+      s.setGameAudio(checkGame(c,p));
+      return c;
+    }
     case 'set_bus':{
       const {bus,...patch}=props;
       const m=changeBus(p.mixer,bus as TrackRoutingSettings['busGroup'],patch as Bus);

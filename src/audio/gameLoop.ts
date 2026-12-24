@@ -29,6 +29,16 @@ export function wrapChannel(data:Float32Array,frames:number,rate:number,smoothMs
     out[i]+=first*factor;
     out[frames-1-i]+=last*factor;
   }
+  if(width>2){
+    // Balance the two local slopes too, without shifting the loop or flattening a transient.
+    const delta=mid-(out[1]+out[frames-2])/2;
+    const spread=Math.min(8,width);
+    for(let i=1;i<spread;i++){
+      const over=delta*(.5+.5*Math.cos(Math.PI*(i-1)/(spread-1)));
+      out[i]+=over;
+      out[frames-1-i]+=over;
+    }
+  }
   return out;
 }
 type Layer={id:string;name:string;audio:AudioBuffer;before:ReturnType<typeof seam>[]};

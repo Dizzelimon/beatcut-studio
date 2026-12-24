@@ -326,6 +326,7 @@ export function Desk() {
     ['Синтезатор и Piano Roll', () => tabTo('instrument')],
     ['Микшер и EQ', () => tabTo('mixer')],
     ['Reference Studio', () => tabTo('reference')],
+    ['Game Audio Studio', () => tabTo('game')],
     ['Редактор клипа', () => tabTo('clip')],
     ['Jam Pads', () => tabTo('pads')],
     ['Бит-машина', () => tabTo('beat')],

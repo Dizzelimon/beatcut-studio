@@ -24,6 +24,16 @@ export async function execute(r: Request, signal: AbortSignal): Promise<unknown>
   if (projectTransitionInProgress()) throw Error('Project is switching; retry after the transition');
   const { project: p, session } = projects.getState();
   if(referenceTools.includes(name))return (await import('./reference')).referenceRequest(p,r,signal);
+  if(name==='game_audio'){
+    const {gameSettings,gameLayers}=await import('../shared/gameAudio');
+    const config=gameSettings(p);
+    return {config,bpm:p.bpm,beatsPerBar:p.timeSignature[0],layers:gameLayers(p,config).map(t=>({id:t.id,name:t.name}))};
+  }
+  if(name==='check_game_loop'||name==='preview_game'){
+    const game=await import('../services/gameService');
+    if(name==='preview_game'&&args.stop){game.cancelGame();return {stopped:true};}
+    return game.runGame(p,name==='preview_game'?'preview':'analyze',args,signal);
+  }
   if(name==='mixer'){
     const sampleRate=Number(args.sampleRate??44100),plan=latencyPlan(p.mixer,p.tracks,sampleRate);
     return {sampleRate,mono:!!p.mixer?.mono,reverbReturn:p.mixer?.reverbReturn??.65,delayReturn:p.mixer?.delayReturn??.55,

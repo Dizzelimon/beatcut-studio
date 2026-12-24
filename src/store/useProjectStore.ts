@@ -1,3 +1,4 @@
+import {checkGame} from '../shared/gameAudio';
 import {busNames,busPath} from '../shared/mixer';
 import { parseVisualizerScene, type VisualizerScene } from '@shared/visualizer';
 import { AudioEngine } from '@audio/AudioEngine';
@@ -172,6 +173,7 @@ function updateDefaultName(name: string): string {
 }
 
 function withProjectDefaults(project: Project): Project {
+  if(project.gameAudio!==undefined)checkGame(project.gameAudio);
   if(project.mixer)for(const id of busNames)busPath(project.mixer,id);
   const beatPatterns = project.beatPatterns?.length ? project.beatPatterns : [createDefaultBeatPattern()];
   const jamPads = project.jamPads?.length ? project.jamPads : createDefaultJamPads();

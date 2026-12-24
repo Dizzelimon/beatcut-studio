@@ -787,6 +787,17 @@ const dspFields={
 tools.push(
   tool('validate_dsp','Compile without sound or edits. Returns the validated program and cost per channel. Maximum cost 320.', 'read',
     {kind:pick('instrument','effect'),...dspFields},['kind','source']),
+  tool('game_audio','Read game loop config. Frame offsets are stereo sample positions at sampleRate. End is exclusive. State indices start at zero.','read'),
+  edit('set_game_audio','Edit adaptive loop and layers. Unspecified track gains are 1. autoStates replaces the list with three editable intensity levels.',{
+    startFrame:int(0,2147483647),endFrame:int(128,2147483647),sampleRate:int(44100,48000),
+    tailSeconds:num(0,10),smoothMs:num(0,100),fadeBeats:num(0,32),quantize:pick('now','beat','bar','loop'),autoStates:flag,
+    states:arr(obj({name:str(48),gains:arr(obj({trackId:id,gain:unit},['trackId','gain']),256)},['name','gains']),8)
+  },[]),
+  tool('check_game_loop','Render the configured layers, compare per-channel endpoint steps and slopes before/after wrap, inspect states.','read'),
+  tool('preview_game','Play local adaptive loop. Choose zero-based state or continuous intensity. Call with stop=true to stop.','control',{state:int(0,7),intensity:unit,stop:flag}),
+  tool('export_game_audio','Save ZIP of adaptive states, optional stems and adjacent transitions plus engine metadata. Defaults to all formats.', 'save',{
+    formats:arr(pick('wav','flac','ogg'),3),includeStems:flag,transitions:flag,revision:int(1,2147483647)
+  },['revision']),
   tool('mixer','Read buses, returns, sidechain sources, insert lanes and compensation in frames.', 'read',{sampleRate:int(8000,192000)}),
   edit('set_bus','Set group level, stereo width, parent or compression. Master has no parent. Time in ms.',
     {bus:pick('master','drums','bass','vocal','synth'),parent:pick('master','drums','bass','vocal','synth'),
@@ -802,7 +813,7 @@ tools.push(
     {trackId:id,clipId:id,...dspFields,enabled:flag,values:arr(obj({name:str(24),value:dialNumber},['name','value']),12)})
 );
 const batchNames = [
-  'set_bus','set_returns',
+  'set_game_audio','set_bus','set_returns',
   'create_dsp_instrument','create_dsp_effect','update_dsp_program',
   'create_instrument',
   'update_instrument',

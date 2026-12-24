@@ -76,3 +76,28 @@ test('Game archive validates output, sample boundaries, files, loop tags, FFmpeg
     if(ext!=='ogg')assert(raw.stdout.equals(wav.subarray(44)));
   }
 });
+
+import {useProjectStore as projects} from '../src/store/useProjectStore';
+import {execute,revision} from '../src/playground/run';
+import {layerGain} from '../src/audio/gamePlayer';
+test('Adaptive settings round trip through MCP, changing rate preserves time, undo and redo restore layers',async()=>{
+  projects.getState().newProject();
+  const original=projects.getState().project;
+  const trackId=original.tracks[0].id;
+  const set=(args:Record<string,unknown>)=>execute({name:'set_game_audio',client:'Codex',mode:'auto',id:'game',args:{revision:revision(),...args}},new AbortController().signal);
+  await assert.rejects(set({sampleRate:46000}));
+  await assert.rejects(set({states:[{name:'bad',gains:[{trackId:'missing',gain:.5}]}]}));
+  await set({states:[{name:'low',gains:[{trackId,gain:0}]},{name:'high',gains:[]}],startFrame:48000,endFrame:144000});
+  const first=projects.getState().project;
+  assert.equal(layerGain(first.gameAudio!,trackId,.35),.35);
+  await set({sampleRate:44100});
+  const next=projects.getState().project.gameAudio!;
+  assert.equal(next.startFrame,44100);
+  assert.equal(next.endFrame,132300);
+  projects.getState().undo();
+  assert.equal(projects.getState().project.gameAudio?.sampleRate,48000);
+  projects.getState().redo();
+  assert.deepEqual(projects.getState().project.gameAudio,next);
+  projects.getState().loadProject(JSON.parse(JSON.stringify(original)),null);
+  assert.equal(projects.getState().project.gameAudio,undefined);
+});

@@ -6,7 +6,7 @@ import { clamp, createId } from '@shared/defaults';
 
 export type TimelineTool = 'select' | 'scissors';
 export type LibraryTab = 'sounds' | 'beats' | 'pads' | 'effects';
-export type DrawerTab = 'clip' | 'mixer' | 'reference' | 'instrument' | 'forge' | 'beat' | 'pads' | 'enjoykin';
+export type DrawerTab = 'clip' | 'mixer' | 'reference' | 'game' | 'instrument' | 'forge' | 'beat' | 'pads' | 'enjoykin';
 export type ToastKind = 'error' | 'success' | 'info';
 export type ThemePreset = 'studio' | 'midnight' | 'graphite' | 'light';
 export type UiDensity = 'compact' | 'normal' | 'large';

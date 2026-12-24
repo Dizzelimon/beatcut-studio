@@ -7,6 +7,7 @@ import { soloStem } from '@audio/stems';
 import { portablePreset } from '../shared/instrumentPreset';
 import { bundleCurrentProject, exportProjectVideoMp4 } from '../services/projectService';
 export async function writeExport(p: Project, r: Request, signal: AbortSignal) {
+  if(r.name==='export_game_audio')return (await import('../services/gameService')).runGame(p,'export',r.args,signal);
   if(r.name==='load_reference'||r.name==='audio_visual')
     return (await import('./reference')).referenceRequest(p,r,signal);
   if (r.name === 'audio_excerpt') {
