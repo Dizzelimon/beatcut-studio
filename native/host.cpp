@@ -93,7 +93,11 @@ void openWindow(int width,int height){
   check(window,"Cannot create editor window");resize(width,height);
 }
 void pump(function<void()> idle) {
+  // Electron hides the console via STARTUPINFO. Its first ShowWindow can inherit SW_HIDE.
   ShowWindow(window,SW_SHOW);
+  if(!IsWindowVisible(window))ShowWindow(window,SW_SHOWNORMAL);
+  check(IsWindowVisible(window),"The plug-in window is hidden");
+  UpdateWindow(window);
   auto start=GetTickCount64();
   while(!closing){
     MSG msg;
