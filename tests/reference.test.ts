@@ -37,3 +37,13 @@ test('Stationary test pulses and a level step indicate tempo, low frequency, rep
   assert(a.sections.some(s=>s.drop&&Math.abs(s.start-6)<.7));
   assert(a.rangeDb>10);
 });
+test('Sustained low frequencies do not trigger kick or tempo, stereo correlation is frequency dependent',()=>{
+  const bass=probe(65,3),tone=probe(1000,3);
+  const a=inspectPCM(bass.map((v,i)=>tone[i]+v),bass.map((v,i)=>tone[i]-v),sr);
+  assert.equal(a.kickHz,null);
+  assert.equal(a.bpm,null);
+  assert.equal(a.eventsPerSecond,0);
+  assert(Math.abs(a.bassHz!-65)<6);
+  assert.equal(a.bands[1].correlation,-1);
+  assert.equal(a.bands[3].correlation,1);
+});

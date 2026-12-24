@@ -19,7 +19,17 @@ function tonal(chroma:number[]){
   const confidence=round(Math.min(1,Math.max(0,scores[0].score)*(scores[0].score-scores[1].score)*4));
   return {key:confidence>=.08?scores[0].name:null,keyConfidence:confidence};
 }
-function rhythm(flux:number[],duration:number){
+function rhythm(flux:number[],duration:number,levels:number[]){
+  // A 10 ms RMS window can beat against a low steady tone. Require a rise
+  // across longer windows as well, so phase alone cannot create a trigger.
+  const envelope=flux.slice();
+  const span=6;
+  for(let i=0;i<flux.length;i++){
+    if(i<span||i+span>levels.length){flux[i]=0;continue;}
+    const before=mean(levels.slice(i-span,i));
+    const after=mean(levels.slice(i,i+span));
+    if(after<before*1.22)flux[i]=0;
+  }
   const threshold=mean(flux)*1.5;
   const hits:number[]=[];
   for(let i=1;i<flux.length-1;i++){
@@ -28,7 +38,7 @@ function rhythm(flux:number[],duration:number){
     if(prev===undefined||i-prev>=7)hits.push(i);
     else if(flux[i]>flux[prev])hits[hits.length-1]=i;
   }
-  const bpm=hits.length>=3?pulse(flux,100,120)||null:null;
+  const bpm=hits.length>=3?pulse(envelope,100,120)||null:null;
   return {hits,bpm,eventsPerSecond:round(hits.length/duration)};
 }
 function spatial(l:number,r:number,cross:number){
@@ -77,7 +87,7 @@ export function inspectPCM(left:Float32Array,right:Float32Array,sr:number){
   if(duration<.4||duration>300.001||right.length!==length||sr<32000||sr>96000)throw Error('Expected 0.4–300 seconds of stereo PCM');
   const filters=[0,1].map(()=>{const a=makePreFilter(sr),b=makeRlbFilter(sr);return (x:number)=>b.process(a.process(x));});
   let ll=0,rr=0,lr=0,prev=0;
-  const weighted:number[]=[],flux:number[]=[],trace=[];
+  const weighted:number[]=[],flux:number[]=[],energy:number[]=[],trace=[];
   const block=Math.round(sr/100);
   for(let start=0;start<length;start+=block){
     let x=0,y=0,c=0,w=0,lo=1,hi=-1;
@@ -92,7 +102,7 @@ export function inspectPCM(left:Float32Array,right:Float32Array,sr:number){
     ll+=x;rr+=y;lr+=c;
     weighted.push(w/block);
     const level=Math.sqrt(rms);
-    flux.push(Math.max(0,level-prev));prev=level;
+    energy.push(rms);flux.push(Math.max(0,level-prev));prev=level;
     trace.push({lo,hi,rmsDb:round(db(rms)),correlation:spatial(x,y,c).correlation});
   }
   const windows:number[]=[],short:{time:number;lufs:number}[]=[];
@@ -106,7 +116,7 @@ export function inspectPCM(left:Float32Array,right:Float32Array,sr:number){
   const levels=windows.map(energyToLufs).sort((a,b)=>a-b);
   const percentile=(q:number)=>levels[Math.floor(levels.length*q)]??-70;
   const rmsDb=db((ll+rr)/(2*length)),truePeakDb=db(Math.max(peak4x(left),peak4x(right))**2);
-  const {hits,bpm,eventsPerSecond}=rhythm(flux,duration);
+  const {hits,bpm,eventsPerSecond}=rhythm(flux,duration,energy);
   const N=8192,real=new Float64Array(N),imag=new Float64Array(N);
   const hann=Float64Array.from(real,(_,i)=>.5-.5*Math.cos(2*Math.PI*i/(N-1)));
   const band=edges.slice(1).map(()=>({l:0,r:0,c:0}));
