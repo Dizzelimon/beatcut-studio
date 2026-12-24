@@ -1,3 +1,4 @@
+import {busNames,busPath} from '../shared/mixer';
 import { parseVisualizerScene, type VisualizerScene } from '@shared/visualizer';
 import { AudioEngine } from '@audio/AudioEngine';
 import { createDefaultBeatPattern, isBeatPattern } from '@audio/BeatMakerEngine';
@@ -65,6 +66,7 @@ interface ProjectState {
 
   setVisualizer: (scene: VisualizerScene, field?: string) => void;
   setProjectName: (name: string) => void;
+  setMixer: (mixer:NonNullable<Project['mixer']>)=>void;
   setMasterVolume: (volume: number) => void;
   setBpm: (bpm: number, adaptClips?: boolean) => void;
   setScale: (scale: MusicalScale) => void;
@@ -76,7 +78,7 @@ interface ProjectState {
   updateTrackEq: (trackId: string, patch: Partial<TrackEqSettings>) => void;
   updateTrackCompressor: (trackId: string, patch: Partial<TrackCompressorSettings>) => void;
   updateTrackRouting: (trackId: string, patch: Partial<TrackRoutingSettings>) => void;
-  setTrackAutomation: (trackId: string, param: AutomationParam, points: AutomationPoint[], enabled?: boolean) => void;
+  setTrackAutomation: (trackId: string, param: AutomationParam, points: AutomationPoint[], enabled?: boolean, links?: AutomationParam[]) => void;
 
   addTrackEffect: (trackId: string, presetId: string, intensity?: number) => string;
   updateTrackEffect: (
@@ -169,6 +171,7 @@ function updateDefaultName(name: string): string {
 }
 
 function withProjectDefaults(project: Project): Project {
+  if(project.mixer)for(const id of busNames)busPath(project.mixer,id);
   const beatPatterns = project.beatPatterns?.length ? project.beatPatterns : [createDefaultBeatPattern()];
   const jamPads = project.jamPads?.length ? project.jamPads : createDefaultJamPads();
   return {
@@ -322,6 +325,7 @@ export const createProjectStore = (isolated = false) => create<ProjectState>((se
 
     setVisualizer: (visualizer, field) => mutate((p) => p.visualizer === visualizer ? p : { ...p, visualizer }, field && `visualizer-${field}`),
     setProjectName: (name) => mutate((p) => (p.name === name ? p : { ...p, name }), 'project-name'),
+    setMixer: (mixer)=>mutate(p=>({...p,mixer}),'mixer'),
     setMasterVolume: (volume) => {
       const value = clamp(volume, 0, 1.5);
       mutate((p) => (value === (p.masterVolume ?? 1) ? p : { ...p, masterVolume: value }), 'master-volume');
@@ -416,7 +420,7 @@ export const createProjectStore = (isolated = false) => create<ProjectState>((se
         `track-routing-${trackId}`,
       ),
 
-    setTrackAutomation: (trackId, param, points, enabled = true) =>
+    setTrackAutomation: (trackId, param, points, enabled = true, links) =>
       mutate(
         (p) => ({
           ...p,
@@ -425,7 +429,7 @@ export const createProjectStore = (isolated = false) => create<ProjectState>((se
             const sorted = [...points].sort((a, b) => a.beat - b.beat);
             const lanes = [...(t.automation ?? [])];
             const idx = lanes.findIndex((l) => l.param === param);
-            const nextLane = { param, enabled, points: sorted };
+            const nextLane = { param, enabled, points: sorted,links:links??lanes[idx]?.links };
             if (idx >= 0) lanes[idx] = nextLane;
             else lanes.push(nextLane);
             return { ...t, automation: lanes };

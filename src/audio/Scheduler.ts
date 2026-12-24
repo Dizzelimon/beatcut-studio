@@ -1,3 +1,4 @@
+import {latencyPlan,sourceIds} from '../shared/mixer';
 import {prepareProgram} from './dsp/ProgramNode';
 import { prepareRack } from './dsp/TrackRack';
 import { prepareQuad } from './QuadEngine';
@@ -165,6 +166,7 @@ export class Scheduler {
     const project = this.getProject();
     this.beatsPerBar = project.timeSignature[0] || 4;
     this.bpm = project.bpm;
+    this.engine.sendBuses.configure(project.mixer);
     this.syncTrackChains(project.tracks);
 
     const trackIds = project.tracks.map((t) => t.id).join('|');
@@ -207,7 +209,9 @@ export class Scheduler {
       this.timer = null;
     }
     this.stopAllVoices();
-    for(const chain of this.chains.values())chain.rack.sync(0,this.engine.context.currentTime,this.bpm,true,false);
+    for(const chain of this.chains.values()){
+      chain.clearSchedule();chain.rack.sync(0,this.engine.context.currentTime,this.bpm,true,false);
+    }
     this.anchors = [];
   }
 
@@ -215,7 +219,9 @@ export class Scheduler {
     this.stopAllVoices();
     this.anchors = [{ time, beat }];
     this.cursorBeat = beat;
-    for(const chain of this.chains.values())chain.rack.sync(beat,time,this.bpm,true);
+    for(const chain of this.chains.values()){
+      chain.clearSchedule();chain.rack.sync(beat,time,this.bpm,true);
+    }
     this.schedulePartialsAt(beat, time);
     this.tick();
   }
@@ -304,13 +310,7 @@ export class Scheduler {
     const project = this.getProject();
     for (const track of project.tracks) {
       const chain = this.chains.get(track.id);
-      if (chain && track.automation?.some((l) => l.enabled && l.points.length > 0)) {
-        const subStep = 0.25;
-        const firstSub = Math.ceil((from - EPS) / subStep) * subStep;
-        for (let b = firstSub; b < to - EPS; b += subStep) {
-          chain.scheduleAutomationAt(track.automation, b, this.timeOfBeat(b, anchor));
-        }
-      }
+      chain?.scheduleRange(track.automation,from,to,b=>this.timeOfBeat(b,anchor));
       for (const clip of track.clips) {
         if (clip.muted) continue;
         if (clip.midiData && chain) {
@@ -346,19 +346,21 @@ export class Scheduler {
     }
     const ducks = new Map<string, number[]>();
     for (const track of project.tracks) {
-      const sourceId = track.routing?.sidechainSourceTrackId;
-      const amount = track.routing?.sidechainAmount ?? 0;
-      if (!sourceId || amount <= .02) continue;
-      const source = project.tracks.find((candidate) => candidate.id === sourceId);
-      if (!source || source.muted) continue;
-      let triggers = ducks.get(sourceId);
-      if (!triggers) {
-        triggers = triggerBeats(source, this.bpm, from, to);
-        ducks.set(sourceId, triggers);
+      const amount=track.routing?.sidechainAmount??0;
+      if(amount<.02)continue;
+      const events=new Set<number>();
+      for(const sourceId of sourceIds(track.routing)){
+        const source=project.tracks.find(t=>t.id===sourceId&&t!==track&&!t.muted);
+        if(!source)continue;
+        let triggers=ducks.get(sourceId);
+        if(!triggers){
+          triggers=triggerBeats(source,this.bpm,from,to);
+          ducks.set(sourceId,triggers);
+        }
+        for(const beat of triggers)events.add(beat);
       }
-      for (const beat of triggers) this.chains.get(track.id)?.scheduleSidechainDuck(this.timeOfBeat(beat, anchor), amount, this.bpm);
+      for(const beat of [...events].sort((a,b)=>a-b))this.chains.get(track.id)?.scheduleSidechainDuck(this.timeOfBeat(beat,anchor),amount,this.bpm);
     }
-
     this.hooks.onScheduleWindow?.({
       fromBeat: from,
       toBeat: to,
@@ -459,6 +461,7 @@ export class Scheduler {
 
   private syncTrackChains(tracks: Track[]): void {
     const ctx = this.engine.context;
+    const plan=latencyPlan(this.getProject().mixer,tracks,ctx.sampleRate);
     const anySolo = tracks.some((t) => t.solo);
     const alive = new Set<string>();
     const clips=new Set(tracks.flatMap(t=>t.clips.map(c=>c.id)));
@@ -472,6 +475,7 @@ export class Scheduler {
         this.chains.set(track.id, chain);
       }
       chain.setBpm(this.bpm);
+      chain.setAlignment(plan.forTrack(track));
       const insert=track.bypassProgramFX?undefined:track.programFX;
       if(track.dsp?.enabled===true||insert){
         const anchor=this.anchors.at(-1);

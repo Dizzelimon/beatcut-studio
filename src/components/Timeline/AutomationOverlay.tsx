@@ -7,6 +7,8 @@ export const AUTOMATION_META: Record<AutomationParam, { label: string; color: st
   volume: { label: 'Громкость', color: '#3DDC97', min: 0, max: 1.5, def: 1 },
   pan: { label: 'Панорама', color: '#38BDF8', min: -1, max: 1, def: 0 },
   filterCutoff: { label: 'Фильтр (LPF)', color: '#F59E0B', min: 0, max: 1, def: 1 },
+  delaySend:{label:'Delay Send',color:'#FBBF24',min:0,max:1,def:0},
+  parallelMix:{label:'FX A / B',color:'#FF738D',min:0,max:1,def:0},
   reverbSend: { label: 'Реверб (Send)', color: '#A855F7', min: 0, max: 1, def: 0 },
 };
 

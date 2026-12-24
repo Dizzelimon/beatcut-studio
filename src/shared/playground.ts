@@ -673,6 +673,7 @@ export const tools: Tool[] = [
       reverbSend: unit,
       delaySend: unit,
       sidechainSourceTrackId: id,
+      sidechainSources:arr(id,8),reverbPre:flag,delayPre:flag,parallelMix:unit,
       sidechainAmount: unit,
       filterCutoffHz: num(120, 20000),
     },
@@ -680,12 +681,13 @@ export const tools: Tool[] = [
   ),
   edit(
     'automate',
-    'Replace lane. Ranges: pan -1..1, volume 0..1.5, filterCutoff 120..20000 Hz, reverbSend 0..1.',
+    'Replace lane. Ranges: pan -1..1, volume 0..1.5, filterCutoff 120..20000 Hz, sends and parallelMix 0..1. Curve starts at point. Links map to full ranges, explicit lanes win.',
     {
       trackId: id,
-      param: pick('pan', 'volume', 'filterCutoff', 'reverbSend'),
+      param: pick('pan', 'volume', 'filterCutoff', 'reverbSend','delaySend','parallelMix'),
+      links:arr(pick('pan','volume','filterCutoff','reverbSend','delaySend','parallelMix'),5),
       enabled: flag,
-      points: arr(obj({ beat, value: num(-1, 20000) }, ['beat', 'value'])),
+      points: arr(obj({ beat, value: num(-1, 20000),curve:pick('linear','exponential','smooth','bezier'),c1:unit,c2:unit }, ['beat', 'value'])),
     },
     ['trackId', 'param', 'points'],
   ),
@@ -750,7 +752,7 @@ export const tools: Tool[] = [
 // The existing instrument model is a live MIDI clip with a patch. Reuse its exact validated parameter schema.
 const synthSchema = tools.find(t => t.name === 'synth')!.inputSchema.properties!;
 const { revision: _r, previewOnly: _p, takeName: _t, fromTakeId: _f, clipId: _c, ...patchFields } = synthSchema;
-const chain = arr(obj({ presetId: id, intensity: unit, enabled: flag }, ['presetId']), 32);
+const chain = arr(obj({ presetId: id, intensity: unit, enabled: flag,branch:pick('A','B') }, ['presetId']), 32);
 const renderFields = { format: pick('wav', 'mp3'), beat, beats: num(0.01, 100000), normalize: pick('off', 'peak', 'lufs14', 'truepeak'), ceilingDb:num(-12,0), limiterReleaseMs:num(10,1000), master: flag };
 tools.push(
   edit('create_instrument', 'Create a live editable instrument (MIDI clip), optionally with notes and a custom patch. Empty note list is allowed.', { trackId: id, name: str(), beat, bars: int(1, 256), notes, patch: obj(patchFields) }, ['trackId']),
@@ -772,6 +774,13 @@ const dspFields={
 tools.push(
   tool('validate_dsp','Compile without sound or edits. Returns the validated program and cost per channel. Maximum cost 320.', 'read',
     {kind:pick('instrument','effect'),...dspFields},['kind','source']),
+  tool('mixer','Read buses, returns, sidechain sources, insert lanes and compensation in frames.', 'read',{sampleRate:int(8000,192000)}),
+  edit('set_bus','Set group level, stereo width, parent or compression. Master has no parent. Time in ms.',
+    {bus:pick('master','drums','bass','vocal','synth'),parent:pick('master','drums','bass','vocal','synth'),
+    level:num(0,1.5),mute:flag,width:num(0,200),compress:flag,threshold:num(-80,0),ratio:num(1,20),attack:num(0,500),
+    release:num(5,1000),makeup:num(-18,18)},['bus']),
+  edit('set_returns','Set shared reverb/delay returns or mono downmix at master.',
+    {reverbReturn:num(0,1.5),delayReturn:num(0,1.5),mono:flag}),
   edit('create_dsp_instrument','Create a MIDI clip playing a programmable synth. ADSR and level remain editable via update_instrument.',
     {trackId:id,instrumentName:str(80),...dspFields,beat,bars:int(1,256),notes},['trackId','instrumentName','source']),
   edit('create_dsp_effect','Set the programmable stereo insert after track_dsp. One per track. Read via inspect.',
@@ -780,6 +789,7 @@ tools.push(
     {trackId:id,clipId:id,...dspFields,enabled:flag,values:arr(obj({name:str(24),value:dialNumber},['name','value']),12)})
 );
 const batchNames = [
+  'set_bus','set_returns',
   'create_dsp_instrument','create_dsp_effect','update_dsp_program',
   'create_instrument',
   'update_instrument',

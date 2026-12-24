@@ -1,3 +1,4 @@
+import {busNames,busSettings,latencyPlan,sourceIds} from '../shared/mixer';
 import {buildProgram,type ProgramKind} from '@shared/dspProgram';
 import { rackValues } from '@shared/trackDSP';
 import { quadDefaults } from '@shared/quad';
@@ -22,6 +23,12 @@ export async function execute(r: Request, signal: AbortSignal): Promise<unknown>
   signal.throwIfAborted();
   if (projectTransitionInProgress()) throw Error('Project is switching; retry after the transition');
   const { project: p, session } = projects.getState();
+  if(name==='mixer'){
+    const sampleRate=Number(args.sampleRate??44100),plan=latencyPlan(p.mixer,p.tracks,sampleRate);
+    return {sampleRate,mono:!!p.mixer?.mono,reverbReturn:p.mixer?.reverbReturn??.65,delayReturn:p.mixer?.delayReturn??.55,
+      buses:Object.fromEntries(busNames.map(k=>[k,busSettings(p.mixer,k)])),
+      tracks:p.tracks.map(t=>({id:t.id,name:t.name,routing:t.routing,sidechains:sourceIds(t.routing),effects:t.effects,alignment:plan.forTrack(t)}))};
+  }
   if(name==='validate_dsp')return buildProgram(args,args.kind as ProgramKind);
   if (name === 'project_versions') return projectVersions(Number(args.offset ?? 0));
   if (name === 'get_instrument_parameters') {

@@ -1,3 +1,5 @@
+import {createBusMixer,setValue} from './dsp/BusMixer';
+import type {Mixer} from '../shared/mixer';
 import { VISUAL_FFT } from '../visualizer/audio';
 import { RealtimeLufsMeter, type LufsReading } from './dsp/LufsMeter';
 import {prepareProgram} from './dsp/ProgramNode';
@@ -8,6 +10,7 @@ export interface SendAndGroupBuses {
   reverbSend: GainNode;
   delaySend: GainNode;
   groups: Record<TrackBusGroup, GainNode>;
+  configure:(mixer?:Mixer)=>void;
   dispose: () => void;
 }
 
@@ -15,12 +18,13 @@ function makeSendImpulse(ctx: BaseAudioContext): AudioBuffer {
   const sr = ctx.sampleRate;
   const len = Math.floor(sr * 2.2);
   const buf = ctx.createBuffer(2, len, sr);
+  let seed=3819;
   for (let c = 0; c < 2; c++) {
     const d = buf.getChannelData(c);
     let lp = 0;
     for (let i = 0; i < len; i++) {
       const env = Math.pow(1 - i / len, 2.7);
-      lp = lp * 0.65 + (Math.random() * 2 - 1) * 0.35;
+      lp = lp * 0.65 + ((seed=Math.imul(seed,1664525)+1013904223|0)/2147483648) * 0.35;
       d[i] = lp * env;
     }
   }
@@ -28,18 +32,8 @@ function makeSendImpulse(ctx: BaseAudioContext): AudioBuffer {
 }
 
 export function createSendAndGroupBuses(ctx: BaseAudioContext, masterInput: AudioNode): SendAndGroupBuses {
-  const groups: Record<TrackBusGroup, GainNode> = {
-    master: ctx.createGain(),
-    drums: ctx.createGain(),
-    bass: ctx.createGain(),
-    vocal: ctx.createGain(),
-    synth: ctx.createGain(),
-  };
-  for (const g of Object.values(groups)) {
-    g.gain.value = 1;
-    g.connect(masterInput);
-  }
-
+  const mixer=createBusMixer(ctx,masterInput),groups=mixer.groups;
+  let previous:Mixer|undefined;
   // Shared Send Reverb
   const reverbSend = ctx.createGain();
   reverbSend.gain.value = 1;
@@ -49,7 +43,7 @@ export function createSendAndGroupBuses(ctx: BaseAudioContext, masterInput: Audi
   revOut.gain.value = 0.65;
   reverbSend.connect(convolver);
   convolver.connect(revOut);
-  revOut.connect(masterInput);
+  revOut.connect(groups.master);
 
   // Shared Send Delay (stereo feedback)
   const delaySend = ctx.createGain();
@@ -68,14 +62,21 @@ export function createSendAndGroupBuses(ctx: BaseAudioContext, masterInput: Audi
   delayLp.connect(fb);
   fb.connect(delayNode);
   delayLp.connect(delayOut);
-  delayOut.connect(masterInput);
+  delayOut.connect(groups.master);
 
   return {
     reverbSend,
     delaySend,
     groups,
+    configure(m){
+      if(m===previous)return;
+      mixer.apply(m);previous=m;
+      const level=(v:unknown,def:number)=>typeof v==='number'&&Number.isFinite(v)?Math.max(0,Math.min(1.5,v)):def;
+      setValue(ctx,revOut.gain,level(m?.reverbReturn,.65));
+      setValue(ctx,delayOut.gain,level(m?.delayReturn,.55));
+    },
     dispose: () => {
-      for (const g of Object.values(groups)) g.disconnect();
+      mixer.dispose();
       reverbSend.disconnect();
       convolver.disconnect();
       revOut.disconnect();

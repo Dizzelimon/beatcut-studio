@@ -1,3 +1,4 @@
+import {latencyPlan,sourceIds} from '../shared/mixer';
 import {prepareProgram} from './dsp/ProgramNode';
 import { prepareRack } from './dsp/TrackRack';
 import { limitTruePeak } from './dsp/TruePeak';
@@ -141,9 +142,12 @@ export async function renderProjectToBuffer(
   bus.output.gain.value = project.masterVolume ?? 1;
   const sendBuses = createSendAndGroupBuses(ctx, bus.input);
 
+  sendBuses.configure(project.mixer);
+  const alignment=latencyPlan(project.mixer,project.tracks,sr);
   for (const track of audibleTracks) {
     const chain = new EffectChain(ctx, bus.input);
     chain.connectSendBuses(sendBuses);
+    chain.setAlignment(alignment.forTrack(track));
     chain.setBpm(project.bpm);
     chain.rack.sync(rangeStart,0,project.bpm);
     chain.rack.program.set(track.bypassProgramFX?undefined:track.programFX,project.bpm);
@@ -155,23 +159,15 @@ export async function renderProjectToBuffer(
     chain.setRouting(track.routing, true);
     chain.setEffects(track.effects);
 
-    // Offline automation curve scheduling
-    if (track.automation?.some((l) => l.enabled && l.points.length > 0)) {
-      for (let b = rangeStart; b <= endBeat; b += 0.25) {
-        chain.scheduleAutomationAt(track.automation, b, (b - rangeStart) * spb);
+    chain.scheduleRange(track.automation,rangeStart,endBeat,b=>(b-rangeStart)*spb);
+    const amount=track.routing?.sidechainAmount??0;
+    if(amount>=.02){
+      const events=new Set<number>();
+      for(const sourceId of sourceIds(track.routing)){
+        const src=project.tracks.find(t=>t.id===sourceId&&t!==track&&!t.muted);
+        if(src)for(const beat of triggerBeats(src,project.bpm,rangeStart,endBeat))events.add(beat);
       }
-    }
-
-    // Offline sidechain ducking
-    const scSrc = track.routing?.sidechainSourceTrackId;
-    const scAmt = track.routing?.sidechainAmount ?? 0;
-    if (scSrc && scAmt > 0.02) {
-      const srcTrack = project.tracks.find((t) => t.id === scSrc);
-      if (srcTrack && !srcTrack.muted) {
-        for (const beat of triggerBeats(srcTrack, project.bpm, rangeStart, endBeat)) {
-          chain.scheduleSidechainDuck((beat - rangeStart) * spb, scAmt, project.bpm);
-        }
-      }
+      for(const beat of [...events].sort((a,b)=>a-b))chain.scheduleSidechainDuck((beat-rangeStart)*spb,amount,project.bpm);
     }
 
     for (const clip of track.clips) {

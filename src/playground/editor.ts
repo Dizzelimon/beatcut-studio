@@ -1,3 +1,4 @@
+import {changeBus,type Bus} from '../shared/mixer';
 import { createProjectStore, findClipInProject } from '@store/useProjectStore';
 import { createClipDefaults, createId } from '@shared/defaults';
 import type {
@@ -63,9 +64,9 @@ export async function makeEdit(draft: Draft, r: Request, signal: AbortSignal) {
     case 'create_effect_chain':
     case 'update_effect_chain': {
       const track = required(t, 'trackId');
-      const list = (props.effects as { presetId: string; intensity?: number; enabled?: boolean }[]).map(input => {
+      const list = (props.effects as { presetId: string; intensity?: number; enabled?: boolean;branch?:'A'|'B' }[]).map(input => {
         const preset = required(EFFECT_PRESETS.find(f => f.id === input.presetId), 'presetId');
-        return { id: createId('fx'), presetId: preset.id, intensity: input.intensity ?? preset.defaultIntensity, enabled: input.enabled !== false };
+        return { id: createId('fx'), presetId: preset.id, ...(input.branch?{branch:input.branch}:{}), intensity: input.intensity ?? preset.defaultIntensity, enabled: input.enabled !== false };
       });
       if (r.name === 'create_effect_chain' && !list.length) throw Error('Specify at least one effect');
       const effects = r.name === 'create_effect_chain' ? [...track.effects, ...list] : list;
@@ -146,6 +147,17 @@ export async function makeEdit(draft: Draft, r: Request, signal: AbortSignal) {
     case 'compress':
       s.updateTrackCompressor(tid, { enabled: true, ...props });
       break;
+    case 'set_bus':{
+      const {bus,...patch}=props;
+      const m=changeBus(p.mixer,bus as TrackRoutingSettings['busGroup'],patch as Bus);
+      s.setMixer(m);return {bus};
+    }
+    case 'set_returns':{
+      const {mono,reverbReturn,delayReturn}=props;
+      s.setMixer({...p.mixer,...(typeof mono==='boolean'?{mono}:{}),...(typeof delayReturn==='number'?{delayReturn}:{}),
+        ...(typeof reverbReturn==='number'?{reverbReturn}:{})});
+      break;
+    }
     case 'route': {
       const routing = props as Partial<TrackRoutingSettings>;
       if (routing.sidechainSourceTrackId !== undefined) {
@@ -156,15 +168,21 @@ export async function makeEdit(draft: Draft, r: Request, signal: AbortSignal) {
           );
         routing.sidechainSourceTrackId = routing.sidechainSourceTrackId || null;
       }
+      if(routing.sidechainSources){
+        for(const source of routing.sidechainSources)required(p.tracks.find(x=>x.id===source&&x!==t),'sidechainSources');
+        routing.sidechainSources=[...new Set(routing.sidechainSources)];
+      }
       s.updateTrackRouting(tid, routing);
       break;
     }
     case 'automate': {
       const param = props.param as AutomationParam,
         points = props.points as AutomationPoint[];
-      const [lo, hi] = { pan: [-1, 1], volume: [0, 1.5], filterCutoff: [120, 20000], reverbSend: [0, 1] }[param];
+      const [lo, hi] = { pan: [-1, 1], volume: [0, 1.5], filterCutoff: [120, 20000], reverbSend: [0, 1],delaySend:[0,1],parallelMix:[0,1] }[param];
       if (points.some((x) => x.value < lo || x.value > hi)) throw Error('Значение вне диапазона ' + lo + '…' + hi);
-      s.setTrackAutomation(tid, param, points, props.enabled !== false);
+      const links=props.links as AutomationParam[]|undefined;
+      if(links&&(links.includes(param)||new Set(links).size!==links.length))throw Error('Invalid automation links');
+      s.setTrackAutomation(tid, param, points, props.enabled !== false,links);
       break;
     }
     case 'effect': {

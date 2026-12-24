@@ -1,4 +1,4 @@
-import type { AutomationPoint, TrackAutomationLane, TrackCompressorSettings, TrackEffect, TrackEqSettings, TrackRoutingSettings } from '@shared/types/project';
+import type { TrackAutomationLane, TrackCompressorSettings, TrackEffect, TrackEqSettings, TrackRoutingSettings } from '@shared/types/project';
 import type { SendAndGroupBuses } from '../AudioEngine';
 import { TrackRack } from './TrackRack';
 import { TrackChannelStrip } from './ParametricEq';
@@ -24,26 +24,19 @@ export function hasEffectPreset(presetId: string): boolean {
   return factories.has(presetId);
 }
 
-export function evaluateAutomationAtBeat(points: AutomationPoint[], beat: number): number | null {
-  if (!points || points.length === 0) return null;
-  if (points.length === 1) return points[0].value;
-  if (beat <= points[0].beat) return points[0].value;
-  const last = points[points.length - 1];
-  if (beat >= last.beat) return last.value;
-  for (let i = 0; i < points.length - 1; i++) {
-    const a = points[i];
-    const b = points[i + 1];
-    if (beat >= a.beat && beat <= b.beat) {
-      const span = b.beat - a.beat;
-      const t = span > 1e-6 ? (beat - a.beat) / span : 0;
-      return a.value + (b.value - a.value) * t;
-    }
-  }
-  return last.value;
-}
+export {evaluateAutomationAtBeat} from '../../shared/mixer';
+import {automationBeats,laneValues,cutoffHz} from '../../shared/mixer';
 
 export class EffectChain {
   readonly input: GainNode;
+  private readonly fader:GainNode;
+  private readonly pre:GainNode;
+  private readonly lines:GainNode[];
+  private readonly compensated:DelayNode;
+  private readonly post:DelayNode;
+  private readonly early:DelayNode;
+  private sends=[false,false];
+  private branchB=new Set<string>();
   private readonly strip: TrackChannelStrip;
   readonly rack:TrackRack;
   private readonly filter: BiquadFilterNode;
@@ -89,6 +82,13 @@ export class EffectChain {
     withMeter = false,
   ) {
     this.input = ctx.createGain();
+    this.fader=ctx.createGain();
+    this.pre=ctx.createGain();
+    this.lines=[ctx.createGain(),ctx.createGain()];
+    this.lines[1].gain.value=0;
+    this.compensated=ctx.createDelay(.1);
+    this.post=ctx.createDelay(.1);
+    this.early=ctx.createDelay(.1);
     this.strip = new TrackChannelStrip(ctx);
     this.filter = ctx.createBiquadFilter();
     this.filter.type = 'lowpass';
@@ -104,24 +104,28 @@ export class EffectChain {
     this.delaySendGain.gain.value = 0;
     this.currentDestination = destination;
 
-    this.input.connect(this.strip.input);
+    this.input.connect(this.fader).connect(this.strip.input);
+    this.input.connect(this.pre).connect(this.early);
     this.rack=new TrackRack(ctx);
     this.strip.output.connect(this.rack.input);
-    this.rack.output.connect(this.filter);
+    this.rack.output.connect(this.lines[0]);
+    for(const line of this.lines)line.connect(this.filter);
     this.filter.connect(this.sidechainGain);
     this.sidechainGain.connect(this.panner);
     this.panner.connect(this.out);
-    this.out.connect(this.reverbSendGain);
-    this.out.connect(this.delaySendGain);
+    this.out.connect(this.post);
+    this.post.connect(this.reverbSendGain);
+    this.post.connect(this.delaySendGain);
+    this.compensated.connect(destination);
 
     if (withMeter && (typeof OfflineAudioContext === 'undefined' || !(ctx instanceof OfflineAudioContext))) {
       this.analyser = ctx.createAnalyser();
       this.analyser.fftSize = 256;
       this.meterSamples = new Float32Array(this.analyser.fftSize);
       this.out.connect(this.analyser);
-      this.analyser.connect(destination);
+      this.analyser.connect(this.compensated);
     } else {
-      this.out.connect(destination);
+      this.out.connect(this.compensated);
     }
   }
 
@@ -146,8 +150,8 @@ export class EffectChain {
 
   setVolume(volume: number, immediate = false): void {
     const v = Math.min(1.5, Math.max(0, volume));
-    if (immediate) this.input.gain.value = v;
-    else this.input.gain.setTargetAtTime(v, this.ctx.currentTime, 0.015);
+    if (immediate) this.fader.gain.value = v;
+    else this.fader.gain.setTargetAtTime(v, this.ctx.currentTime, 0.015);
   }
 
   setPan(pan: number, immediate = false): void {
@@ -158,6 +162,8 @@ export class EffectChain {
 
   setAudible(audible: boolean, immediate = false): void {
     const v = audible ? 1 : 0;
+    if(immediate)this.pre.gain.value=v;
+    else this.pre.gain.setTargetAtTime(v,this.ctx.currentTime,.01);
     if (immediate) this.out.gain.value = v;
     else this.out.gain.setTargetAtTime(v, this.ctx.currentTime, 0.01);
   }
@@ -205,6 +211,7 @@ export class EffectChain {
       }
     }
     for (const effect of effects) this.applyEffectPreset(effect);
+    this.branchB=new Set(effects.filter(e=>e.branch==='B').map(e=>e.id));
     this.order = effects.filter((e) => this.processors.has(e.id)).map((e) => e.id);
     this.rebuild();
   }
@@ -212,15 +219,16 @@ export class EffectChain {
   rebuild(): void {
     this.rack.output.disconnect();
     for (const entry of this.processors.values()) entry.processor.output.disconnect();
-    let prev: AudioNode = this.rack.output;
+    const prev:AudioNode[]=[this.rack.output,this.rack.output];
     for (const id of this.order) {
       const entry = this.processors.get(id);
       if (!entry) continue;
-      prev.connect(entry.processor.input);
-      prev = entry.processor.output;
+      const side=this.branchB.has(id)?1:0;
+      prev[side].connect(entry.processor.input);
+      prev[side]=entry.processor.output;
     }
     // Inserts must feed the cutoff and sidechain before panning, even for an empty rack.
-    prev.connect(this.filter);
+    prev.forEach((node,i)=>node.connect(this.lines[i]));
   }
 
   connectSendBuses(buses: SendAndGroupBuses): void {
@@ -232,7 +240,26 @@ export class EffectChain {
     this.delaySendGain.connect(buses.delaySend);
   }
 
+  setAlignment(frames:{main:number;send:number;pre:number}){
+    for(const [node,n] of [[this.compensated,frames.main],[this.post,frames.send],[this.early,frames.pre]] as const){
+      const delay=n/this.ctx.sampleRate;
+      if(node.delayTime.value!==delay)node.delayTime.value=delay;
+    }
+  }
+
   setRouting(routing?: TrackRoutingSettings, immediate = false): void {
+    const mix=Math.max(0,Math.min(1,routing?.parallelMix??0));
+    this.lines.forEach((line,i)=>{
+      if(immediate)line.gain.value=i?mix:1-mix;
+      else line.gain.setTargetAtTime(i?mix:1-mix,this.ctx.currentTime,.015);
+    });
+    [this.reverbSendGain,this.delaySendGain].forEach((gain,i)=>{
+      const pre=!!(i?routing?.delayPre:routing?.reverbPre);
+      if(this.sends[i]===pre)return;
+      (pre?this.post:this.early).disconnect(gain);
+      (pre?this.early:this.post).connect(gain);
+      this.sends[i]=pre;
+    });
     const rev = Math.min(1, Math.max(0, routing?.reverbSend ?? 0));
     const del = Math.min(1, Math.max(0, routing?.delaySend ?? 0));
     const cutoff = Math.min(20000, Math.max(120, routing?.filterCutoffHz ?? 20000));
@@ -250,7 +277,7 @@ export class EffectChain {
       const group = routing?.busGroup ?? 'master';
       const target = this.sendBuses.groups[group] ?? this.sendBuses.groups.master;
       if (target !== this.currentDestination) {
-        const outputNode = this.analyser ?? this.out;
+        const outputNode = this.compensated;
         try {
           outputNode.disconnect(this.currentDestination);
         } catch {
@@ -275,23 +302,33 @@ export class EffectChain {
     this.sidechainGain.gain.exponentialRampToValueAtTime(1, t + release);
   }
 
-  scheduleAutomationAt(lanes: TrackAutomationLane[] | undefined, beat: number, whenSec: number): void {
-    if (!lanes || lanes.length === 0) return;
-    const t = Math.max(this.ctx.currentTime, whenSec);
-    for (const lane of lanes) {
-      if (!lane.enabled || lane.points.length === 0) continue;
-      const val = evaluateAutomationAtBeat(lane.points, beat);
-      if (val === null) continue;
-      if (lane.param === 'volume') {
-        this.input.gain.linearRampToValueAtTime(Math.min(1.5, Math.max(0, val)), t);
-      } else if (lane.param === 'pan') {
-        this.panner.pan.linearRampToValueAtTime(Math.min(1, Math.max(-1, val)), t);
-      } else if (lane.param === 'filterCutoff') {
-        // Normalized 0..1 -> exponential 150..20000 Hz
-        const hz = 150 * Math.pow(20000 / 150, Math.min(1, Math.max(0, val)));
-        this.filter.frequency.exponentialRampToValueAtTime(hz, t);
-      } else if (lane.param === 'reverbSend') {
-        this.reverbSendGain.gain.linearRampToValueAtTime(Math.min(1, Math.max(0, val)), t);
+  clearSchedule(){
+    const now=this.ctx.currentTime;
+    for(const p of [this.fader.gain,this.panner.pan,this.filter.frequency,this.reverbSendGain.gain,this.delaySendGain.gain,
+      this.sidechainGain.gain,...this.lines.map(g=>g.gain)])p.cancelScheduledValues(now);
+    this.sidechainGain.gain.setValueAtTime(1,now);
+  }
+  scheduleRange(lanes:TrackAutomationLane[]|undefined,from:number,to:number,time:(beat:number)=>number){
+    if(!lanes?.some(l=>l.enabled&&l.points.length))return;
+    for(const beat of automationBeats(lanes,from,to))this.scheduleAutomationAt(lanes,beat,time(beat),beat===from);
+  }
+  scheduleAutomationAt(lanes:TrackAutomationLane[]|undefined,beat:number,whenSec:number,first=false){
+    if(!lanes)return;
+    const t=Math.max(this.ctx.currentTime,whenSec);
+    const ramp=(p:AudioParam,v:number,exp=false)=>{
+      if(first)p.setValueAtTime(v,t);
+      else if(exp)p.exponentialRampToValueAtTime(v,t);
+      else p.linearRampToValueAtTime(v,t);
+    };
+    for(const [param,value] of laneValues(lanes,beat)){
+      const u=Math.max(0,Math.min(1,value));
+      switch(param){
+        case 'volume':ramp(this.fader.gain,Math.max(0,Math.min(1.5,value)));break;
+        case 'pan':ramp(this.panner.pan,Math.max(-1,Math.min(1,value)));break;
+        case 'filterCutoff':ramp(this.filter.frequency,cutoffHz(value),true);break;
+        case 'delaySend':ramp(this.delaySendGain.gain,u);break;
+        case 'reverbSend':ramp(this.reverbSendGain.gain,u);break;
+        case 'parallelMix':ramp(this.lines[0].gain,1-u);ramp(this.lines[1].gain,u);break;
       }
     }
   }
@@ -299,6 +336,7 @@ export class EffectChain {
   dispose(): void {
     for (const entry of this.processors.values()) entry.processor.dispose();
     this.processors.clear();
+    for(const n of [this.fader,this.pre,this.compensated,this.post,this.early,...this.lines])n.disconnect();
     this.input.disconnect();
     this.strip.dispose();
     this.rack.dispose();

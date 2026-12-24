@@ -88,7 +88,7 @@ export function initAudioRuntime(): void {
     if (state.project.masterVolume !== prev.project.masterVolume) {
       AudioEngine.instance.setMasterVolume(state.project.masterVolume ?? 1);
     }
-    if (state.project.tracks !== prev.project.tracks || state.project.bpm !== prev.project.bpm ||
+    if (state.project.mixer !== prev.project.mixer || state.project.tracks !== prev.project.tracks || state.project.bpm !== prev.project.bpm ||
         state.project.timeSignature !== prev.project.timeSignature) {
       getScheduler().syncProject();
     }

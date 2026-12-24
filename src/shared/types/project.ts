@@ -52,9 +52,13 @@ export interface ClipVideoSettings {
 
 export type TrackBusGroup = 'master' | 'drums' | 'bass' | 'vocal' | 'synth';
 
-export type AutomationParam = 'volume' | 'pan' | 'filterCutoff' | 'reverbSend';
+export type AutomationParam = 'volume' | 'pan' | 'filterCutoff' | 'reverbSend' | 'delaySend' | 'parallelMix';
 
+export type CurveShape='linear'|'exponential'|'smooth'|'bezier';
 export interface AutomationPoint {
+  curve?:CurveShape;
+  c1?:number;
+  c2?:number;
   beat: number;
   value: number;
 }
@@ -63,6 +67,7 @@ export interface TrackAutomationLane {
   param: AutomationParam;
   enabled: boolean;
   points: AutomationPoint[];
+  links?: AutomationParam[];
 }
 
 export interface TrackRoutingSettings {
@@ -70,6 +75,10 @@ export interface TrackRoutingSettings {
   reverbSend: number; // 0..1
   delaySend: number; // 0..1
   sidechainSourceTrackId?: string | null;
+  sidechainSources?:string[];
+  reverbPre?:boolean;
+  delayPre?:boolean;
+  parallelMix?:number;
   sidechainAmount?: number; // 0..1
   filterCutoffHz?: number; // 120..20000
 }
@@ -118,6 +127,7 @@ export interface MediaAsset {
 }
 
 export interface TrackEffect {
+  branch?:'A'|'B';
   id: string;
   presetId: string;
   enabled: boolean;
@@ -249,6 +259,7 @@ export interface Project {
   version: number;
   bpm: number;
   masterVolume?: number;
+  mixer?:import('../mixer').Mixer;
   visualizer?: VisualizerScene;
   timeSignature: [number, number];
   musicalScale: MusicalScale;
