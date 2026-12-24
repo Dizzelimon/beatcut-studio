@@ -415,6 +415,7 @@ async function run() {
   await require('./check-program.cjs')({call,edit,confirm,dialog,work,report,project,js,waitFor});
   await require('./check-reference.cjs')({call,rpc,edit,confirm,dialog,work,report,project,js,waitFor});
   await require('./check-game.cjs')({call,edit,confirm,dialog,work,report,project,js,waitFor});
+  if(process.env.GITHUB_ACTIONS==='true')await require('./check-plugins.cjs')({call,edit,confirm,dialog,work,report,project});
   await studio('configure', false, 'observer');
   assert(!(await studio('state')).running);
   report.push(

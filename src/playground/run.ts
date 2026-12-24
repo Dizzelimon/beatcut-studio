@@ -24,6 +24,13 @@ export async function execute(r: Request, signal: AbortSignal): Promise<unknown>
   if (projectTransitionInProgress()) throw Error('Project is switching; retry after the transition');
   const { project: p, session } = projects.getState();
   if(referenceTools.includes(name))return (await import('./reference')).referenceRequest(p,r,signal);
+  if(name==='scan_plugins')return window.bcut.studio.plugins({action:'scan',choose:args.choose===true});
+  if(name==='plugin_parameters'){
+    const fx=required(p.tracks.find(t=>t.id===args.trackId)?.nativeFX,'VST3 / CLAP');
+    const start=Number(args.offset??0);
+    return {name:fx.name,format:fx.format,pluginId:fx.id,total:fx.params.length,
+      hasState:!!(fx.state.component||fx.state.controller),params:fx.params.slice(start,start+100)};
+  }
   if(name==='game_audio'){
     const {gameSettings,gameLayers}=await import('../shared/gameAudio');
     const config=gameSettings(p);
@@ -107,11 +114,11 @@ export async function execute(r: Request, signal: AbortSignal): Promise<unknown>
         n = Number(args.offset ?? 0);
       return { ...c, midiData: c.midiData && { ...c.midiData, notes: c.midiData.notes.slice(n, n + 256) } };
     }
-    const { clips, ...track } = required(
+    const { clips, nativeFX, ...track } = required(
       p.tracks.find((t) => t.id === args.trackId),
       'trackId',
     );
-    return { ...track, count: clips.length, effectiveDSP:rackValues(track.dsp) };
+    return { ...track, nativeFX:nativeFX&&{name:nativeFX.name,format:nativeFX.format,id:nativeFX.id}, count: clips.length, effectiveDSP:rackValues(track.dsp) };
   }
   if (name === 'project')
     return {

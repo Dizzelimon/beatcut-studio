@@ -36,7 +36,7 @@ import type {
   TrackType,
 } from '@shared/types/project';
 
-export type TrackPatch = Partial<Pick<Track, 'name' | 'volume' | 'pan' | 'muted' | 'solo' | 'locked' | 'color' | 'effects' | 'programFX' | 'bypassProgramFX' | 'dsp' | 'eq' | 'compressor' | 'routing' | 'automation'>>;
+export type TrackPatch = Partial<Pick<Track, 'name' | 'volume' | 'pan' | 'muted' | 'solo' | 'locked' | 'color' | 'effects' | 'nativeFX' | 'programFX' | 'bypassProgramFX' | 'dsp' | 'eq' | 'compressor' | 'routing' | 'automation'>>;
 export type ClipPatch = Partial<Omit<AudioClip, 'id' | 'assetId'>>;
 export interface ClipMove {
   clipId: string;

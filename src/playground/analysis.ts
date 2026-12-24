@@ -1,3 +1,4 @@
+import {sourceIds} from "../shared/mixer";
 import type { Project, Track } from '@shared/types/project';
 import { audiblePitches, midiWindow } from '@audio/midiWindow';
 import { clamp } from '@shared/defaults';
@@ -152,7 +153,7 @@ export async function freeze(d: Draft, r: Request, signal: AbortSignal) {
   }
   if (!t.clips.length || t.frozenSource || p.tracks.some((x) => x.frozenSource?.id === t.id) || t.muted)
     throw Error('Выбери активную исходную дорожку со звуком');
-  if (t.routing?.sidechainSourceTrackId || p.tracks.some((x) => x.routing?.sidechainSourceTrackId === t.id))
+  if (sourceIds(t.routing).length || p.tracks.some((x) => sourceIds(x.routing).includes(t.id)))
     throw Error('Эта дорожка участвует в сайдчейне');
   const end = Math.max(...t.clips.map((c) => c.startBeat + c.durationBeats));
   if ((end * 60) / p.bpm > 240) throw Error('Заморозка ограничена четырьмя минутами');
@@ -161,6 +162,16 @@ export async function freeze(d: Draft, r: Request, signal: AbortSignal) {
     { normalize: 'off', tailSeconds: 1.5 },
   );
   signal.throwIfAborted();
+  if(r.name==='render_plugin'){
+    const fx=required(t.nativeFX,'VST3 / CLAP');
+    const audio=new Float32Array(b.length*2);
+    const left=b.getChannelData(0),right=b.getChannelData(1);
+    for(let i=0;i<b.length;i++){audio[2*i]=left[i];audio[2*i+1]=right[i];}
+    const rendered=required((await window.bcut.studio.plugins({action:'render',fx,bpm:p.bpm,audio})).audio,'Audio');
+    signal.throwIfAborted();
+    if(rendered.length!==audio.length)throw Error('Incomplete output');
+    for(let i=0;i<b.length;i++){left[i]=rendered[2*i];right[i]=rendered[2*i+1];}
+  }
   const id = s.addTrack(t.type, '❄ ' + t.name);
   d.setState((st) => ({
     project: {

@@ -58,6 +58,33 @@ export async function makeEdit(draft: Draft, r: Request, signal: AbortSignal) {
       }
       return { results };
     }
+    case 'load_plugin':
+    case 'remove_plugin':
+    case 'open_plugin_editor':
+    case 'set_plugin_parameter':
+    case 'automate_plugin': {
+      const track=required(t,'trackId');
+      if(track.locked||track.frozenSource||p.tracks.some(x=>x.frozenSource?.id===tid))throw Error('Unlock or thaw the track first');
+      if(r.name==='remove_plugin'){
+        s.updateTrack(tid,{nativeFX:undefined});
+        return {trackId:tid};
+      }
+      const {normalizedFX,orderedLane}=await import('../shared/nativeFX');
+      const fx=r.name==='load_plugin'
+        ? required((await window.bcut.studio.plugins({action:'inspect',id:String(props.pluginId)})).fx,'VST3 / CLAP')
+        : normalizedFX(required(track.nativeFX,'VST3 / CLAP'));
+      if(r.name==='set_plugin_parameter'||r.name==='automate_plugin'){
+        const param=required(fx.params.find(p=>p.id===props.paramId&&!p.locked),'paramId');
+        if(r.name==='set_plugin_parameter')param.value=Number(props.value);
+        else param.points=orderedLane(props.points as import('../shared/nativeFX').LanePoint[]);
+      }
+      const nativeFX=r.name==='open_plugin_editor'
+        ? required((await window.bcut.studio.plugins({action:'editor',fx})).fx,'VST3 / CLAP')
+        : normalizedFX(fx);
+      signal.throwIfAborted();
+      s.updateTrack(tid,{nativeFX});
+      return {trackId:tid,pluginId:nativeFX.id,name:nativeFX.name,count:nativeFX.params.length};
+    }
     case 'import_audio':
     case 'import_generated_audio':
     case 'import_audio_batch':

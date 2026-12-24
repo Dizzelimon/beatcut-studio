@@ -1,0 +1,40 @@
+const assert=require('node:assert/strict');
+const path=require('node:path');
+const fs=require('node:fs');
+module.exports=async function checkPlugins({call,edit,confirm,dialog,work,report,project}){
+  const dir=path.resolve('native/fixtures');
+  assert(fs.existsSync(dir));
+  dialog.showOpenDialog=async()=>({canceled:false,filePaths:[dir]});
+  const {plugins}=await call(0,'scan_plugins',{choose:true});
+  const trackId=(await project()).tracks[2].id;
+  for(const format of ['CLAP','VST3']){
+    const entry=plugins.find(p=>p.name==='3BandEQ'&&p.format===format);
+    assert(entry&&!entry.file);
+    await edit('load_plugin',{trackId,pluginId:entry.id});
+    const read=()=>call(0,'plugin_parameters',{trackId});
+    const param=(await read()).params.find(p=>p.name==='Low');
+    const paramId=param.id;
+    await edit('set_plugin_parameter',{trackId,paramId,value:.23});
+    await edit('open_plugin_editor',{trackId});
+    const points=[{beat:0,value:.18},{beat:8,value:.7}];
+    await edit('automate_plugin',{trackId,paramId,points});
+    const file=path.join(work,'test-'+format+'.bcut');
+    dialog.showSaveDialog=async()=>({canceled:false,filePath:file});
+    await confirm(edit('save_project_as',{}));
+    dialog.showOpenDialog=async()=>({canceled:false,filePaths:[file]});
+    await confirm(edit('open_project',{}));
+    const saved=await read();
+    assert(saved.hasState);
+    const low=saved.params.find(p=>p.id===paramId);
+    assert.deepEqual(low.points,points);
+    assert(Math.abs(low.value-.23)<.001);
+    const rendered=await edit('render_plugin',{trackId});
+    assert((await project()).tracks.find(t=>t.id===trackId).muted);
+    const output=await call(0,'analyze_asset',{assetId:rendered.result.assetId});
+    assert(output.lufs>-69);
+    await edit('thaw',{trackId:rendered.result.trackId});
+    assert(!(await project()).tracks.find(t=>t.id===trackId).muted);
+    await edit('remove_plugin',{trackId});
+    report.push(format+' 3BandEQ via MCP: scan, GUI, normalized gain, lane, .bcut state, print '+output.lufs+' LUFS and thaw OK.');
+  }
+};

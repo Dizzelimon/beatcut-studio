@@ -1,3 +1,4 @@
+import {NativeFXPanel} from './NativeFXPanel';
 import {MixerRouting} from './MixerRouting';
 import { useEffect, useRef, useState } from 'react';
 import { SlidersHorizontal } from 'lucide-react';
@@ -281,6 +282,7 @@ export function MixerPanel() {
           </div>
         </div>
 
+        <NativeFXPanel key={"native-"+activeTrack.id} track={activeTrack}/>
         <MixerRouting key={"mix-"+activeTrack.id} track={activeTrack}/>
         <ProgramEditor key={'fx-'+activeTrack.id} kind="effect" value={activeTrack.programFX} bypass={activeTrack.bypassProgramFX}
           toggle={()=>updateTrack(activeTrack.id,{bypassProgramFX:!activeTrack.bypassProgramFX})}

@@ -7,6 +7,7 @@ import { parseInstrumentPreset } from '../../src/shared/instrumentPreset';
 import { writeAtomically } from '../ipc/projectFiles';
 import { join, dirname } from 'node:path';
 import { clients, type Access, type Client, type Reply } from '../../src/shared/playground';
+import {pluginHost} from './nativeFX';
 import { AudioFolders } from './audioFolder';
 import { BeatCutServer, makeKeys, type Keys } from './server';
 function loadKeys(fresh: boolean): Keys {
@@ -112,6 +113,11 @@ export function attachStudio(win: BrowserWindow, valid: (contents: Electron.WebC
   function checkEditorSender(event: Electron.IpcMainInvokeEvent) {
     if (!valid(event.sender) || event.senderFrame !== win.webContents.mainFrame) throw Error('Нет доступа');
   }
+  const plugins=pluginHost(win);
+  ipcMain.handle('studio:plugins',(event,request)=>{
+    checkEditorSender(event);
+    return plugins(request);
+  });
   const chainFilters=[{name:'BeatCut FX chain',extensions:['bcchain']}];
   ipcMain.handle('studio:chain-save',async(event,data:unknown)=>{
     checkEditorSender(event);
@@ -230,6 +236,7 @@ export function attachStudio(win: BrowserWindow, valid: (contents: Electron.WebC
     ipcMain.removeHandler('studio:audio-folder');
     ipcMain.removeHandler('studio:audio-read');
     ipcMain.removeHandler('studio:audio-revoke');
+    ipcMain.removeHandler('studio:plugins');
     ipcMain.removeHandler('studio:chain-save');
     ipcMain.removeHandler('studio:chain-load');
     ipcMain.removeHandler('studio:dsp-save');

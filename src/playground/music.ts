@@ -493,6 +493,7 @@ export async function makeMusic(draft: Draft, r: Request, signal: AbortSignal): 
         evaluation: song.evaluation,
       };
     }
+    case 'render_plugin':
     case 'freeze':
     case 'thaw':
       return (await import('./analysis')).freeze(draft, r, signal);

@@ -2,7 +2,7 @@ name: Windows build and release
 
 on:
   push:
-    branches: [main]
+    branches: [main, feat/production-stage7]
     paths-ignore:
       - 'mobile/**'
   pull_request:
@@ -18,27 +18,114 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  windows:
-    runs-on: windows-latest
-    permissions:
-      contents: read
+  verify-shared-audio:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mobile/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm --prefix mobile ci --ignore-scripts
+      - run: node scripts/verify-mixer.mjs
+      - run: npm --prefix mobile run typecheck
+      - run: TSX_TSCONFIG_PATH=mobile/tsconfig.json node --import tsx --test tests/mobile-*.test.ts
+      - name: Bundle shared audio modules for Android WebView
+        working-directory: mobile
+        run: node_modules/.bin/vite build
+  verify-and-build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: ./native/build.ps1
+      - run: ./native/verify.ps1
       - run: npm ci
+      - run: npm test
       - run: npm run build -- --publish never
-      - uses: actions/upload-artifact@v4
+      - name: Save separate MCP example
+        uses: actions/upload-artifact@v4
+        with:
+          name: BeatCut-GameAudio-Example
+          path: |
+            verified-demo/Signal-Glass.bcut
+            verified-demo/Signal-Glass.wav
+            verified-demo/Razor-Bass.bcdsp
+            verified-demo/Razor-Bass.bcpreset
+            verified-demo/Bass-Parallel.bcchain
+            verified-demo/Reference-Analysis.json
+            verified-demo/Reference-Graphs.png
+            verified-demo/Game-Audio.zip
+            verified-demo/Game-Check.json
+            verified-demo/Signal-Glass-Game.bcut
+          if-no-files-found: error
+      - name: Hash installers
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem release/7.0.0/*.exe
+          if ($files.Count -ne 2) { throw 'Expected Setup and Portable' }
+          $files | Sort-Object Name | ForEach-Object { (Get-FileHash $_.FullName).Hash.ToLowerInvariant() + '  ' + $_.Name } | Set-Content -Encoding ascii release/7.0.0/SHA256SUMS.txt
+      - name: Save tested installers
+        uses: actions/upload-artifact@v4
         with:
           name: BeatCut-Studio-Windows-x64
-          path: release/*/*.exe
+          path: |
+            release/*/*.exe
+            release/*/SHA256SUMS.txt
           if-no-files-found: error
+  verify-packaged:
+    needs: verify-and-build
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [Setup, Portable]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: BeatCut-Studio-Windows-x64
+          path: build
+      - name: Check checksum and open actual editor
+        shell: pwsh
+        run: |
+          $file = Get-ChildItem build -Recurse -Filter "BeatCut-Studio-7.0.0-${{ matrix.kind }}-x64.exe" | Select-Object -First 1
+          if (!$file) { throw 'Installer is missing' }
+          $sums = Join-Path $file.DirectoryName 'SHA256SUMS.txt'
+          $expected = ((Get-Content $sums | Where-Object { $_.EndsWith("  $($file.Name)") }) -split ' ')[0]
+          if ((Get-FileHash $file.FullName).Hash -ne $expected) { throw 'Checksum mismatch' }
+          $exe = $file.FullName
+          if ('${{ matrix.kind }}' -eq 'Setup') {
+            $install = Start-Process $exe -ArgumentList '/S', '/D=C:\BeatCutStage7Test' -PassThru
+            if (!$install.WaitForExit(120000) -or $install.ExitCode -ne 0) { throw 'Setup failed' }
+            $exe = 'C:\BeatCutStage7Test\BeatCut Studio.exe'
+          }
+          $proc = Start-Process $exe -ArgumentList '--disable-gpu' -PassThru
+          for ($i = 0; $i -lt 60; $i++) {
+            Start-Sleep -Seconds 1
+            $window = Get-Process -Name 'BeatCut*' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -match 'BeatCut' -and $_.Path -ne $file.FullName } | Select-Object -First 1
+            if ($window) { break }
+          }
+          if (!$window) { throw 'No editor window' }
+          Start-Sleep -Seconds 5
+          $window.Refresh()
+          if ($window.HasExited -or !$window.Responding -or !$window.MainWindowHandle) { throw 'Editor is unresponsive' }
+          $window | Select-Object MainWindowTitle, Responding, Path, ProductVersion | Format-List
+          if ($window.ProductVersion -notlike '7.0.0*') { throw 'Wrong version' }
+          $helper = Join-Path (Split-Path $window.Path) 'resources\native\BeatCutHost.exe'
+          if (!(Test-Path $helper)) { throw 'Packaged native host is missing' }
+          (Get-FileHash $helper).Hash
+          [void]$window.CloseMainWindow()
 
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: windows
+    needs: [verify-shared-audio, verify-packaged]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -64,6 +151,7 @@ jobs:
           PORTABLE=$(find windows-build -type f -name "BeatCut-Studio-${VER}-Portable-x64.exe" -print -quit)
           test -s "$SETUP"
           test -s "$PORTABLE"
+          (cd "$(dirname "$SETUP")" && sha256sum -c SHA256SUMS.txt)
           sha256sum "$(realpath "$SETUP")" "$(realpath "$PORTABLE")" | sed 's#  .*/#  #' > SHA256SUMS.txt
           gh release create "$TAG" "$SETUP" "$PORTABLE" SHA256SUMS.txt \
             --target "$GITHUB_SHA" --title "BeatCut Studio $VER · Windows x64" --notes-file RELEASE_NOTES.md

@@ -16,6 +16,7 @@ const api: BeatCutApi = {
     remove: (id) => ipcRenderer.invoke(IPC.versionsDelete, id),
   },
   studio: {
+    plugins: request=>ipcRenderer.invoke('studio:plugins',request),
     model: (input) => ipcRenderer.invoke('studio:local', input),
     state: () => ipcRenderer.invoke('studio:link', 'state'),
     configure: (enabled, mode, rotate) => ipcRenderer.invoke('studio:link', 'configure', enabled, mode, rotate),

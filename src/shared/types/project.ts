@@ -175,6 +175,7 @@ export interface AudioClip {
 }
 
 export interface Track {
+  nativeFX?: import('../nativeFX').NativeFX;
   frozenSource?: { id: string; muted: boolean; solo: boolean };
   id: string;
   name: string;

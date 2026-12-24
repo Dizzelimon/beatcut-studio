@@ -19,6 +19,7 @@ export interface LinkState {
   error?: string;
 }
 export interface LinkAPI {
+  plugins(request:import('./nativeFX').FXRequest):Promise<import('./nativeFX').FXReply>;
   model(input: {
     host: 'Ollama' | 'LM Studio';
     model?: string;
@@ -785,6 +786,16 @@ const dspFields={
   oversampling:{...int(1,4),description:'1, 2 or 4 times host sample rate'}
 };
 tools.push(
+  tool('scan_plugins','Discover Windows CLAP and VST3 files without loading them. choose opens a folder dialog.', 'control',{choose:flag}),
+  tool('plugin_parameters','Read up to 100 saved parameters and automation, normalized [0,1]. No plug-in code runs.', 'read',{trackId:id,offset:int(0,8192)},['trackId']),
+  edit('load_plugin','Select a scanned stereo effect. Replaces current settings. The user must trust the binary.',{trackId:id,pluginId:id},['trackId','pluginId']),
+  edit('open_plugin_editor','Open the native plug-in window. Close it to commit settings.',{trackId:id},['trackId']),
+  edit('remove_plugin','Forget the offline effect and its automation.',{trackId:id},['trackId']),
+  edit('set_plugin_parameter','Set a normalized base value. An automation lane overrides it during render.',
+    {trackId:id,paramId:int(0,4294967295),value:unit},['trackId','paramId','value']),
+  edit('automate_plugin','Replace a parameter lane. Linear interpolation at block boundaries, absolute beats. [] clears.',
+    {trackId:id,paramId:int(0,4294967295),points:arr(obj({beat,value:unit},['beat','value']),512)},['trackId','paramId','points']),
+  edit('render_plugin','Print stereo FX to a frozen track, 44.1 kHz, max 4 minutes. Use thaw on the print before editing again.',{trackId:id},['trackId']),
   tool('validate_dsp','Compile without sound or edits. Returns the validated program and cost per channel. Maximum cost 320.', 'read',
     {kind:pick('instrument','effect'),...dspFields},['kind','source']),
   tool('game_audio','Read game loop config. Frame offsets are stereo sample positions at sampleRate. End is exclusive. State indices start at zero.','read'),
