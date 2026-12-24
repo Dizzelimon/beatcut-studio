@@ -43,7 +43,7 @@ struct Stream : IBStream {
     if(n<0)return kInvalidArgument;
     int32 got=min(n,max(0,int32(bytes.size())-int32(pos)));
     if(got)memcpy(buf,bytes.data()+pos,got);
-    pos+=got;if(count)*count=got;return got==n?kResultOk:kResultFalse;
+    pos+=got;if(count)*count=got;return (got>0||n==0)?kResultOk:kResultFalse;
   }
   tresult PLUGIN_API write(void* buf,int32 n,int32* count) override {
     if(n<0||pos+n>maxState)return kInvalidArgument;
