@@ -1,6 +1,6 @@
 # Одна студия для двух агентов
 
-BeatCut 6.1 для Windows работает и без подключения ИИ. Для начала открой копию проекта, нажми **Ctrl+K** и выбери нужную вкладку. Верхняя строка во вкладке **Команды** ищет действия на русском.
+BeatCut 7.0 для Windows работает и без подключения ИИ. Для начала открой копию проекта, нажми **Ctrl+K** и выбери нужную вкладку. Верхняя строка во вкладке **Команды** ищет действия на русском.
 
 ## Начни без внешнего агента
 
@@ -372,3 +372,24 @@ Example for eight beats at 128 BPM and 48 kHz. Replace the revision with the cur
 - export_game_audio uses a confirmation and a native ZIP picker. State and stem WAVs have an inclusive smpl end. FLAC and Vorbis carry LOOPSTART=0, LOOPEND and LOOPLENGTH in frames. Transition clips are one-shot forward bridges from each state to the next. Start them at loop phase zero instead of the current mix. Start the next state at frame zero after the bridge. Arbitrary state changes use the runtime gain matrix.
 - GameAudio.json maps files to states, layer gains, timing and transitions. Unity.json, Godot.json, Unreal.csv, FMOD.json and Wwise.json provide import data using the first selected format. Map these fields in your project or importer. Native engine projects, plug-ins and sound banks are not included. Verify decoder padding and import settings in the target engine.
 - Bounds: 128 frames to 300 seconds, up to 10 seconds of tails, 100 ms of smoothing, 8 states, 64 active layers and a 512 MiB estimated PCM budget. Reduce the region or layer count if necessary.
+
+## Сторонние эффекты Windows 7.0
+
+Вызови `scan_plugins` с `{}`. Если нужна другая папка, передай `{"choose":true}` и попроси владельца выбрать её в окне. Сканирование возвращает идентификаторы файлов. Для первой загрузки потребуется подтверждение в Windows. MCP не принимает пути DLL и двоичные данные плагина.
+
+Подставь идентификаторы из ответов и текущую ревизию из `project`. После каждой правки используй новую ревизию. Примеры ниже показывают последовательность отдельных вызовов.
+
+```json
+[
+  {"name":"load_plugin","arguments":{"trackId":"TRACK","pluginId":"MODULE","revision":10}},
+  {"name":"plugin_parameters","arguments":{"trackId":"TRACK","offset":0}},
+  {"name":"set_plugin_parameter","arguments":{"trackId":"TRACK","paramId":3,"value":0.4,"revision":11}},
+  {"name":"automate_plugin","arguments":{"trackId":"TRACK","paramId":3,"points":[{"beat":0,"value":0.4},{"beat":8,"value":0.65}],"revision":12}},
+  {"name":"render_plugin","arguments":{"trackId":"TRACK","revision":13}},
+  {"name":"thaw","arguments":{"trackId":"PRINT","revision":14}}
+]
+```
+
+Выбери фактический `paramId` из `plugin_parameters`. Значения нормализованы от 0 до 1. Параметры с `locked` доступны только для чтения. Автоматизация заменяет статическую настройку, между точками используется линейная интерполяция каждые 128 отсчётов. До первой и после последней точки сохраняется крайнее значение. Пустой массив снимает автоматизацию.
+
+Для ручной настройки вызови `open_plugin_editor` с `trackId` и `revision`. Закрой окно для фиксации правок до тайм-аута MCP. Для длительной настройки используй микшер. Вызов `remove_plugin` с теми же аргументами удаляет настройки. Команда `render_plugin` возвращает `result.trackId` новой дорожки и `result.assetId` для `analyze_asset`. Сохрани .bcut вместе с папкой звуков. Повторный рендер требует прежний модуль в той же папке. Незнакомые проекты могут содержать непрозрачные данные состояния плагинов.

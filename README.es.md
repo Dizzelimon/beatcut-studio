@@ -4,7 +4,7 @@
 
 BeatCut Studio es un editor local para Windows 10 y 11 (x64). Crea ritmos, remezcla grabaciones y arregla voces con sonidos CC0, instrumentos sintetizados o tus propios archivos de audio y vídeo.
 
-[Versiones de Windows](https://github.com/Dizzelimon/beatcut-studio/releases) · [Android 0.6.0](https://github.com/Dizzelimon/beatcut-studio/releases/tag/mobile-v0.6.0) · [Código de Android](mobile/)
+[Versiones de Windows](https://github.com/Dizzelimon/beatcut-studio/releases) · [Android 6.1.0](https://github.com/Dizzelimon/beatcut-studio/releases/tag/mobile-v6.1.0) · [Código de Android](mobile/)
 
 Elige **Setup** para instalar o **Portable** para ejecutar desde una carpeta. Las versiones de Windows no tienen firma digital. Esta guía describe el código de escritorio de la rama main. Las descargas anteriores pueden carecer de estas funciones.
 
@@ -31,7 +31,9 @@ Elige **Español** en **Язык / Language** al iniciar o en **Настройк
 
 Pulsa el logotipo para volver al inicio. **? → Проверить обновления** busca actualizaciones.
 
-## Herramientas de escritorio en la versión 6.1
+## Herramientas de escritorio en la versión 7.0
+
+Abre **Mezclador → VST3 · CLAP**, busca y carga un efecto estéreo x64 de confianza y pulsa **Aplicar y congelar**. Puedes escuchar y exportar la pista procesada sin el plugin. Pulsa **Descongelar** antes de editar el original. El procesamiento es sin conexión y se ejecuta en un proceso separado con tus permisos.
 
 - **Ctrl+K → Напеть** convierte el tarareo en notas. **Версии** muestra versiones y copias de recuperación.
 - **Ctrl+K → Сэмплы** busca sonidos similares en una carpeta, genera texturas granulares y asigna fragmentos a pads libres. **Звучание** compara mezclas.
@@ -53,7 +55,10 @@ La instalación descarga Electron y FFmpeg. La primera ejecución o compilación
 
 Para compilar en Windows x64, detén el servidor de desarrollo y ejecuta
 
+El módulo VST3 y CLAP requiere PowerShell 7, CMake y Visual Studio con desarrollo de escritorio en C++.
+
 ```powershell
+pwsh -File native/build.ps1
 npm run build -- --publish never
 ```
 

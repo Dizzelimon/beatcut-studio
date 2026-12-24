@@ -18,3 +18,7 @@
 - Записи [FreePats World Percussion](https://freepats.zenvoid.org/Percussion/world-and-rare-percussion.html#WorldPercussion). Часть конг и клавес происходит из Versilian Community Sample Library.
 - Записи аналоговой TR-808 Майкла Фишера из [переиздания TidalCycles](https://github.com/tidalcycles/sounds-tr808-fischer).
 - Авторские мелодии и лупы с OpenGameArt. Записанные эффекты и брейкбит EatMe поставляются из коллекции [Phazite](https://github.com/august-byrne/phazite-sounds) с сохранением исходной атрибуции.
+
+## BeatCutHost (Windows x64)
+
+The native helper uses Steinberg VST 3 Plug-in Interfaces, the free-audio CLAP headers and nlohmann/json. Pinned upstream revisions are listed in native/build.ps1. The respective license files are installed alongside BeatCutHost.exe under resources/native. DISTRHO DPF-Plugins 1.7 is used only for CI verification and is excluded from distribution.

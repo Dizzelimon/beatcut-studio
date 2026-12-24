@@ -4,7 +4,7 @@
 
 BeatCut Studio is a local music editor for Windows 10 and 11 (x64). Build beats, remix recordings and arrange vocals with CC0 recordings, synthesized sounds or your own audio and video.
 
-[Windows releases](https://github.com/Dizzelimon/beatcut-studio/releases) · [Android 0.6.0](https://github.com/Dizzelimon/beatcut-studio/releases/tag/mobile-v0.6.0) · [Android source](mobile/)
+[Windows releases](https://github.com/Dizzelimon/beatcut-studio/releases) · [Android 6.1.0](https://github.com/Dizzelimon/beatcut-studio/releases/tag/mobile-v6.1.0) · [Android source](mobile/)
 
 Choose **Setup** to install or **Portable** to run from a folder. Windows builds are unsigned. The instructions below describe the desktop source on main. Older downloads may lack these features.
 
@@ -31,7 +31,9 @@ Select **English** under **Язык / Language** on the welcome screen or in **�
 
 Click the logo to return to quick start. **? → Проверить обновления** checks for updates.
 
-## Desktop tools in 6.1
+## Desktop tools in 7.0
+
+Open **Mixer → VST3 · CLAP**, scan for a trusted x64 stereo effect, load it and choose **Apply and freeze**. The processed track plays and exports without the plug-in. Use **Thaw** before changing the source. This is offline processing. The host runs in a separate process with your user permissions.
 
 - **Ctrl+K → Напеть** turns humming into notes. **Версии** lists saved takes and recovery copies.
 - **Ctrl+K → Сэмплы** searches a folder, finds similar sounds, makes granular textures and maps slices to free pads. **Звучание** compares mixes.
@@ -53,7 +55,10 @@ Installation downloads Electron and FFmpeg. The first run or build downloads aud
 
 To build Windows x64 after stopping the dev server, run
 
+The VST3 and CLAP helper requires PowerShell 7, CMake and Visual Studio with Desktop development with C++.
+
 ```powershell
+pwsh -File native/build.ps1
 npm run build -- --publish never
 ```
 

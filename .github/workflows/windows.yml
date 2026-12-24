@@ -37,6 +37,36 @@ jobs:
       - name: Bundle shared audio modules for Android WebView
         working-directory: mobile
         run: node_modules/.bin/vite build
+  check-mobile-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - name: Verify the existing mobile download and its signature
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 4 "https://github.com/$GITHUB_REPOSITORY/releases/download/mobile-v6.1.0/beatcut-mobile-6.1.0.apk" -o "$RUNNER_TEMP/beatcut.apk"
+          echo "b2b8f25618eb23e176b0074e742f927490a2b5189d62745183fec0981f50ef18  $RUNNER_TEMP/beatcut.apk" | sha256sum -c -
+          signer=$(find "$ANDROID_SDK_ROOT/build-tools" -name apksigner | sort -V | tail -1)
+          "$signer" verify --verbose "$RUNNER_TEMP/beatcut.apk"
+      - run: npm ci --ignore-scripts
+      - name: Check provider settings with fixture responses and three languages
+        working-directory: mobile
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts
+          node_modules/.bin/vite build
+          export CHROMIUM=/usr/bin/google-chrome
+          export JSON_JAR="$RUNNER_TEMP/json.jar"
+          curl -fsSL --retry 4 https://repo.maven.apache.org/maven2/org/json/json/20250517/json-20250517.jar -o "$JSON_JAR"
+          npm run test:languages
+          npm run test:openrouter
+          npm run test:gemini
+          npm run test:groq
   verify-and-build:
     runs-on: windows-latest
     steps:
@@ -69,9 +99,10 @@ jobs:
       - name: Hash installers
         shell: pwsh
         run: |
-          $files = Get-ChildItem release/7.0.0/*.exe
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $files = Get-ChildItem "release/$version/*.exe"
           if ($files.Count -ne 2) { throw 'Expected Setup and Portable' }
-          $files | Sort-Object Name | ForEach-Object { (Get-FileHash $_.FullName).Hash.ToLowerInvariant() + '  ' + $_.Name } | Set-Content -Encoding ascii release/7.0.0/SHA256SUMS.txt
+          $files | Sort-Object Name | ForEach-Object { (Get-FileHash $_.FullName).Hash.ToLowerInvariant() + '  ' + $_.Name } | Set-Content -Encoding ascii "release/$version/SHA256SUMS.txt"
       - name: Save tested installers
         uses: actions/upload-artifact@v4
         with:
@@ -95,7 +126,7 @@ jobs:
       - name: Check checksum and open actual editor
         shell: pwsh
         run: |
-          $file = Get-ChildItem build -Recurse -Filter "BeatCut-Studio-7.0.0-${{ matrix.kind }}-x64.exe" | Select-Object -First 1
+          $file = Get-ChildItem build -Recurse -Filter "BeatCut-Studio-*-${{ matrix.kind }}-x64.exe" | Select-Object -First 1
           if (!$file) { throw 'Installer is missing' }
           $sums = Join-Path $file.DirectoryName 'SHA256SUMS.txt'
           $expected = ((Get-Content $sums | Where-Object { $_.EndsWith("  $($file.Name)") }) -split ' ')[0]
@@ -117,7 +148,8 @@ jobs:
           $window.Refresh()
           if ($window.HasExited -or !$window.Responding -or !$window.MainWindowHandle) { throw 'Editor is unresponsive' }
           $window | Select-Object MainWindowTitle, Responding, Path, ProductVersion | Format-List
-          if ($window.ProductVersion -notlike '7.0.0*') { throw 'Wrong version' }
+          $version = ($file.Name -split '-')[2]
+          if ($window.ProductVersion -notlike "$version*") { throw 'Wrong version' }
           $helper = Join-Path (Split-Path $window.Path) 'resources\native\BeatCutHost.exe'
           if (!(Test-Path $helper)) { throw 'Packaged native host is missing' }
           (Get-FileHash $helper).Hash

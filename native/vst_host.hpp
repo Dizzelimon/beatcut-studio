@@ -16,10 +16,64 @@ using namespace Steinberg::Vst;
     return *obj?kResultOk:kNoInterface; } \
   uint32 PLUGIN_API addRef() override {return 2;} \
   uint32 PLUGIN_API release() override {return 1;}
+// Some split controllers use host-provided messages to keep their views in sync.
+#define REFCOUNTED(T) \
+  atomic<uint32> refs{1}; \
+  tresult PLUGIN_API queryInterface(const TUID id,void** obj) override { \
+    *obj=(!memcmp(id,T##_iid,16)||!memcmp(id,FUnknown_iid,16))?static_cast<T*>(this):nullptr; \
+    if(!*obj)return kNoInterface;addRef();return kResultOk; } \
+  uint32 PLUGIN_API addRef() override {return ++refs;} \
+  uint32 PLUGIN_API release() override {uint32 n=--refs;if(!n)delete this;return n;}
+struct Attributes final : IAttributeList {
+  REFCOUNTED(IAttributeList)
+  map<string,int64> ints;
+  map<string,double> numbers;
+  map<string,basic_string<TChar>> strings;
+  map<string,Bytes> blobs;
+  tresult PLUGIN_API setInt(AttrID key,int64 v) override {ints[key]=v;return kResultOk;}
+  tresult PLUGIN_API getInt(AttrID key,int64& v) override {
+    if(!ints.count(key))return kResultFalse;v=ints.at(key);return kResultOk;
+  }
+  tresult PLUGIN_API setFloat(AttrID key,double v) override {numbers[key]=v;return kResultOk;}
+  tresult PLUGIN_API getFloat(AttrID key,double& v) override {
+    if(!numbers.count(key))return kResultFalse;v=numbers.at(key);return kResultOk;
+  }
+  tresult PLUGIN_API setString(AttrID key,const TChar* v) override {strings[key]=v;return kResultOk;}
+  tresult PLUGIN_API getString(AttrID key,TChar* v,uint32 n) override {
+    if(!strings.count(key)||n<sizeof(TChar))return kResultFalse;
+    const auto& text=strings.at(key);
+    size_t count=min(text.size(),n/sizeof(TChar)-1);
+    copy_n(text.data(),count,v);v[count]=0;return kResultOk;
+  }
+  tresult PLUGIN_API setBinary(AttrID key,const void* v,uint32 n) override {
+    if(n>maxState)return kInvalidArgument;
+    auto& dst=blobs[key];dst.resize(n);if(n)memcpy(dst.data(),v,n);return kResultOk;
+  }
+  tresult PLUGIN_API getBinary(AttrID key,const void*& v,uint32& n) override {
+    if(!blobs.count(key))return kResultFalse;
+    const auto& b=blobs.at(key);v=b.data();n=uint32(b.size());return kResultOk;
+  }
+};
+struct Message final : IMessage {
+  REFCOUNTED(IMessage)
+  Attributes* attrs=new Attributes;
+  string name;
+  ~Message(){attrs->release();}
+  FIDString PLUGIN_API getMessageID() override {return name.c_str();}
+  void PLUGIN_API setMessageID(FIDString id) override {name=id?id:"";}
+  IAttributeList* PLUGIN_API getAttributes() override {return attrs;}
+};
+#undef REFCOUNTED
 struct Host : IHostApplication {
   OWNED(IHostApplication)
   tresult PLUGIN_API getName(String128 name) override {memcpy(name,u"BeatCut Studio",sizeof(u"BeatCut Studio"));return kResultOk;}
-  tresult PLUGIN_API createInstance(TUID,TUID,void** obj) override {*obj=nullptr;return kNoInterface;}
+  tresult PLUGIN_API createInstance(TUID cid,TUID iid,void** obj) override {
+    *obj=nullptr;
+    if(memcmp(cid,iid,16))return kNoInterface;
+    if(!memcmp(iid,IMessage_iid,16))*obj=static_cast<IMessage*>(new Message);
+    if(!memcmp(iid,IAttributeList_iid,16))*obj=static_cast<IAttributeList*>(new Attributes);
+    return *obj?kResultOk:kNoInterface;
+  }
 };
 struct Handler : IComponentHandler {
   OWNED(IComponentHandler)

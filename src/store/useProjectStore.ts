@@ -1,3 +1,4 @@
+import {normalizedFX} from '../shared/nativeFX';
 import {checkGame} from '../shared/gameAudio';
 import {busNames,busPath} from '../shared/mixer';
 import { parseVisualizerScene, type VisualizerScene } from '@shared/visualizer';
@@ -182,6 +183,7 @@ function withProjectDefaults(project: Project): Project {
     visualizer: parseVisualizerScene(project.visualizer),
     tracks: project.tracks.map((track) => ({
       ...track,
+      ...(track.nativeFX ? {nativeFX:normalizedFX(track.nativeFX)} : {}),
       name: updateDefaultName(track.name),
       eq: track.eq ?? { ...DEFAULT_TRACK_EQ },
       compressor: track.compressor ?? { ...DEFAULT_TRACK_COMPRESSOR },
