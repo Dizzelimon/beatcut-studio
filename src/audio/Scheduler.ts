@@ -99,6 +99,8 @@ export class Scheduler {
     return this.chains.get(trackId)?.getVisualAnalyser();
   }
 
+  getLevels(trackId:string){return this.chains.get(trackId)?.readLevels();}
+  private controls=new Map<string,Track>();
   getTrackPeak(trackId: string): number {
     return this.chains.get(trackId)?.readPeak() ?? 0;
   }
@@ -212,6 +214,7 @@ export class Scheduler {
     for(const chain of this.chains.values()){
       chain.clearSchedule();chain.rack.sync(0,this.engine.context.currentTime,this.bpm,true,false);
     }
+    this.controls.clear();
     this.anchors = [];
   }
 
@@ -483,17 +486,32 @@ export class Scheduler {
       }
       chain.rack.program.set(insert,this.bpm);
       chain.rack.set(track.dsp?.enabled===true?track.dsp:undefined);
-      chain.setVolume(track.volume);
-      chain.setPan(track.pan);
+      const old=this.controls.get(track.id);
+      if(!old||old.volume!==track.volume||old.pan!==track.pan||old.routing!==track.routing||old.automation!==track.automation){
+        chain.clearSchedule(false);
+        chain.setVolume(track.volume,!old);
+        chain.setPan(track.pan,!old);
+        chain.setRouting(track.routing,!old);
+        this.controls.set(track.id,track);
+        // Replace only the pending automation, without retriggering active voices.
+        if(this.status==='playing')this.anchors.forEach((anchor,i)=>{
+          const now=ctx.currentTime;
+          if(this.anchors[i+1]?.time<=now)return;
+          const from=anchor.time>now?anchor.beat:this.beatAtTime(now);
+          const to=this.anchors[i+1]?this.loop.endBeat:this.cursorBeat;
+          if(to>from)chain.scheduleRange(track.automation,from,to,b=>this.timeOfBeat(b,anchor));
+        });
+      }
       chain.setAudible(anySolo ? track.solo : !track.muted);
       chain.setChannelProcessing(track.eq, track.compressor);
-      chain.setRouting(track.routing);
+
       chain.setEffects(track.effects);
     }
     for (const [id, chain] of this.chains) {
       if (!alive.has(id)) {
         chain.dispose();
         this.chains.delete(id);
+        this.controls.delete(id);
 
         this.lastClipRefs.delete(id);
       }

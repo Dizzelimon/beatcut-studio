@@ -21,6 +21,13 @@ export async function writeExport(p: Project, r: Request, signal: AbortSignal) {
     return btoa(text);
   }
   const { clipId, master } = r.args;
+  if(r.name==='save_effect_chain'){
+    const track=required(p.tracks.find(t=>t.id===r.args.trackId),'trackId');
+    const preset=(await import('../shared/chainPreset')).saveChain(track,String(r.args.name||track.name));
+    signal.throwIfAborted();
+    if(!await window.bcut.studio.saveChain(preset))throw Error('Chain save cancelled');
+    return {saved:true,name:preset.name};
+  }
   if (r.name === 'save_instrument_preset') {
     const c = lookup(p, clipId).clip;
     const preset = portablePreset(String(r.args.name || c.name), required(c.midiData, 'MIDI clip').patch);

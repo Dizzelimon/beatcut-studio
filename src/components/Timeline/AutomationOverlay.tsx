@@ -1,3 +1,4 @@
+import {controlValue,curveValue} from '@shared/mixer';
 import type { MouseEvent } from 'react';
 import type { AutomationParam, AutomationPoint, Track } from '@shared/types/project';
 import { clamp } from '@shared/defaults';
@@ -42,7 +43,7 @@ export function AutomationOverlay({ track, param, zoom, totalWidth, height }: Pr
     const beat = Math.max(0, Math.round(((e.clientX - rect.left) / zoom) * 4) / 4);
     const val = yToVal(e.clientY - rect.top);
     const filtered = points.filter((p) => Math.abs(p.beat - beat) > 0.12);
-    setTrackAutomation(track.id, param, [...filtered, { beat, value: val }], true);
+    setTrackAutomation(track.id, param, [...filtered, { ...points.find(p=>Math.abs(p.beat-beat)<=.12),beat, value: val }], true);
   };
 
   const handleRemovePoint = (e: MouseEvent, idx: number): void => {
@@ -52,12 +53,16 @@ export function AutomationOverlay({ track, param, zoom, totalWidth, height }: Pr
     setTrackAutomation(track.id, param, next, next.length > 0);
   };
 
-  const polyPoints = points.length > 0
-    ? [
-        `0,${valToY(points[0].value)}`,
-        ...points.map((p) => `${(p.beat * zoom).toFixed(1)},${valToY(p.value)}`),
-        `${totalWidth},${valToY(points[points.length - 1].value)}`,
-      ].join(' ')
+  const y=(p:AutomationPoint)=>valToY(controlValue(param,p.value));
+  const polyPoints = points.length
+    ? [`0,${y(points[0])}`,...points.flatMap((p,i)=>{
+        const q=points[i+1],n=q&&p.curve&&p.curve!=='linear'?24:1;
+        const a=controlValue(param,p.value),b=q?controlValue(param,q.value):a;
+        return Array.from({length:n},(_,k)=>{
+          const beat=p.beat+((q?.beat??p.beat)-p.beat)*k/n;
+          return `${(beat*zoom).toFixed(1)},${valToY(a+(b-a)*curveValue(p,k/n))}`;
+        });
+      }),`${totalWidth},${y(points.at(-1)!)}`].join(' ')
     : `0,${valToY(meta.def)} ${totalWidth},${valToY(meta.def)}`;
 
   return (
@@ -79,7 +84,7 @@ export function AutomationOverlay({ track, param, zoom, totalWidth, height }: Pr
         <circle
           key={`${p.beat}-${idx}`}
           cx={p.beat * zoom}
-          cy={valToY(p.value)}
+          cy={y(p)}
           r={5}
           fill="#0F111A"
           stroke={meta.color}

@@ -26,6 +26,7 @@ export function createBusMixer(ctx:BaseAudioContext,master:AudioNode){
         if(b.compress)input.connect(comp).connect(matrix);else input.connect(matrix);
         compressed=b.compress;
       }
+      comp.knee.value=6;
       setValue(ctx,comp.threshold,b.threshold);
       setValue(ctx,comp.ratio,b.ratio);
       setValue(ctx,comp.attack,b.attack/1000);

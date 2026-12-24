@@ -31,6 +31,8 @@ export interface LinkAPI {
   audioFolder(client: Client): Promise<boolean>;
   readAudio(client: Client, relativePath: string): Promise<{ name: string; bytes: Uint8Array }>;
   revokeAudioFolders(): Promise<void>;
+  saveChain(preset:import('./chainPreset').ChainPreset):Promise<boolean>;
+  loadChain():Promise<import('./chainPreset').ChainPreset|null>;
   saveDSP(preset:import('./dspProgram').ProgramPreset):Promise<boolean>;
   loadDSP():Promise<import('./dspProgram').ProgramPreset|null>;
   saveInstrumentPreset(preset: import('./instrumentPreset').PortableInstrumentPreset): Promise<boolean>;
@@ -758,6 +760,8 @@ tools.push(
   edit('create_instrument', 'Create a live editable instrument (MIDI clip), optionally with notes and a custom patch. Empty note list is allowed.', { trackId: id, name: str(), beat, bars: int(1, 256), notes, patch: obj(patchFields) }, ['trackId']),
   edit('update_instrument', 'Update an existing MIDI clip instrument using the synth parameter schema.', { clipId: id, ...patchFields }, ['clipId']),
   tool('get_instrument_parameters', 'Return the real patch of a MIDI clip, including embedded wavetable and modulation settings.', 'read', { clipId: id }, ['clipId']),
+  tool('save_effect_chain','Save all insert presets and A/B balance through the .bcchain file dialog.', 'save',{trackId:id,revision:int(1,2147483647),name:str(100)},['trackId','revision']),
+  edit('load_effect_chain','Replace inserts and A/B balance from a selected .bcchain, undoable.',{trackId:id},['trackId']),
   tool('save_instrument_preset', 'Save the MIDI clip synth patch in a user-selected .bcpreset file. Sample-dependent patches require project assets and are not portable.', 'save', { clipId: id, revision: int(1, 2147483647), name: str(100) }, ['clipId', 'revision']),
   edit('load_instrument_preset', 'Load a self-contained synth patch from a user-selected .bcpreset file into a MIDI clip; undoable.', { clipId: id }, ['clipId']),
   edit('create_effect_chain', 'Append an ordered chain of existing effect presets to a track.', { trackId: id, effects: chain }, ['trackId', 'effects']),

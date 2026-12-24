@@ -105,6 +105,23 @@ module.exports=async function checkProgram({call,edit,confirm,dialog,work,report
       oversampling:2,parameters:[param('drive',1,10,2.7),param('mix',0,1,.37)]}});
   }
   await edit('batch',{steps});
+  const ids=(await project()).tracks.map(t=>t.id),low=ids[1];
+  await edit('batch',{steps:[
+    {route:{trackId:ids[0],busGroup:'drums'}},
+    {route:{trackId:low,busGroup:'bass',sidechainSources:[ids[0],ids[3]],sidechainAmount:.23,parallelMix:.25}},
+    {set_bus:{bus:'bass',parent:'drums',level:.88,width:85}},
+    {set_bus:{bus:'drums',compress:true,threshold:-16,ratio:2,makeup:-2}},
+    {create_effect_chain:{trackId:low,effects:[{presetId:'bass_boost',branch:'A',intensity:.12},{presetId:'phonk_drive',branch:'B',intensity:.22}]}},
+    {automate:{trackId:low,param:'parallelMix',points:[{beat:0,value:.25,curve:'smooth'},{beat:16,value:.46,curve:'bezier',c1:.2,c2:.4},{beat:32,value:.25}]}}
+  ]});
+  saveAs('Bass-Parallel.bcchain');
+  await confirm(edit('save_effect_chain',{trackId:low,name:'Bass Parallel'}));
+  const savedChain=JSON.parse(fs.readFileSync(file('Bass-Parallel.bcchain'),'utf8'));
+  assert.equal(savedChain.effects[1].branch,'B');
+  await edit('update_effect_chain',{trackId:low,effects:[]});
+  open('Bass-Parallel.bcchain');
+  await edit('load_effect_chain',{trackId:low});
+  assert.equal((await call(0,'mixer',{})).tracks[1].effects.length,2);
   saveAs('Signal-Glass.bcut');
   await confirm(edit('save_project_as',{}));
   const doc=JSON.parse(fs.readFileSync(file('Signal-Glass.bcut'),'utf8'));
@@ -112,6 +129,18 @@ module.exports=async function checkProgram({call,edit,confirm,dialog,work,report
   assert.equal(doc.assets.length,0);
   open('Signal-Glass.bcut');await confirm(edit('open_project',{}));
   const bass=doc.tracks[1];
+  const state=await call(0,'mixer',{sampleRate:48000});
+  assert.equal(state.buses.bass.parent,'drums');
+  assert.equal(state.tracks[1].sidechains.length,2);
+  assert.equal(state.tracks[1].effects[1].branch,'B');
+  assert.equal(bass.automation.find(l=>l.param==='parallelMix').points[1].curve,'bezier');
+  await js(`[...document.querySelectorAll('[data-workspace-panel="tools"] button')].find(b=>b.textContent.trim()==='Микшер и EQ').click()`);
+  await waitFor(()=>js(`!!document.querySelector('[data-mixer-routing] > summary')`));
+  await js(`document.querySelector('[data-mixer-routing]').open=true;document.querySelector('[data-master-mono]').click()`);
+  await waitFor(async()=>(await call(0,'mixer',{})).mono);
+  await js(`document.querySelector('[data-master-mono]').click()`);
+  await waitFor(async()=>!(await call(0,'mixer',{})).mono);
+  report.push('Mixer: subgroup, parallel FX preset round trip, two triggers, automation, Master Mono UI and MCP OK.');
   assert.equal((await call(0,'inspect',{trackId:bass.id})).programFX.name,'Parallel Heat');
   saveAs('Razor-Bass.bcpreset');
   await confirm(edit('save_instrument_preset',{clipId:bass.clips[0].id,name:'Razor Bass'}));

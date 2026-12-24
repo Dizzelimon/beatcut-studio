@@ -1,6 +1,7 @@
 import { app, clipboard, dialog, ipcMain, safeStorage, type BrowserWindow } from 'electron';
 import { existsSync, readFileSync, writeFileSync, mkdirSync, renameSync, copyFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
+import {readChainPreset} from '../../src/shared/chainPreset';
 import {readProgramPreset} from '../../src/shared/dspProgram';
 import { parseInstrumentPreset } from '../../src/shared/instrumentPreset';
 import { writeAtomically } from '../ipc/projectFiles';
@@ -111,6 +112,25 @@ export function attachStudio(win: BrowserWindow, valid: (contents: Electron.WebC
   function checkEditorSender(event: Electron.IpcMainInvokeEvent) {
     if (!valid(event.sender) || event.senderFrame !== win.webContents.mainFrame) throw Error('Нет доступа');
   }
+  const chainFilters=[{name:'BeatCut FX chain',extensions:['bcchain']}];
+  ipcMain.handle('studio:chain-save',async(event,data:unknown)=>{
+    checkEditorSender(event);
+    const preset=readChainPreset(data);
+    const filename=preset.name.replace(/[^a-zA-Z0-9а-яА-ЯёЁ _-]/g,'_')+'.bcchain';
+    const result=await dialog.showSaveDialog(win,{defaultPath:filename,filters:chainFilters});
+    if(result.canceled||!result.filePath)return false;
+    const target=result.filePath.toLowerCase().endsWith('.bcchain')?result.filePath:result.filePath+'.bcchain';
+    await writeAtomically(target,JSON.stringify(preset,null,2));
+    return true;
+  });
+  ipcMain.handle('studio:chain-load',async event=>{
+    checkEditorSender(event);
+    const result=await dialog.showOpenDialog(win,{properties:['openFile'],filters:chainFilters});
+    if(result.canceled||!result.filePaths[0])return null;
+    const filename=result.filePaths[0],stat=await fs.stat(filename);
+    if(!stat.isFile()||stat.size>32768||!filename.toLowerCase().endsWith('.bcchain'))throw Error('Invalid FX chain file');
+    return readChainPreset(JSON.parse(await fs.readFile(filename,'utf8')));
+  });
   const dspFilters=[{name:'BeatCut DSP',extensions:['bcdsp']}];
   ipcMain.handle('studio:dsp-save',async(event,data:unknown)=>{
     checkEditorSender(event);
@@ -210,6 +230,8 @@ export function attachStudio(win: BrowserWindow, valid: (contents: Electron.WebC
     ipcMain.removeHandler('studio:audio-folder');
     ipcMain.removeHandler('studio:audio-read');
     ipcMain.removeHandler('studio:audio-revoke');
+    ipcMain.removeHandler('studio:chain-save');
+    ipcMain.removeHandler('studio:chain-load');
     ipcMain.removeHandler('studio:dsp-save');
     ipcMain.removeHandler('studio:dsp-load');
     ipcMain.removeHandler('studio:preset-save');

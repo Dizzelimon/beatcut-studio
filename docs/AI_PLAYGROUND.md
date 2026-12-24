@@ -296,3 +296,27 @@ BeatCut слушает только `http://127.0.0.1:38671/mcp` по Streamable
 Команда `update_dsp_program` принимает ровно один идентификатор. Используй `clipId` для синтезатора или `trackId` для эффекта. Поле `values` изменяет указанные регуляторы, `parameters` заменяет их список. Поле `enabled:false` обходит эффект. Читать формулы можно через `get_instrument_parameters` в `patch.program` и через `inspect` в `programFX`. Протестируй результат командами `analyze` и `render_instrument`. Если уже есть программируемый эффект, `create_dsp_effect` заменит его. Перед изменениями можно использовать `dryRun` в пакете и сохранить вариант через `takeName`.
 
 Пример Signal Glass собран командами MCP. В архиве лежат редактируемый проект, WAV, исходная формула баса и полный пресет баса с огибающей. Начни с копии проекта, если собираешься открыть его в более ранней версии BeatCut. Старые версии не поддерживают исполнение новых формул.
+
+## Stage 4 — Windows mixer
+
+Read `mixer({sampleRate:48000})` for current routes, effective bus settings, FX, triggers and alignment in frames. Use `inspect` for automation. Read `project` before editing, supply its current revision and substitute actual IDs in the example. Send these steps in one `batch` to make the edit undoable as a unit.
+
+```json
+{
+  "revision": 42,
+  "steps": [
+    {"route":{"trackId":"low","busGroup":"bass","parallelMix":0.3,"delayPre":true,"delaySend":0.12,"sidechainSources":["kick","snare"],"sidechainAmount":0.4}},
+    {"set_bus":{"bus":"bass","parent":"drums","width":85,"compress":true,"threshold":-18,"ratio":3,"attack":12,"release":140,"makeup":-2}},
+    {"set_returns":{"mono":false,"delayReturn":0.45,"reverbReturn":0.6}},
+    {"update_effect_chain":{"trackId":"low","effects":[{"presetId":"bass_boost","branch":"A","intensity":0.2},{"presetId":"phaser","branch":"B","intensity":0.35}]}},
+    {"automate":{"trackId":"low","param":"parallelMix","links":["reverbSend"],"points":[{"beat":0,"value":0.1,"curve":"bezier","c1":0.12,"c2":0.7},{"beat":4,"value":0.5,"curve":"smooth"},{"beat":8,"value":0.1}]}}
+  ]
+}
+```
+
+- The track fader precedes the channel strip and programmable DSP. Inserts run in list order within each branch. Empty branches are dry. A/B uses a linear crossfade. Post sends follow the panner, pre sends tap the input before the fader and FX. Both respect track mute/solo. Shared returns go to master independently of group mute.
+- Reparent drums, bass, vocal and synth under one another or master. Cycles are rejected. Width scales Side while retaining Mid. Master Mono also affects export, so switch it off after monitoring. Bus compression uses Web Audio with a 6 dB knee and automatic gain plus user trim. Fixed latency compensation covers built-in group compressors and the frequency shifter. Intentional echo and reverb time remain audible.
+- Ducking is triggered by note and clip events. Up to eight additional sources join the primary source. Duplicate triggers at the same beat count once.
+- Curves start at each point. Choices are linear, exponential, smooth and bezier with two normalized control heights. Filter values use Hz through MCP, legacy project values 0..1 remain supported. Links scale the source across the target range. A target's own enabled lane takes priority. Pass links [] to clear.
+- Use save_effect_chain and load_effect_chain individually with trackId and revision. The user selects a .bcchain file. It carries ordered inserts, enabled flags, intensity, branches and static blend. Loading replaces those settings and preserves sends, EQ, programmable DSP and automation.
+- Open the routing panel in the mixer to view the selected path. Track peak and RMS are post-pan, before the group. The LUFS button measures a solo render through master for eight beats from the cursor, with no normalization or extra mastering. Use analyze for explicit ranges.

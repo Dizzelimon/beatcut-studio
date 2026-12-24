@@ -74,6 +74,15 @@ export async function makeEdit(draft: Draft, r: Request, signal: AbortSignal) {
       s.updateTrack(tid, { effects });
       return { effectIds: list.map(e => e.id) };
     }
+    case 'load_effect_chain': {
+      const track=required(t,'trackId');
+      const preset=await window.bcut.studio.loadChain();
+      signal.throwIfAborted();
+      if(!preset)throw Error('Chain selection cancelled');
+      const {applyChain}=await import('../shared/chainPreset');
+      s.updateTrack(tid,applyChain(track,preset,EFFECT_PRESETS,()=>createId('fx')));
+      return {trackId:tid,name:preset.name};
+    }
     case 'load_instrument_preset': {
       const clip = lookup(p, clipId).clip;
       const midiData = required(clip.midiData, 'MIDI clip');

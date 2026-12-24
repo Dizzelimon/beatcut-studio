@@ -1,7 +1,7 @@
-name: MCP production stage 3
+name: MCP production stage 4
 on:
   push:
-    branches: [feat/production-stage3]
+    branches: [feat/production-stage4]
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,6 +19,7 @@ jobs:
             mobile/package-lock.json
       - run: npm ci --ignore-scripts
       - run: npm --prefix mobile ci --ignore-scripts
+      - run: node scripts/verify-mixer.mjs
       - run: npm --prefix mobile run typecheck
       - run: TSX_TSCONFIG_PATH=mobile/tsconfig.json node --import tsx --test tests/mobile-*.test.ts
       - name: Bundle shared audio modules for Android WebView
@@ -38,12 +39,13 @@ jobs:
       - name: Save separate MCP example
         uses: actions/upload-artifact@v4
         with:
-          name: BeatCut-Program-DSP-Example
+          name: BeatCut-Mixer-Example
           path: |
             verified-demo/Signal-Glass.bcut
             verified-demo/Signal-Glass.wav
             verified-demo/Razor-Bass.bcdsp
             verified-demo/Razor-Bass.bcpreset
+            verified-demo/Bass-Parallel.bcchain
           if-no-files-found: error
       - name: Hash installers
         shell: pwsh
@@ -54,7 +56,7 @@ jobs:
       - name: Save tested installers
         uses: actions/upload-artifact@v4
         with:
-          name: BeatCut-Program-DSP-Windows-x64
+          name: BeatCut-Mixer-Windows-x64
           path: |
             release/*/*.exe
             release/*/SHA256SUMS.txt
@@ -69,7 +71,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: BeatCut-Program-DSP-Windows-x64
+          name: BeatCut-Mixer-Windows-x64
           path: build
       - name: Check checksum and open actual editor
         shell: pwsh
@@ -81,9 +83,9 @@ jobs:
           if ((Get-FileHash $file.FullName).Hash -ne $expected) { throw 'Checksum mismatch' }
           $exe = $file.FullName
           if ('${{ matrix.kind }}' -eq 'Setup') {
-            $install = Start-Process $exe -ArgumentList '/S', '/D=C:\BeatCutStage2Test' -PassThru
+            $install = Start-Process $exe -ArgumentList '/S', '/D=C:\BeatCutStage4Test' -PassThru
             if (!$install.WaitForExit(120000) -or $install.ExitCode -ne 0) { throw 'Setup failed' }
-            $exe = 'C:\BeatCutStage2Test\BeatCut Studio.exe'
+            $exe = 'C:\BeatCutStage4Test\BeatCut Studio.exe'
           }
           $proc = Start-Process $exe -ArgumentList '--disable-gpu' -PassThru
           for ($i = 0; $i -lt 60; $i++) {

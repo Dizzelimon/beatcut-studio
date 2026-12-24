@@ -47,7 +47,9 @@ export class EffectChain {
   private readonly delaySendGain: GainNode;
   private currentDestination: AudioNode;
   private sendBuses: SendAndGroupBuses | null = null;
-  private analyser: AnalyserNode | null = null;
+  private stereo?:ChannelSplitterNode;
+  private meters:AnalyserNode[]=[];
+  private samples=[new Float32Array(2048),new Float32Array(2048)];
   private visual?: AnalyserNode;
   tapSpectra(){
     const before=this.ctx.createAnalyser(),after=this.ctx.createAnalyser();
@@ -68,7 +70,7 @@ export class EffectChain {
     }
     return this.visual;
   }
-  private meterSamples: Float32Array<ArrayBuffer> | null = null;
+
   private readonly processors = new Map<string, { presetId: string; processor: EffectProcessor }>();
   private order: string[] = [];
   private lastEffects: TrackEffect[] | null = null;
@@ -119,25 +121,36 @@ export class EffectChain {
     this.compensated.connect(destination);
 
     if (withMeter && (typeof OfflineAudioContext === 'undefined' || !(ctx instanceof OfflineAudioContext))) {
-      this.analyser = ctx.createAnalyser();
-      this.analyser.fftSize = 256;
-      this.meterSamples = new Float32Array(this.analyser.fftSize);
-      this.out.connect(this.analyser);
-      this.analyser.connect(this.compensated);
-    } else {
-      this.out.connect(this.compensated);
+      this.stereo=ctx.createChannelSplitter(2);
+      this.out.connect(this.stereo);
+      this.meters=this.samples.map((buf,i)=>{
+        const m=ctx.createAnalyser();
+        m.fftSize=buf.length;
+        this.stereo!.connect(m,i);
+        return m;
+      });
     }
+    this.out.connect(this.compensated);
   }
 
-  readPeak(): number {
-    if (!this.analyser || !this.meterSamples) return 0;
-    this.analyser.getFloatTimeDomainData(this.meterSamples);
-    let peak = 0;
-    for (let i = 0; i < this.meterSamples.length; i++) {
-      const v = Math.abs(this.meterSamples[i]);
-      if (v > peak) peak = v;
+  private stamp=-1;
+  private levels={left:0,right:0,rms:0,correlation:0};
+  readLevels(){
+    if(!this.meters.length||this.ctx.currentTime-this.stamp<.03)return this.levels;
+    this.stamp=this.ctx.currentTime;
+    this.meters.forEach((meter,i)=>meter.getFloatTimeDomainData(this.samples[i]));
+    const [a,b]=this.samples;
+    let left=0,right=0,x=0,y=0,xy=0;
+    for(let i=0;i<a.length;i++){
+      left=Math.max(left,Math.abs(a[i]));
+      right=Math.max(right,Math.abs(b[i]));
+      x+=a[i]*a[i];y+=b[i]*b[i];xy+=a[i]*b[i];
     }
-    return peak;
+    return this.levels={left,right,rms:Math.sqrt((x+y)/(2*a.length)),correlation:x*y?xy/Math.sqrt(x*y):0};
+  }
+  readPeak(){
+    const {left,right}=this.readLevels();
+    return Math.max(left,right);
   }
 
   setBpm(bpm: number): void {
@@ -302,11 +315,11 @@ export class EffectChain {
     this.sidechainGain.gain.exponentialRampToValueAtTime(1, t + release);
   }
 
-  clearSchedule(){
+  clearSchedule(resetDuck=true){
     const now=this.ctx.currentTime;
     for(const p of [this.fader.gain,this.panner.pan,this.filter.frequency,this.reverbSendGain.gain,this.delaySendGain.gain,
-      this.sidechainGain.gain,...this.lines.map(g=>g.gain)])p.cancelScheduledValues(now);
-    this.sidechainGain.gain.setValueAtTime(1,now);
+      ...this.lines.map(g=>g.gain)])p.cancelScheduledValues(now);
+    if(resetDuck){this.sidechainGain.gain.cancelScheduledValues(now);this.sidechainGain.gain.setValueAtTime(1,now);}
   }
   scheduleRange(lanes:TrackAutomationLane[]|undefined,from:number,to:number,time:(beat:number)=>number){
     if(!lanes?.some(l=>l.enabled&&l.points.length))return;
@@ -347,6 +360,7 @@ export class EffectChain {
     this.delaySendGain.disconnect();
     this.visual?.disconnect();
     this.out.disconnect();
-    this.analyser?.disconnect();
+    this.stereo?.disconnect();
+    for(const meter of this.meters)meter.disconnect();
   }
 }

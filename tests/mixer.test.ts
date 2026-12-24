@@ -66,3 +66,19 @@ test('MCP edits a mixer graph, reuses batch track IDs, validates and undoes the 
   store.getState().undo();
   assert.equal(store.getState().project,original);
 });
+
+import {readChainPreset,applyChain,saveChain} from '../src/shared/chainPreset';
+test('Insert file has no track IDs or foreign data, preserves routing, regenerates IDs and rejects invalid imports',()=>{
+  const t=createTrack('beat');
+  t.effects=[{id:'a',presetId:'phaser',enabled:true,branch:'B',intensity:.4}];
+  t.routing={busGroup:'drums',parallelMix:.6,reverbSend:.3,delaySend:0};
+  const p=saveChain(t,'Plate');
+  assert.equal('id' in p.effects[0],false);
+  assert.throws(()=>readChainPreset({...p,parallelMix:Infinity}));
+  assert.throws(()=>readChainPreset({...p,effects:Array(33).fill(p.effects[0])}));
+  assert.throws(()=>readChainPreset({...p,effects:[{...p.effects[0],branch:'C'}]}));
+  assert.throws(()=>applyChain(t,p,[],()=>''),/Unknown/);
+  const next=applyChain(t,p,[{id:'phaser'}],()=>'replacement');
+  assert.equal(next.effects?.[0].id,'replacement');
+  assert.deepEqual(next.routing,t.routing);
+});

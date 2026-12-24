@@ -21,7 +21,7 @@ if (process.argv.includes('--manual') || (process.platform === 'win32' && proces
     console.log(fs.readFileSync(path.join(work, 'verified.txt'), 'utf8'));
     if(process.env.GITHUB_ACTIONS==='true'){
       fs.mkdirSync('verified-demo',{recursive:true});
-      for(const file of ['Signal-Glass.bcut','Signal-Glass.wav','Razor-Bass.bcdsp','Razor-Bass.bcpreset'])
+      for(const file of ['Signal-Glass.bcut','Signal-Glass.wav','Razor-Bass.bcdsp','Razor-Bass.bcpreset','Bass-Parallel.bcchain'])
         fs.copyFileSync(path.join(work,file),path.join('verified-demo',file));
     }
   } finally {

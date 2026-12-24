@@ -1,3 +1,4 @@
+import {MixerRouting} from './MixerRouting';
 import { useEffect, useRef, useState } from 'react';
 import { SlidersHorizontal } from 'lucide-react';
 import { AudioEngine } from '@audio/AudioEngine';
@@ -67,26 +68,23 @@ function EqCurveCanvas({ trackId }: { trackId: string }) {
   );
 }
 
-function TrackStripMeter({ trackId }: { trackId: string }) {
-  const barRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    let raf = 0;
-    let level = 0;
-    const draw = (): void => {
-      const peak = Math.min(1, getScheduler().getTrackPeak(trackId));
-      level = Math.max(Math.sqrt(peak), level * 0.88);
-      if (barRef.current) barRef.current.style.width = `${Math.round(level * 100)}%`;
-      raf = requestAnimationFrame(draw);
-    };
-    raf = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(raf);
-  }, [trackId]);
-
-  return (
-    <div className="h-1.5 w-full overflow-hidden rounded-full bg-panel2">
-      <div ref={barRef} className="h-full bg-gradient-to-r from-track-jam via-track-sfx to-red-400" style={{ width: '0%' }} />
-    </div>
-  );
+function TrackStripMeter({trackId}:{trackId:string}){
+  const [values,set]=useState({left:0,right:0,rms:0,correlation:0});
+  useEffect(()=>{
+    const timer=setInterval(()=>{
+      const sample=getScheduler().getLevels(trackId);
+      if(sample)set(sample);
+    },75);
+    return ()=>clearInterval(timer);
+  },[trackId]);
+  const db=(v:number)=>v>1e-5?(20*Math.log10(v)).toFixed(1):'−∞';
+  return <div className="space-y-0.5 font-mono text-[10px] text-mute">
+    {[values.left,values.right].map((v,i)=><div key={i} className="flex items-center gap-1">
+      {i?'R':'L'}<div className="h-1 grow overflow-hidden rounded bg-bg">
+        <div className={v>=1?'h-full bg-red-400':'h-full bg-track-jam'} style={{width:Math.min(100,Math.max(0,100+33.33*Math.log10(v)))+'%'}}/>
+      </div>{db(v)}</div>)}
+    <div>RMS {db(values.rms)} dBFS</div><div>ρ {values.correlation.toFixed(2)}</div>
+  </div>;
 }
 
 
@@ -283,6 +281,7 @@ export function MixerPanel() {
           </div>
         </div>
 
+        <MixerRouting key={"mix-"+activeTrack.id} track={activeTrack}/>
         <ProgramEditor key={'fx-'+activeTrack.id} kind="effect" value={activeTrack.programFX} bypass={activeTrack.bypassProgramFX}
           toggle={()=>updateTrack(activeTrack.id,{bypassProgramFX:!activeTrack.bypassProgramFX})}
           apply={programFX=>updateTrack(activeTrack.id,{programFX,bypassProgramFX:false})}/>
@@ -417,7 +416,7 @@ export function MixerPanel() {
               value={activeTrack.routing?.sidechainSourceTrackId ?? ''}
               onChange={(e) => updateTrackRouting(activeTrack.id, {
                 sidechainSourceTrackId: e.target.value || null,
-                sidechainAmount: e.target.value ? (activeTrack.routing?.sidechainAmount || 0.65) : 0,
+                sidechainAmount: e.target.value || activeTrack.routing?.sidechainSources?.length ? (activeTrack.routing?.sidechainAmount || 0.65) : 0,
               })}
               className="rounded-lg border border-line bg-panel2 px-1.5 py-1 text-[11px] font-semibold text-ink"
             >
