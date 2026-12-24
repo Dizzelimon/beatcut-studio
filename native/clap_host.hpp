@@ -13,7 +13,7 @@ clap_host_params_t hostParams{
   [](const clap_host_t*){flushRequested=true;}
 };
 clap_host_t clapHost{
-  CLAP_VERSION,"BeatCut Studio","Dizzelimon","https://github.com/Dizzelimon/beatcut-studio","7",
+  CLAP_VERSION,nullptr,"BeatCut Studio","Dizzelimon","https://github.com/Dizzelimon/beatcut-studio","7",
   [](const clap_host_t*,const char* id)->const void*{return strcmp(id,CLAP_EXT_PARAMS)==0?&hostParams:nullptr;},
   [](const clap_host_t*){},[](const clap_host_t*){},[](const clap_host_t*){callbackRequested=true;}
 };
