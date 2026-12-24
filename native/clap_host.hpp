@@ -12,9 +12,32 @@ clap_host_params_t hostParams{
   [](const clap_host_t*,clap_id,clap_param_clear_flags){},
   [](const clap_host_t*){flushRequested=true;}
 };
+clap_host_gui_t hostGui{
+  [](const clap_host_t*){},
+  [](const clap_host_t*,uint32_t w,uint32_t h){
+    if(!window||!w||!h||w>=16384||h>=16384)return false;
+    resize(w,h);return true;
+  },
+  [](const clap_host_t*){if(!window)return false;ShowWindow(window,SW_SHOW);return true;},
+  [](const clap_host_t*){closing=true;return true;},
+  [](const clap_host_t*,bool){closing=true;}
+};
+struct Timer{uint32_t period;ULONGLONG next;};
+map<clap_id,Timer> timers;
+clap_host_timer_support_t hostTimers{
+  [](const clap_host_t*,uint32_t period,clap_id* id){
+    static clap_id nextId=1;
+    if(timers.size()>=128)return false;
+    *id=nextId++;timers[*id]={period,GetTickCount64()+period};return true;
+  },
+  [](const clap_host_t*,clap_id id){return timers.erase(id)>0;}
+};
 clap_host_t clapHost{
   CLAP_VERSION,nullptr,"BeatCut Studio","Dizzelimon","https://github.com/Dizzelimon/beatcut-studio","7",
-  [](const clap_host_t*,const char* id)->const void*{return strcmp(id,CLAP_EXT_PARAMS)==0?&hostParams:nullptr;},
+  [](const clap_host_t*,const char* id)->const void*{
+    if(!strcmp(id,CLAP_EXT_GUI))return &hostGui;
+    if(!strcmp(id,CLAP_EXT_TIMER_SUPPORT))return &hostTimers;
+    return strcmp(id,CLAP_EXT_PARAMS)==0?&hostParams:nullptr;},
   [](const clap_host_t*){},[](const clap_host_t*){},[](const clap_host_t*){callbackRequested=true;}
 };
 }
@@ -65,7 +88,14 @@ void runClap(HMODULE lib,const fs::path& path,const string& action){
     uint32_t w,h;check(gui->get_size(p,&w,&h),"Missing editor size");openWindow(w,h);
     clap_window_t parent{};parent.api=CLAP_WINDOW_API_WIN32;parent.win32=window;
     check(gui->set_parent(p,&parent)&&gui->show(p),"CLAP editor refused to open");
+    auto timer=(const clap_plugin_timer_support_t*)p->get_extension(p,CLAP_EXT_TIMER_SUPPORT);
     pump([&]{
+      if(timer){
+        const auto now=GetTickCount64();
+        vector<clap_id> due;
+        for(auto& [id,t]:timers)if(now>=t.next){t.next=now+t.period;due.push_back(id);}
+        for(auto id:due)if(timers.count(id))timer->on_timer(p,id);
+      }
       if(callbackRequested.exchange(false))p->on_main_thread(p);
       if(flushRequested.exchange(false)&&ext)ext->flush(p,&inputs,&outputs);
     });
