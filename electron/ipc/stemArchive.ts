@@ -1,3 +1,5 @@
+import {encodeGame,engineFiles,validGame} from './gamePackage';
+import {gameEntries} from '../../src/shared/gameAudio';
 import { createWriteStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -29,13 +31,14 @@ export function validSetup(s: StemSetup) {
     s.endBeat > s.startBeat &&
     s.bpm > 0 &&
     s.tailSeconds >= 0 &&
-    s.tailSeconds <= 10
+    s.tailSeconds <= 10 && validGame(s)
   );
 }
 
 // All paths used for staging are generated here. The renderer never supplies a destination.
 export class StemArchive {
   private files: string[] = [];
+  private received=0;
   private abort = new AbortController();
   private writing = false;
   private closed = false;
@@ -51,11 +54,12 @@ export class StemArchive {
   }
   async add(label: string, wav: Uint8Array) {
     const { count, sampleRate, startBeat, endBeat, bpm, tailSeconds } = this.setup;
-    const frames = Math.ceil(((endBeat - startBeat) * (60 / bpm) + tailSeconds) * sampleRate);
+    const config=this.setup.game?.config;
+    const frames = config?config.endFrame-config.startFrame:Math.ceil(((endBeat - startBeat) * (60 / bpm) + tailSeconds) * sampleRate);
     if (
       this.closed ||
       this.writing ||
-      this.files.length >= count ||
+      this.received >= count ||
       typeof label !== 'string' ||
       !(wav instanceof Uint8Array) ||
       wav.length !== frames * 4 + 44
@@ -77,11 +81,17 @@ export class StemArchive {
       throw Error('Ожидался стереофайл WAV 16 бит.');
     this.writing = true;
     try {
-      const n = this.files.length;
-      await fs.writeFile(path.join(this.dir, String(n)), bytes, { flag: 'wx', signal: this.abort.signal });
-      this.abort.signal.throwIfAborted();
-      this.files.push(String(n + 1).padStart(2, '0') + ' - ' + stemLabel(label) + '.wav');
-      return n + 1;
+      const game=this.setup.game;
+      const item=game&&gameEntries(game)[this.received];
+      const prefix=String(this.received+1).padStart(2,'0')+' - '+(item?item.kind+' - ':'')+stemLabel(item?.name??label);
+      for(const format of game?.formats??['wav'] as const){
+        const file=path.join(this.dir,String(this.files.length));
+        if(item)await encodeGame(file,bytes,format,this.setup,item.kind!=='transition',this.abort.signal);
+        else await fs.writeFile(file,bytes,{flag:'wx',signal:this.abort.signal});
+        this.abort.signal.throwIfAborted();
+        this.files.push(prefix+'.'+format);
+      }
+      return ++this.received;
     } finally {
       this.writing = false;
       if (this.abort.signal.aborted) await this.clear();
@@ -96,7 +106,7 @@ export class StemArchive {
     if (!this.writing) await this.clear();
   }
   async finish() {
-    if (this.closed || this.writing || this.files.length !== this.setup.count)
+    if (this.closed || this.writing || this.received !== this.setup.count)
       throw Error('Не все дорожки готовы.');
     this.writing = true;
     this.closed = true;
@@ -119,6 +129,8 @@ export class StemArchive {
           ),
           'BeatCut.json',
         );
+        if(this.setup.game)for(const [filename,data] of Object.entries(engineFiles(this.setup,this.files)))
+          zip.addBuffer(data,filename);
         zip.end();
         await done;
       } catch (e) {

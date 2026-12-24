@@ -80,6 +80,7 @@ export interface ProjectSaveResult {
 }
 
 export interface StemSetup {
+  game?:import('../gameAudio').GamePackage;
   name: string;
   count: number;
   bpm: number;

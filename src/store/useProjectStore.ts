@@ -66,6 +66,7 @@ interface ProjectState {
 
   setVisualizer: (scene: VisualizerScene, field?: string) => void;
   setProjectName: (name: string) => void;
+  setGameAudio: (value:Project['gameAudio'])=>void;
   setMixer: (mixer:NonNullable<Project['mixer']>)=>void;
   setMasterVolume: (volume: number) => void;
   setBpm: (bpm: number, adaptClips?: boolean) => void;
@@ -325,6 +326,7 @@ export const createProjectStore = (isolated = false) => create<ProjectState>((se
 
     setVisualizer: (visualizer, field) => mutate((p) => p.visualizer === visualizer ? p : { ...p, visualizer }, field && `visualizer-${field}`),
     setProjectName: (name) => mutate((p) => (p.name === name ? p : { ...p, name }), 'project-name'),
+    setGameAudio: (gameAudio)=>mutate(p=>({...p,gameAudio}),'game-audio'),
     setMixer: (mixer)=>mutate(p=>({...p,mixer}),'mixer'),
     setMasterVolume: (volume) => {
       const value = clamp(volume, 0, 1.5);

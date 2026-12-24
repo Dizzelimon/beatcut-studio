@@ -259,6 +259,7 @@ export interface Project {
   version: number;
   bpm: number;
   masterVolume?: number;
+  gameAudio?:import('../gameAudio').GameSettings;
   mixer?:import('../mixer').Mixer;
   visualizer?: VisualizerScene;
   timeSignature: [number, number];

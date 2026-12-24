@@ -24,8 +24,8 @@ export function registerStemHandlers() {
       const parent = BrowserWindow.fromWebContents(sender);
       if (!parent) return fail('Окно закрыто.');
       const { filePath, canceled } = await dialog.showSaveDialog(parent, {
-        title: 'Сохранить дорожки WAV',
-        defaultPath: stemLabel(setup.name) + ' - WAV.zip',
+        title: setup.game?'Game Audio Studio':'Сохранить дорожки WAV',
+        defaultPath: stemLabel(setup.name) + (setup.game?' - Game Audio.zip':' - WAV.zip'),
         filters: [{ name: 'ZIP', extensions: ['zip'] }],
       });
       if (canceled || !filePath || sender.isDestroyed())
