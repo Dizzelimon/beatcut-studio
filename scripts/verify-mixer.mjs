@@ -64,9 +64,42 @@ try{
   const data=(await ctx.startRendering()).getChannelData(0);
   const boundary=Math.round(move.inSeconds*sr);
   result.gridTransition=[boundary,data.findIndex(v=>v>0),data[boundary+12000],data[boundary+24000]];
+  // Mastering schedules in batches on a single offline timeline. Compare the
+  // result to the ordinary full render, including a sustain and boundary hits.
+  const {renderProjectToBuffer} = await import('/src/audio/WavExporter.ts');
+  const {createEmptyProject,createClipDefaults} = await import('/src/shared/defaults.ts');
+  const {INSTRUMENT_PRESETS} = await import('/src/audio/InstrumentEngine.ts');
+  const {AudioEngine} = await import('/src/audio/AudioEngine.ts');
+  const project = createEmptyProject();
+  project.bpm = 120;
+  const midi = createClipDefaults('test-midi','test',0,24);
+  midi.midiData = {
+    name:'test',bars:6,patch:INSTRUMENT_PRESETS[0].patch,
+    notes:[0,28,32,63,64,78].map(step=>({
+      startStep:step,lengthSteps:step===28?10:4,midi:60,velocity:.65
+    }))
+  };
+  project.tracks[0].clips = [midi];
+  AudioEngine.instance.registerBuffer('test-audio',probe);
+  project.tracks[1].clips = [createClipDefaults('test-audio','test',16,2)];
+  const opts = {sampleRate:44100,tailSeconds:0,normalize:'off'};
+  const ordinary = await renderProjectToBuffer(project,opts);
+  const fractions = [];
+  const queued = await renderProjectToBuffer(project,opts,{
+    signal:new AbortController().signal,progress:f=>fractions.push(f)
+  });
+  let maxError = 0;
+  for(let ch=0;ch<2;ch++){
+    const a=ordinary.getChannelData(ch),b=queued.getChannelData(ch);
+    for(let i=0;i<a.length;i++)maxError=Math.max(maxError,Math.abs(a[i]-b[i]));
+  }
+  result.mastering = {maxError,fractions};
   return result;
  });
  console.log(tests);
+ assert(tests.mastering.maxError < 1e-5);
+ assert.equal(tests.mastering.fractions.length,2);
+ assert(tests.mastering.fractions[0] > 0 && tests.mastering.fractions[1] > tests.mastering.fractions[0]);
  assert.deepEqual(tests.gridTransition.slice(0,2),[26400,26401]);
  assert(Math.abs(tests.gridTransition[2]-.25)<1e-5&&Math.abs(tests.gridTransition[3]-.5)<1e-5);
  assert(tests.mono[1]===0&&tests.pre[1]>.005&&tests.post[1]===0);

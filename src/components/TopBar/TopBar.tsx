@@ -46,6 +46,7 @@ import { UpdateBanner, useWindowsUpdate } from './UpdateBanner';
 import { QuickStart } from './QuickStart';
 import { SettingsMenu } from './SettingsMenu';
 
+const MasteringDialog = lazy(() => import('../Mastering/MasteringDialog'));
 const VisualizerStudio = lazy(() => import('../Visualizer/VisualizerStudio'));
 import { openComposer } from '@store/composer';
 
@@ -69,6 +70,7 @@ function TransportPosition({ beatsPerBar }: { beatsPerBar: number }) {
 
 export function TopBar() {
   useLanguage();
+  const [mastering, setMastering] = useState(false);
   const [visualizer, setVisualizer] = useState(false);
   const { update, check, dismiss } = useWindowsUpdate();
   const project = useProjectStore((s) => s.project);
@@ -116,6 +118,7 @@ export function TopBar() {
   return (
     <>
     <StemDialog />
+    {mastering && <Suspense fallback={null}><MasteringDialog close={() => setMastering(false)} /></Suspense>}
     {visualizer && <Suspense fallback={null}><VisualizerStudio close={() => setVisualizer(false)} /></Suspense>}
     {update && <UpdateBanner update={update} onDismiss={dismiss} />}
     <header className="bc-desktop-bar flex h-14 shrink-0 items-center justify-between gap-2 border-b border-line bg-panel px-2 xl:px-3">
@@ -280,6 +283,13 @@ export function TopBar() {
             <ChevronDown size={13} />
           </summary>
           <div className="absolute right-0 top-11 z-[60] grid w-56 gap-1 rounded-xl border border-line bg-panel2 p-1.5 shadow-clip">
+            <button type="button" className="flex items-center gap-2 rounded-lg bg-accent/15 px-2.5 py-2 text-left text-xs font-bold hover:bg-accent/25"
+              disabled={exporting} onClick={() => {
+                if (exportMenu.current) exportMenu.current.open = false;
+                setMastering(true);
+              }}>
+              <AudioLines size={15} className="text-accent" />{t('Мастеринг')} · A/B
+            </button>
             {(['wav', 'mp3'] as const).map((format) => (
               <button
                 type="button"

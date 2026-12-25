@@ -70,9 +70,60 @@ function normalizeAudioBuffer(buffer: AudioBuffer, mode: ExportLoudnessMode): vo
   }
 }
 
+interface RenderControl {
+  signal: AbortSignal;
+  progress: (fraction: number) => void;
+}
+
+// Long arrangements can otherwise have thousands of silent oscillators connected
+// before their first note. Schedule in the same context to preserve effect tails,
+// automation, phase, and sustained voices across the boundaries.
+function renderQueue(ctx: OfflineAudioContext, control?: RenderControl) {
+  const duration = ctx.length / ctx.sampleRate;
+  const span = 4;
+  const batches = new Map<number, (() => void)[]>();
+  function schedule(when: number, start: () => void) {
+    if (!control || when < span) return start();
+    const index = Math.floor(when / span);
+    const list = batches.get(index) ?? [];
+    list.push(start);
+    batches.set(index, list);
+  }
+  async function advance() {
+    if (!control || duration <= span) return;
+    // Suspend slightly ahead, so render-quantum rounding cannot delay onsets.
+    let paused = ctx.suspend(span - 0.04);
+    for (let i = 1; i * span < duration; i++) {
+      await paused;
+      try {
+        if (control.signal.aborted) {
+          batches.clear();
+          return;
+        }
+        control.progress(ctx.currentTime / duration);
+        batches.get(i)?.forEach(start => start());
+        batches.delete(i);
+        // Register the next boundary before resuming the offline thread.
+        if ((i + 1) * span < duration) paused = ctx.suspend((i + 1) * span - 0.04);
+      } finally {
+        await ctx.resume();
+      }
+    }
+  }
+  async function render() {
+    control?.signal.throwIfAborted();
+    const progress = advance();
+    const [out] = await Promise.all([ctx.startRendering(), progress]);
+    control?.signal.throwIfAborted();
+    return out;
+  }
+  return { schedule, render };
+}
+
 export async function renderProjectToBuffer(
   project: Project,
   options: Partial<ExportOptions> = {},
+  control?: RenderControl,
 ): Promise<AudioBuffer> {
   const opts: ExportOptions = { ...DEFAULTS, ...options };
   const engine = AudioEngine.instance;
@@ -116,7 +167,9 @@ export async function renderProjectToBuffer(
   const sr = opts.sampleRate;
   const lengthSec = (endBeat - rangeStart) * spb + opts.tailSeconds;
   const frames = Math.ceil(lengthSec * sr);
+  control?.signal.throwIfAborted();
   const ctx = new OfflineAudioContext(2, frames, sr);
+  const queue = renderQueue(ctx, control);
   if(audibleTracks.some(t=>(t.programFX&&!t.bypassProgramFX)||t.clips.some(c=>c.midiData?.patch.program))) await prepareProgram(ctx);
   if(audibleTracks.some(t=>t.clips.some(c=>c.midiData?.patch.quad))) await prepareQuad(ctx);
   if(audibleTracks.some(t=>t.dsp?.enabled===true))await prepareRack(ctx);
@@ -181,8 +234,12 @@ export async function renderProjectToBuffer(
         const sample=patch.sampleAssetId?engine.getBuffer(patch.sampleAssetId):undefined;
         for(const {note,beat,duration,previous,stepSeconds,changes} of midiWindow(clip,project.bpm,rangeStart,endBeat,rangeStart,endBeat)){
           const voice=sampleVoice(patch,note,sample,id=>engine.getBuffer(id));
-          scheduleMidiNoteAt(ctx,fxBus.input,note,voice.patch,(beat-rangeStart)*spb,
-            Math.max(.03,duration*spb),voice.sample,previous,clip.gain,project.bpm,stepSeconds,changes);
+          const when = (beat - rangeStart) * spb;
+          const schedule = () => scheduleMidiNoteAt(ctx, fxBus.input, note, voice.patch, when,
+            Math.max(.03, duration * spb), voice.sample, previous, clip.gain, project.bpm, stepSeconds, changes);
+          // Keep sample sources and worklet instruments connected from frame zero.
+          if (voice.sample || voice.patch.program || voice.patch.quad) schedule();
+          else queue.schedule(when, schedule);
         }
         continue;
       }
@@ -209,8 +266,9 @@ export async function renderProjectToBuffer(
 
   let rendered: AudioBuffer;
   try {
-    rendered = await ctx.startRendering();
+    rendered = await queue.render();
   } catch {
+    control?.signal.throwIfAborted();
     throw new ExportError('RENDER_FAILED', 'Не получилось собрать WAV. Попробуй ещё раз.');
   }
   if (opts.normalize==='truepeak') limitTruePeak(rendered,opts.ceilingDb,opts.limiterReleaseMs);

@@ -329,7 +329,7 @@ export function installCloseProtection(): () => void {
   });
 }
 
-export function exportProjectAudio(
+export async function exportProjectAudio(
   format = useUIStore.getState().preferredExport,
   loopOnly = false,
   master = false,
@@ -340,7 +340,7 @@ export function exportProjectAudio(
   const range = loopOnly && loop.enabled && loop.endBeat - loop.startBeat >= 0.5
     ? { startBeat: loop.startBeat, endBeat: loop.endBeat }
     : undefined;
-  return saveAudioExport(format, project.name, () =>
+  await saveAudioExport(format, project.name, () =>
     renderProjectToWav(project, {
       sampleRate: ui.exportSampleRate,
       normalize: master ? "lufs14" : ui.exportNormalize,
@@ -384,9 +384,9 @@ export async function exportProjectVideoMp4(): Promise<boolean> {
   }
 }
 
-export async function saveAudioExport(format: 'wav' | 'mp3', name: string, render: () => Promise<Uint8Array>): Promise<void> {
+export async function saveAudioExport(format: 'wav' | 'mp3', name: string, render: () => Promise<Uint8Array>): Promise<'saved' | 'failed' | 'cancelled' | 'busy'> {
   const ui = useUIStore.getState();
-  if (ui.exporting || transitionInProgress) return;
+  if (ui.exporting || transitionInProgress) return 'busy';
   const label = format.toUpperCase();
   ui.setExporting(true);
   try {
@@ -395,11 +395,13 @@ export async function saveAudioExport(format: 'wav' | 'mp3', name: string, rende
     const res = format === 'wav' ? await window.bcut.exportWav(bytes, suggestedName) : await window.bcut.exportMp3(bytes, suggestedName);
     if (!res.ok) {
       if (res.error.code !== 'CANCELLED') toast.error(res.error.message);
-      return;
+      return res.error.code === 'CANCELLED' ? 'cancelled' : 'failed';
     }
     toast.success(`Готово! Трек сохранён в ${label}`);
+    return 'saved';
   } catch (err) {
     toast.error(err instanceof ExportError ? err.message : `Ошибка при экспорте трека в ${label}.`);
+    return 'failed';
   } finally {
     ui.setExporting(false);
   }
