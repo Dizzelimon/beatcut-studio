@@ -542,7 +542,7 @@ const DRUM_NAMES: Record<DrumRole, string> = {
   hat_open: 'Открытый хэт', perc: 'Перкуссия', crash: 'Крэш', ride: 'Райд',
 };
 
-function transitionKey(event: ComposedSong['transitions'][number]): string {
+export function transitionKey(event: ComposedSong['transitions'][number]): string {
   return `fx:${event.type}:${event.beat.toFixed(5)}`;
 }
 function beatsInBar([numerator, denominator]: [number, number]): number {

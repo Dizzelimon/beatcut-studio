@@ -3,13 +3,13 @@ import { clamp } from '@shared/defaults';
 import { chordAt, chordTone, scalePitchClasses } from './theory';
 import { GENRE_PROFILES } from './profiles';
 import type { ComposedSong, EvaluationReport } from './types';
-import { collisionCount } from './phrases';
+import { collisionCount } from './voiceLeading';
 const score = (n: number) => Math.round(clamp(n, 0, 100));
 export function evaluateSong(song: ComposedSong): EvaluationReport {
   const scale = new Set(scalePitchClasses(song.resolvedRoot, song.resolvedScale)),
     genre = GENRE_PROFILES[song.config.genre];
   const lead = song.midiTracks.find((t) => ['cowbell', 'lead'].includes(t.role))?.notes ?? [],
-    bass = song.midiTracks.find((t) => t.role === 'bass')?.notes ?? [];
+    bass = song.midiTracks.filter(t => t.role === 'bass' || t.role === 'bass_response').flatMap(t => t.notes);
   const notes: string[] = [],
     pitched = song.midiTracks.flatMap((t) => t.notes);
   const accented = lead.filter((n) => n.startStep % 4 === 0 || n.lengthSteps >= 3.5);

@@ -31,13 +31,20 @@ Elige **Español** en **Язык / Language** al iniciar o en **Настройк
 
 Pulsa el logotipo para volver al inicio. **? → Проверить обновления** busca actualizaciones.
 
-## Herramientas de escritorio en la versión 7.0
+## Del ritmo al máster en la versión 7.1
+
+Elige House, Lo-Fi, Trap o Phonk en la pantalla de inicio. Reproduce el ritmo y edita los 16 pasos. **Crear con este ritmo** lleva el patrón y el tempo a AutoComposer. Genera tres versiones y sigue las partes por colores en el mapa de secciones.
+
+En **Exportar → Masterización · A/B**, compara el original con la mezcla procesada. Elige Dinámico (−16 LUFS), Equilibrado (−14 LUFS) o Intenso (−11 LUFS). El volumen medido puede quedar por debajo del objetivo para preservar los picos. El límite de −1 dBTP se aplica antes de codificar en MP3. Igualar el volumen solo afecta a la escucha. Tanto WAV como MP3 exportan la versión B sin modificar el proyecto.
+
+## Herramientas de escritorio
 
 Abre **Mezclador → VST3 · CLAP**, busca y carga un efecto estéreo x64 de confianza y pulsa **Aplicar y congelar**. Puedes escuchar y exportar la pista procesada sin el plugin. Pulsa **Descongelar** antes de editar el original. El procesamiento es sin conexión y se ejecuta en un proceso separado con tus permisos.
 
 - **Ctrl+K → Напеть** convierte el tarareo en notas. **Версии** muestra versiones y copias de recuperación.
 - **Ctrl+K → Сэмплы** busca sonidos similares en una carpeta, genera texturas granulares y asigna fragmentos a pads libres. **Звучание** compara mezclas.
-- En AutoComposer ajusta las respuestas de los instrumentos y la pausa antes del drop. El valor cero desactiva cada efecto. Compara versiones con la misma tonalidad y tempo, toma el bajo con **Бас из B**, bloquea partes y reordena secciones.
+- En AutoComposer ajusta las respuestas de los instrumentos y la pausa antes del drop. El valor cero desactiva cada efecto. Pulsa **1**, **2** o **3** para comparar A, B y C. Pulsa **Из B** junto a una parte para copiarla con sus sonidos. Para usar solo la sección correspondiente, selecciónala y marca **Только**. Las partes cortas se repiten y las largas se recortan. Usa el candado para proteger una parte y **Ctrl+Z** para deshacer.
+- **Ocultar copia** contrae el aviso de recuperación. Pulsa **Guardar en versiones** antes del próximo guardado para conservar una copia con el audio generado en **Ctrl+K → Версии → Все проекты**. Mantén los archivos importados en su ubicación original.
 - **Ctrl+K → Агенты** conecta Codex y Antigravity por MCP. Empieza en modo observador (**Наблюдатель**). Asigna un `takeName` distinto a cada agente, elige las pistas y guarda antes de cerrar. **Ctrl+Mayús+F12** desconecta la sesión. [Guía MCP en ruso](docs/AI_PLAYGROUND.md)
 
 ## Ejecutar desde el código fuente

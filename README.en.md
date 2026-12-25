@@ -31,13 +31,20 @@ Select **English** under **Язык / Language** on the welcome screen or in **�
 
 Click the logo to return to quick start. **? → Проверить обновления** checks for updates.
 
-## Desktop tools in 7.0
+## From beat to master in 7.1
+
+Choose House, Lo-Fi, Trap or Phonk on the start screen. Press play and edit the 16 steps. **Build from beat** sends the pattern and tempo to AutoComposer. Generate three takes and follow the colored parts on the arrangement map.
+
+Use **Export → Mastering · A/B** to compare the original with a processed mix. Choose Dynamic (−16 LUFS), Balanced (−14 LUFS) or Dense (−11 LUFS). Measured loudness may fall short of the target to preserve peaks. The −1 dBTP ceiling applies before MP3 encoding. Level matching affects playback only. Both WAV and MP3 export B without changing the project.
+
+## Desktop tools
 
 Open **Mixer → VST3 · CLAP**, scan for a trusted x64 stereo effect, load it and choose **Apply and freeze**. The processed track plays and exports without the plug-in. Use **Thaw** before changing the source. This is offline processing. The host runs in a separate process with your user permissions.
 
 - **Ctrl+K → Напеть** turns humming into notes. **Версии** lists saved takes and recovery copies.
 - **Ctrl+K → Сэмплы** searches a folder, finds similar sounds, makes granular textures and maps slices to free pads. **Звучание** compares mixes.
-- In AutoComposer, adjust instrument replies and the pause before the drop. Set either to zero to disable it. Compare takes in the same key and tempo, borrow bass with **Бас из B**, lock parts and rearrange sections.
+- In AutoComposer, adjust instrument replies and the pause before the drop. Set either to zero to disable it. Use **1**, **2**, **3** to compare A, B and C. Press **Из B** next to a part to copy it with its sounds. To use only the matching section, select it and check **Только**. Short parts repeat and long ones are trimmed. Use the lock to protect a part and **Ctrl+Z** to undo.
+- **Hide backup** collapses the recovery notice. Select **Save to versions** before the next save to keep a copy with its generated audio under **Ctrl+K → Версии → Все проекты**. Keep imported source files in place.
 - **Ctrl+K → Агенты** connects Codex and Antigravity via MCP. Start in observer mode (**Наблюдатель**). Give agents distinct `takeName` values, keep the best tracks and save before closing. **Ctrl+Shift+F12** disconnects. [MCP guide in Russian](docs/AI_PLAYGROUND.md)
 
 ## Run from source

@@ -1,4 +1,54 @@
 {
+  "Мастеринг": ["Mastering", "Masterización"],
+  "Позиция в треке": ["Track position", "Posición en la pista"],
+  "Пауза": ["Pause", "Pausa"],
+  "В начало": ["Back to start", "Volver al inicio"],
+  "Слушать трек": ["Play track", "Reproducir pista"],
+  "Сравнить при равной громкости": ["Match playback loudness", "Igualar volumen al escuchar"],
+  "Мастер": ["Master", "Máster"],
+  "Оригинал": ["Original", "Original"],
+  "Динамика": ["Dynamic", "Dinámico"],
+  "Баланс": ["Balanced", "Equilibrado"],
+  "Плотность": ["Dense", "Intenso"],
+  "Больше пространства для атак": ["More room for transients", "Más espacio para los ataques"],
+  "Умеренная обработка": ["Moderate processing", "Procesamiento moderado"],
+  "Ближе и громче": ["Upfront and louder", "Más presencia y volumen"],
+  "Не удалось собрать микс.": ["Could not render the mix.", "No se pudo renderizar la mezcla."],
+  "Не удалось обработать микс.": ["Could not process the mix.", "No se pudo procesar la mezcla."],
+  "В миксе тишина. Проверь громкость и выключенные дорожки.": ["The mix is silent. Check the volume and muted tracks.", "La mezcla está en silencio. Comprueba el volumen y las pistas silenciadas."],
+  "Мастер сохранён": ["Master saved", "Máster guardado"],
+  "Не удалось сохранить мастер.": ["Could not save the master.", "No se pudo guardar el máster."],
+  "Закрыть": ["Close", "Cerrar"],
+  "Повторить": ["Retry", "Reintentar"],
+  "Анализирую громкость и обрабатываю звук…": ["Measuring loudness and processing audio…", "Midiendo el volumen y procesando el audio…"],
+  "Собираю микс с дорожек…": ["Rendering the mix…", "Renderizando la mezcla…"],
+  "Низкие": ["Bass", "Graves"],
+  "Высокие": ["Treble", "Agudos"],
+  "Сжатие до": ["Max compression", "Compresión máx."],
+  "Усиление": ["Gain", "Ganancia"],
+  "Цель": ["Target", "Objetivo"],
+  "Предел": ["Ceiling", "Límite"],
+  "Громкость ниже цели, чтобы сохранить пики и не усилить шум.": ["Below target to preserve peaks and avoid amplifying noise.", "Por debajo del objetivo para preservar los picos y evitar amplificar el ruido."],
+  "Значения измерены до кодирования в MP3.": ["Levels are measured before MP3 encoding.", "Niveles medidos antes de codificar en MP3."],
+  "Сохраняю…": ["Saving…", "Guardando…"],
+  "Экспортируется версия B. Проект не изменится.": ["Exports version B. Your project stays unchanged.", "Se exporta la versión B. El proyecto no se modifica."],
+  "На таймлайне пока пусто — добавь хотя бы один звук.": ["Add at least one sound to the timeline.", "Añade al menos un sonido a la línea de tiempo."],
+  "Не удалось запустить звук.": ["Could not start playback.", "No se pudo iniciar la reproducción."],
+  "Слушать ритм": ["Play beat", "Reproducir ritmo"],
+  "Остановить ритм": ["Stop beat", "Detener ritmo"],
+  "Сбросить ритм": ["Reset beat", "Restablecer ritmo"],
+  "Редактор ритма": ["Beat editor", "Editor de ritmo"],
+  "Трек из ритма": ["Build from beat", "Crear con este ritmo"],
+  "Аудио и видео": ["Audio and video", "Audio y vídeo"],
+  "К дорожкам": ["Go to tracks", "Ir a las pistas"],
+  "Показать AutoComposer": ["Show AutoComposer", "Mostrar AutoComposer"],
+  "Шаблоны проектов": ["Project templates", "Plantillas de proyectos"],
+  "Лоу-фай за 1 клик": ["One-click lo-fi", "Lo-fi en un clic"],
+  "Фонк-ремикс": ["Phonk remix", "Remix de phonk"],
+  "Трэп-старт": ["Trap starter", "Base de trap"],
+  "Уютный бит 82 BPM + мягкий бас и клавиши — идеально, чтобы добавить голос.": ["A relaxed 82 BPM beat with soft bass and keys, ready for vocals.", "Un ritmo tranquilo a 82 BPM con bajo suave y teclas, listo para añadir voces."],
+  "Агрессивный ритм 154 BPM, плотный 808-бас и драйв. Кидай фразу в Enjoykin!": ["Driving drums at 154 BPM with heavy 808 bass. Try a phrase in Enjoykin.", "Ritmo potente a 154 BPM con bajo 808. Prueba una frase en Enjoykin."],
+  "Качающий 140 BPM трэп-бит, глубокий 808 и место под вокал.": ["A bouncy trap beat at 140 BPM with deep 808s and space for vocals.", "Trap a 140 BPM con un bajo 808 profundo y espacio para voces."],
   "Лимитер True Peak · −1 dBTP": ["True Peak limiter · −1 dBTP", "Limitador True Peak · −1 dBTP"],
   "(весь трек)": [
     "(full track)",
@@ -201,8 +251,44 @@
     "Restaurar proyecto"
   ],
   "Скрыть копию": [
-    "Dismiss backup",
+    "Hide backup",
     "Ocultar copia"
+  ],
+  "Показать копию": [
+    "Show backup",
+    "Mostrar copia"
+  ],
+  "Сохранить в версиях": [
+    "Save to versions",
+    "Guardar en versiones"
+  ],
+  "Следующее сохранение может заменить эту копию.": [
+    "The next save may replace this backup.",
+    "El próximo guardado puede sustituir esta copia."
+  ],
+  "Аварийная копия": [
+    "Recovery copy",
+    "Copia de recuperación"
+  ],
+  "Копия сохранена в Ctrl+K → Версии → Все проекты.": [
+    "Backup saved under Ctrl+K → Versions → All projects.",
+    "Copia guardada en Ctrl+K → Versiones → Todos los proyectos."
+  ],
+  "Аварийная копия больше недоступна.": [
+    "The recovery copy is no longer available.",
+    "La copia de recuperación ya no está disponible."
+  ],
+  "Не удалось сохранить копию в версиях. Проверь файлы и свободное место.": [
+    "Could not save this version. Check the files and available storage.",
+    "No se pudo guardar la versión. Revisa los archivos y el espacio disponible."
+  ],
+  "В копии не хватает звуков. Открыть её с пропусками?": [
+    "Some sounds are missing from the backup. Open it anyway?",
+    "Faltan sonidos en la copia. ¿Quieres abrirla de todos modos?"
+  ],
+  "Не удалось обновить аварийную копию. Сохрани проект вручную.": [
+    "Could not update the recovery copy. Save your project manually.",
+    "No se pudo actualizar la copia de recuperación. Guarda el proyecto manualmente."
   ],
   "Что соберём?": [
     "What will you make?",

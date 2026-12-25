@@ -1,3 +1,11 @@
+/** Shared by AudioBuffer and transferred PCM channel arrays in offline workers. */
+export interface SampleBuffer {
+  sampleRate: number;
+  numberOfChannels: number;
+  length: number;
+  getChannelData: (channel: number) => Float32Array;
+}
+
 // Quarter-sample phases of a symmetric Blackman-windowed sinc interpolator.
 // This is an inter-sample estimate, not a certified broadcast meter.
 const RADIUS = 10;
@@ -35,7 +43,7 @@ export function peak4x(samples: Float32Array, envelope?: Float32Array) {
 }
 
 /** Offline stereo-linked lookahead, no extra frames or shift of stems. */
-export function limitTruePeak(buffer:AudioBuffer, ceilingDb=-1, releaseMs=90) {
+export function limitTruePeak(buffer:SampleBuffer, ceilingDb=-1, releaseMs=90) {
   if(!Number.isFinite(ceilingDb)||ceilingDb>0||ceilingDb< -12||!Number.isFinite(releaseMs)||releaseMs<10||releaseMs>1000)
     throw Error('Invalid true peak limiter settings');
   const channels=Array.from({length:buffer.numberOfChannels},(_,c)=>buffer.getChannelData(c));

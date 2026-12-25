@@ -83,3 +83,50 @@ test('Bundled video and visualizer background resolve next to the moved project'
   assert.equal(project.assets[0].originalPath, path.join(dir, 'Cut_assets', 'imported_1.mp4'));
   assert.equal(project.visualizer?.backgroundVideoPath, path.join(dir, 'Cut_assets', 'background.mp4'));
 });
+
+test('Archiving a recovery snapshot keeps the original WAV and never clears the live recovery slot', async (t) => {
+  const { archiveRecovery } = await import('../src/services/projectService');
+  const { useUIStore } = await import('../src/store/useUIStore');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'bc-recovery-'));
+  const archive = new VersionStore(path.join(dir, 'versions'));
+  const file = path.join(dir, 'recovery.bcut');
+  const project = createEmptyProject();
+  project.assets.push({
+    id: 'hit', name: 'hit', path: '', originalPath: '', sourceKind: 'generated',
+    durationSeconds: 1, sampleRate: 44100, channels: 1, peaks: [], peaksPerSecond: 50,
+  });
+  const wav = new Uint8Array(100).fill(17);
+  await writeProjectFiles(file, null, project, [{ assetId: 'hit', wav }]);
+  let clears = 0;
+  const previous = globalThis.window;
+  t.after(async () => {
+    if (previous) globalThis.window = previous;
+    else Reflect.deleteProperty(globalThis, 'window');
+    useUIStore.getState().setRecovery(null);
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+  Object.assign(globalThis, {
+    window: Object.assign(new EventTarget(), {
+      bcut: {
+        readRecovery: () => readProjectFiles(file),
+        clearRecovery: () => { clears++; },
+        readFile: async (target: string) => ({ ok: true, data: await fs.readFile(target) }),
+        versions: archive,
+      },
+    }),
+  });
+  useUIStore.getState().setRecovery({ id: 'other', name: project.name });
+  assert.equal(await archiveRecovery(), false, 'A different project with the same name is not the selected backup');
+  useUIStore.getState().setRecovery({ id: project.id, name: project.name });
+  assert.equal(await archiveRecovery(), true);
+  const [saved] = await archive.list();
+  assert.equal(saved.kind, 'manual');
+  const original = await readProjectFiles(file);
+  await fs.unlink(original.generatedPaths[0].filePath);
+  assert.equal(await archiveRecovery(), false, 'Never report a successful archive when a WAV is missing');
+  assert.equal((await archive.list()).length, 1);
+  assert.equal(clears, 0);
+  assert.equal(useUIStore.getState().recovery?.id, project.id);
+  const restored = await archive.read(saved.id);
+  assert.deepEqual(new Uint8Array(await fs.readFile(restored.generatedPaths[0].filePath)), wav);
+});

@@ -1,6 +1,6 @@
 import { clamp } from '@shared/defaults';
 import type { InstrumentNote } from '@shared/types/instrument';
-import { chordAt, pc, register, snapToScale } from './theory';
+import { chordAt, register, snapToScale } from './theory';
 import type { BeatPattern } from '@shared/types/project';
 import type {
   ComposedSong,
@@ -202,15 +202,7 @@ export function bassParts(
   song: ComposedSong,
   g: GenreProfile,
   rng: SeededRandom,
-  lead = song.midiTracks.find((t) => t.role === 'lead' || t.role === 'cowbell')?.notes ?? [],
 ) {
-  const attacks = new Map<number, number[]>();
-  for (const n of lead) {
-    const index = Math.round(n.startStep);
-    const list = attacks.get(index) ?? [];
-    list.push(n.midi);
-    attacks.set(index, list);
-  }
   const bass: InstrumentNote[] = [],
     response: InstrumentNote[] = [],
     kicks = new Map<number, number[]>();
@@ -249,15 +241,6 @@ export function bassParts(
           let midi = pickup && rng.chance(0.6) ? chordAt(song.chords, (bar + 1) % song.totalBars).bassMidi : root;
           if (j > 0 && rng.chance(dual ? 0.42 : 0.19 + c.complexity * 0.14))
             midi = register(rng.pick(ch.notes), 32, 52, root + 4);
-          const together = attacks.get(bar * 16 + step);
-          if (together && c.dissonance < 0.76) {
-            const safe = (pitch: number) => together.every((n) => ![1, 11].includes(pc(n - pitch)));
-            if (!safe(midi))
-              midi =
-                [root, ...ch.notes.map((n) => register(n, 32, 49, root))]
-                  .filter(safe)
-                  .sort((a, b) => Math.abs(a - midi) - Math.abs(b - midi))[0] ?? midi;
-          }
           const lengthSteps = Math.max(
             0.5,
             Math.min(gap * (club ? 0.72 : dual ? 0.78 : 0.87), dual ? 3.5 : slide ? 8 : 12),
