@@ -311,3 +311,22 @@ test('Reference follows onset density independently of energy. Zero weight resto
   assert.equal(parseCompositionPrompt('без ответов, пауза перед дропом').breath, 1);
   assert.equal(parseCompositionPrompt('без ответов, без паузы').breath, 0);
 });
+
+test('Preview advice includes both stereo channels, including opposite-polarity low end', async () => {
+  const { describePreview } = await import('../src/components/AutoComposer/preview');
+  const bass = signal(1, (t) => 0.3 * Math.sin(2 * Math.PI * 60 * t));
+  const high = signal(1, (t) => 0.3 * Math.sin(2 * Math.PI * 2000 * t));
+  const silence = signal(1, () => 0);
+  const inverse = signal(1, (t) => -0.3 * Math.sin(2 * Math.PI * 60 * t));
+  const stereo = (l: AudioBuffer, r: AudioBuffer) => describePreview({
+    ...l, numberOfChannels: 2, getChannelData: (i: number) => (i ? r : l).getChannelData(0),
+  });
+  assert.match(describePreview(bass), /Много низких/);
+  assert.match(stereo(silence, bass), /Много низких/);
+  assert.equal(stereo(silence, bass), stereo(bass, silence));
+  assert.match(stereo(bass, inverse), /Много низких/);
+  assert.match(stereo(silence, silence), /слишком тихий/);
+  assert.match(stereo(silence, high), /перегрузок в отрывке нет/);
+  assert.equal(stereo(high, bass), stereo(bass, high));
+  assert.doesNotMatch(stereo(bass, high), /Много низких/);
+});

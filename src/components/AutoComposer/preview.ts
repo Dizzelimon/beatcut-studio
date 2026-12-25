@@ -91,28 +91,33 @@ export async function inspect(take: Take, region: Region, id: string, signal: Ab
     range.endBeat = Math.min(range.endBeat, range.startBeat + 16);
     const b = await renderProjectToBuffer(p, { range, normalize: 'off', tailSeconds: 0 });
     signal.throwIfAborted();
-    const { integratedLufs: lufs, truePeakDb: peak } = measureBufferLufs(b);
-    const audio = b.getChannelData(0),
-      a = 1 - Math.exp((-2 * Math.PI * 140) / b.sampleRate);
-    let low = 0,
-      sum = 0,
-      part = 0;
-    for (const x of audio) {
-      low += a * (x - low);
-      part += low * low;
-      sum += x * x;
-    }
-    if (!Number.isFinite(lufs) || !sum) return 'Фрагмент слишком тихий. Проверь секцию с ударными.';
-    const advice =
-      peak > -0.35
-        ? 'Пики близко к пределу. Снизь уровень перед экспортом.'
-        : part / sum > 0.66
-          ? 'Много низких частот. Попробуй ослабить бас.'
-          : lufs < -20
-            ? 'Тихий фрагмент. Проверь громкость в дропе.'
-            : 'Явных перегрузок в отрывке нет.';
-    return b.duration.toFixed(1) + ' с · ' + lufs.toFixed(1) + ' LUFS · пик ' + peak.toFixed(1) + ' дБ · ' + advice;
+    return describePreview(b);
   } finally {
     releaseComposerPreview(p);
   }
+}
+
+export function describePreview(buffer: AudioBuffer) {
+  const { integratedLufs: lufs, truePeakDb: peak } = measureBufferLufs(buffer);
+  const a = 1 - Math.exp((-2 * Math.PI * 140) / buffer.sampleRate);
+  let totalEnergy = 0, bassEnergy = 0;
+  // Filter each channel separately. Summing samples first would cancel opposite-polarity bass.
+  for (let channel = 0; channel < Math.min(2, buffer.numberOfChannels); channel++) {
+    let low = 0;
+    for (const x of buffer.getChannelData(channel)) {
+      low += a * (x - low);
+      bassEnergy += low * low;
+      totalEnergy += x * x;
+    }
+  }
+  if (!Number.isFinite(lufs) || !totalEnergy) return 'Фрагмент слишком тихий. Проверь секцию с ударными.';
+  const advice =
+    peak > -0.35
+      ? 'Пики близко к пределу. Снизь уровень перед экспортом.'
+      : bassEnergy / totalEnergy > 0.66
+        ? 'Много низких частот. Попробуй ослабить бас.'
+        : lufs < -20
+          ? 'Тихий фрагмент. Проверь громкость в дропе.'
+          : 'Явных перегрузок в отрывке нет.';
+  return buffer.duration.toFixed(1) + ' с · ' + lufs.toFixed(1) + ' LUFS · пик ' + peak.toFixed(1) + ' dBTP · ' + advice;
 }
