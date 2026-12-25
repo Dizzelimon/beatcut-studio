@@ -133,9 +133,17 @@ jobs:
           if ((Get-FileHash $file.FullName).Hash -ne $expected) { throw 'Checksum mismatch' }
           $exe = $file.FullName
           if ('${{ matrix.kind }}' -eq 'Setup') {
-            $install = Start-Process $exe -ArgumentList '/S', '/D=C:\BeatCutStage7Test' -PassThru
-            if (!$install.WaitForExit(120000) -or $install.ExitCode -ne 0) { throw 'Setup failed' }
-            $exe = 'C:\BeatCutStage7Test\BeatCut Studio.exe'
+            # Exercise the per-user installation without requiring write access to C:\.
+            $destination = Join-Path $env:LOCALAPPDATA 'Programs\BeatCutSetupTest'
+            if (Test-Path $destination) { throw 'Expected a clean install directory' }
+            $install = Start-Process -FilePath $exe -ArgumentList '/S', "/D=$destination" -PassThru
+            if (!$install.WaitForExit(120000)) { throw 'Setup timed out after 120 seconds' }
+            $install.Refresh()
+            if ($install.ExitCode -ne 0) {
+              throw "Setup failed with exit code $($install.ExitCode) for $($file.Name) in $destination"
+            }
+            $exe = Join-Path $destination 'BeatCut Studio.exe'
+            if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Setup did not create $exe" }
           }
           $proc = Start-Process $exe -ArgumentList '--disable-gpu' -PassThru
           for ($i = 0; $i -lt 60; $i++) {
