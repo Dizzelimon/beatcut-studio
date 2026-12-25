@@ -153,7 +153,7 @@ function AutoComposerModal({ request }: { request: ComposerRequest }) {
     [local, setLocal] = useState<Awaited<ReturnType<typeof favoriteNames>>>([]);
   const [reading, setReading] = useState(false),
     [scope, setScope] = useState(false);
-  const player = usePreview(fail),
+  const player = usePreview(fail, takes),
     playing = player.state !== 'stopped',
     active = takes[index],
     now = active?.now,

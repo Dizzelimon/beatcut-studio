@@ -7,27 +7,49 @@ import { measureBufferLufs } from '@audio/dsp/LufsMeter';
 import { renderProjectToBuffer } from '@audio/WavExporter';
 import { useProjectStore } from '@store/useProjectStore';
 import { transportStop } from '../../services/audioRuntime';
-import type { Project } from '@shared/types/project';
-import type { Take } from './session';
-type Player = { scheduler: Scheduler; project: Project; from: number };
-export function usePreview(report: (msg: string) => void) {
+import type { Take, Version } from './session';
+import { PreviewBank } from './PreviewBank';
+
+type Player = { scheduler: Scheduler; take: Take; from: number };
+export function usePreview(report: (msg: string) => void, versions: Version[]) {
+  const [bank] = useState(() => new PreviewBank());
   const current = useRef<Player>(),
     pending = useRef<AbortController>();
   const [state, set] = useState<'stopped' | 'loading' | 'playing'>('stopped'),
     [phone, setPhone] = useState(false);
   const engine = AudioEngine.instance;
+  function detach() {
+    const p = current.current;
+    current.current = undefined;
+    p?.scheduler.stop();
+    p?.scheduler.dispose();
+  }
   function stop() {
     pending.current?.abort();
     pending.current = undefined;
-    const p = current.current;
-    current.current = undefined;
-    if (p) {
-      p.scheduler.stop();
-      p.scheduler.dispose();
-      releaseComposerPreview(p.project);
-    }
+    detach();
+    bank.retain([]);
     set('stopped');
   }
+
+  useEffect(() => {
+    if (state === 'stopped') return;
+    const takes = versions.map((v) => v.now);
+    bank.retain(current.current ? [...takes, current.current.take] : takes);
+    // Warm alternatives one at a time after the selected take has started.
+    if (state !== 'playing') return;
+    let cancelled = false;
+    async function warm() {
+      for (const take of takes) {
+        if (cancelled || !current.current || pending.current) return;
+        // A failed preload is retried and reported only if the user picks it.
+        await bank.prepare(take).catch(() => undefined);
+      }
+    }
+    void warm();
+    return () => { cancelled = true; };
+  }, [bank, versions, state]);
+
   useEffect(() => {
     transportStop();
     return () => {
@@ -37,38 +59,43 @@ export function usePreview(report: (msg: string) => void) {
     };
   }, []);
   async function play(take: Take, region: Region, id?: string, align = false) {
-    const active = current.current;
-    const offset = align && active ? Math.max(0, active.scheduler.getCurrentBeat() - active.from) : 0;
-    stop();
+    pending.current?.abort();
+    if (!align) detach();
     set('loading');
     report('');
     const controller = new AbortController();
     pending.current = controller;
-    let project: Project | undefined, scheduler: Scheduler | undefined;
+    let scheduler: Scheduler | undefined;
     try {
       await engine.resume();
       controller.signal.throwIfAborted();
-      project = await assembleProjectFromSong(take.song, take.files, controller.signal);
+      const project = await bank.prepare(take);
       controller.signal.throwIfAborted();
+      // Keep the old take audible during assembly. Read its beat at the actual switch.
+      const active = current.current;
+      const offset = align && active ? Math.max(0, active.scheduler.getCurrentBeat() - active.from) : 0;
+      detach();
       engine.setMasterVolume(project.masterVolume ?? 0.82);
       const range = previewRange(take.song, region, id);
-      const player = new Scheduler(engine, () => project!, {
+      const player = new Scheduler(engine, () => project, {
         onEnded: () => {
-          if (current.current?.scheduler === player) stop();
+          if (current.current?.scheduler !== player) return;
+          if (pending.current) detach();
+          else stop();
         },
       });
       scheduler = player;
       scheduler.setLoop(range);
       await scheduler.play(range.startBeat + (offset % (range.endBeat - range.startBeat)));
       controller.signal.throwIfAborted();
-      current.current = { scheduler, project, from: range.startBeat };
+      current.current = { scheduler, take, from: range.startBeat };
+      pending.current = undefined;
       set('playing');
     } catch (e) {
       scheduler?.stop();
       scheduler?.dispose();
-      if (project) releaseComposerPreview(project);
       if (!controller.signal.aborted) {
-        set('stopped');
+        stop();
         report(e instanceof Error ? e.message : 'Не удалось запустить звук.');
       }
     }
