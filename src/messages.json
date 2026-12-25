@@ -201,8 +201,44 @@
     "Restaurar proyecto"
   ],
   "Скрыть копию": [
-    "Dismiss backup",
+    "Hide backup",
     "Ocultar copia"
+  ],
+  "Показать копию": [
+    "Show backup",
+    "Mostrar copia"
+  ],
+  "Сохранить в версиях": [
+    "Save to versions",
+    "Guardar en versiones"
+  ],
+  "Следующее сохранение может заменить эту копию.": [
+    "The next save may replace this backup.",
+    "El próximo guardado puede sustituir esta copia."
+  ],
+  "Аварийная копия": [
+    "Recovery copy",
+    "Copia de recuperación"
+  ],
+  "Копия сохранена в Ctrl+K → Версии → Все проекты.": [
+    "Backup saved under Ctrl+K → Versions → All projects.",
+    "Copia guardada en Ctrl+K → Versiones → Todos los proyectos."
+  ],
+  "Аварийная копия больше недоступна.": [
+    "The recovery copy is no longer available.",
+    "La copia de recuperación ya no está disponible."
+  ],
+  "Не удалось сохранить копию в версиях. Проверь файлы и свободное место.": [
+    "Could not save this version. Check the files and available storage.",
+    "No se pudo guardar la versión. Revisa los archivos y el espacio disponible."
+  ],
+  "В копии не хватает звуков. Открыть её с пропусками?": [
+    "Some sounds are missing from the backup. Open it anyway?",
+    "Faltan sonidos en la copia. ¿Quieres abrirla de todos modos?"
+  ],
+  "Не удалось обновить аварийную копию. Сохрани проект вручную.": [
+    "Could not update the recovery copy. Save your project manually.",
+    "No se pudo actualizar la copia de recuperación. Guarda el proyecto manualmente."
   ],
   "Что соберём?": [
     "What will you make?",

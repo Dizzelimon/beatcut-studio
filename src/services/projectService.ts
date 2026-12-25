@@ -9,6 +9,7 @@ import { useTransportStore } from '@store/useTransportStore';
 import { toast, useUIStore } from '@store/useUIStore';
 import { transportStop } from './audioRuntime';
 import { reloadProjectAssets } from './mediaService';
+import { t } from '../i18n';
 
 let saveInProgress: Promise<boolean> | null = null;
 let transitionInProgress = false;
@@ -31,7 +32,7 @@ export async function saveVersion(project: Project, kind:VersionKind, name:strin
 }
 
 function clearRecovery(): void {
-  useUIStore.getState().setRecoveryName(null);
+  useUIStore.getState().setRecovery(null);
   void window.bcut.clearRecovery().catch(() => undefined);
 }
 
@@ -40,12 +41,25 @@ export function installProjectAutosave(): () => void {
   let started = 0;
   let disposed = false;
   void window.bcut.readRecovery().then((entry) => {
-    if (!disposed && !useProjectStore.getState().dirty) useUIStore.getState().setRecoveryName(entry?.project.name ?? null);
+    if (!disposed && !useProjectStore.getState().dirty) {
+      useUIStore.getState().setRecovery(entry ? { id: entry.project.id, name: entry.project.name } : null);
+    }
   }).catch(() => undefined);
 
   let saved:Project | undefined;
   let writing=false;
   let warned=false;
+  let recoveryWarning = false;
+  function reportRecovery(ok: boolean) {
+    if (disposed) return;
+    if (ok) {
+      // The single recovery slot now belongs to this editing session.
+      if (useUIStore.getState().recovery !== null) useUIStore.getState().setRecovery(null);
+    } else if (!recoveryWarning) {
+      toast.error(t('Не удалось обновить аварийную копию. Сохрани проект вручную.'));
+    }
+    recoveryWarning = !ok;
+  }
   const interval=window.setInterval(async()=>{
     const {dirty,project}=useProjectStore.getState();
     if(writing || !dirty || saved===project) return;
@@ -73,9 +87,9 @@ export function installProjectAutosave(): () => void {
       const { project, dirty } = useProjectStore.getState();
       if (!dirty) return;
       try {
-        void window.bcut.saveRecovery(project, generatedSounds(project)).catch(() => undefined);
+        void window.bcut.saveRecovery(project, generatedSounds(project)).then(reportRecovery, () => reportRecovery(false));
       } catch {
-        // Manual save remains available if this snapshot cannot be encoded.
+        reportRecovery(false);
       }
     }, Math.max(0, Math.min(3500, 10000 - (performance.now() - started))));
   });
@@ -86,10 +100,6 @@ export function installProjectAutosave(): () => void {
     window.clearTimeout(timer);
     unsubscribe();
   };
-}
-
-export function discardRecovery(): void {
-  clearRecovery();
 }
 
 function resetWorkspace(): void {
@@ -240,13 +250,50 @@ export async function duplicateCurrentProject(name?: string, signal?: AbortSigna
   });
 }
 
+async function pendingRecovery() {
+  const snapshot = useUIStore.getState().recovery;
+  const entry = await window.bcut.readRecovery();
+  if (!entry || entry.project.id !== snapshot?.id || useUIStore.getState().recovery !== snapshot) {
+    toast.error(t('Аварийная копия больше недоступна.'));
+    return null;
+  }
+  return entry;
+}
+
+/** Keep the original WAVs, even when the editor has a different project open. */
+export function archiveRecovery(): Promise<boolean> {
+  return withProjectTransition(async () => {
+    try {
+      const entry = await pendingRecovery();
+      if (!entry) return false;
+      const sounds: GeneratedAudio[] = [];
+      for (const { assetId, filePath } of entry.generatedPaths) {
+        const file = await window.bcut.readFile(filePath);
+        if (!file.ok) throw Error(file.error.message);
+        sounds.push({ assetId, wav: file.data });
+      }
+      await window.bcut.versions.save(entry.project, sounds, 'manual', t('Аварийная копия'), 'Local');
+      window.dispatchEvent(new Event('beatcut:versions'));
+      toast.success(t('Копия сохранена в Ctrl+K → Версии → Все проекты.'));
+      return true;
+    } catch {
+      toast.error(t('Не удалось сохранить копию в версиях. Проверь файлы и свободное место.'));
+      return false;
+    }
+  });
+}
+
 export function restoreRecovery(): Promise<boolean> {
   return withProjectTransition(async () => {
-    const entry = await window.bcut.readRecovery();
-    if (!entry || !(await confirmLeaving())) return false;
+    const entry = await pendingRecovery();
+    if (!entry) return false;
+    const previous = useProjectStore.getState().project;
     const buffers = await reloadProjectAssets(entry.project, entry.generatedPaths);
+    const missing = entry.project.assets.length - buffers.size;
+    if (missing && !window.confirm(t('В копии не хватает звуков. Открыть её с пропусками?'))) return false;
+    if (previous !== useProjectStore.getState().project || !(await confirmLeaving())) return false;
     mountProject(entry, buffers, true);
-    useUIStore.getState().setRecoveryName(null);
+    useUIStore.getState().setRecovery(null);
     toast.success('Копия восстановлена. Сохрани проект, чтобы выбрать файл .bcut.');
     return true;
   });

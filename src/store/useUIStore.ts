@@ -115,7 +115,7 @@ interface UIState {
   activeBeatPatternIndex: number;
   libraryTab: LibraryTab;
   welcomeOpen: boolean;
-  recoveryName: string | null;
+  recovery: { id: string; name: string } | null;
   drawerOpen: boolean;
   drawerTab: DrawerTab;
   previewingAssetId: string | null;
@@ -123,7 +123,7 @@ interface UIState {
   exporting: boolean;
   toasts: Toast[];
 
-  setRecoveryName: (name: string | null) => void;
+  setRecovery: (entry: UIState['recovery']) => void;
   setWelcomeOpen: (open: boolean) => void;
   setZoom: (zoom: number) => void;
   setSnapMode: (mode: SnapMode) => void;
@@ -205,7 +205,7 @@ export const useUIStore = create<UIState>()(persist((set) => ({
   activeBeatPatternIndex: 0,
   libraryTab: 'sounds',
   welcomeOpen: true,
-  recoveryName: null,
+  recovery: null,
   drawerOpen: true,
   drawerTab: 'clip',
   previewingAssetId: null,
@@ -213,7 +213,7 @@ export const useUIStore = create<UIState>()(persist((set) => ({
   exporting: false,
   toasts: [],
 
-  setRecoveryName: (recoveryName) => set({ recoveryName }),
+  setRecovery: (recovery) => set({ recovery }),
   setWelcomeOpen: (welcomeOpen) => set({ welcomeOpen }),
   setZoom: (zoom) => set({ zoom: clamp(zoom, MIN_ZOOM, MAX_ZOOM) }),
   setSnapMode: (snapMode) => set({ snapMode }),

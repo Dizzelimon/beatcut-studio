@@ -2,9 +2,8 @@ import { t, useLanguage, LanguagePicker } from '../../i18n';
 import { useState } from 'react';
 import { ArrowRight, Drum, FolderOpen, Grid3x3, Mic, Piano, Plus, Sparkles, Upload, Wand2, Zap } from 'lucide-react';
 import { openComposer } from '@store/composer';
-import { createNewProject, openProjectFromDisk } from '../../services/projectService';
+import { archiveRecovery, createNewProject, openProjectFromDisk, restoreRecovery } from '../../services/projectService';
 import { useUIStore } from '@store/useUIStore';
-import { discardRecovery, restoreRecovery } from '../../services/projectService';
 import { importFromDialog } from '../../services/mediaService';
 import { PROJECT_TEMPLATES, applyProjectTemplate } from '../../services/projectTemplates';
 import { loadStarterPack } from '../../services/starterPackService';
@@ -48,7 +47,7 @@ export function WelcomePanel() {
       start: openVoiceTools,
     },
   ];
-  const recoveryName = useUIStore((state) => state.recoveryName);
+  const recovery = useUIStore((state) => state.recovery);
   const [busyTemplate, setBusyTemplate] = useState<string | null>(null);
   const [hideAutoBanner, setHideAutoBanner] = useState(() => {
     try { return localStorage.getItem('beatcut.hideAutoStart') === '1'; } catch { return false; }
@@ -57,13 +56,7 @@ export function WelcomePanel() {
   return (
     <section className="flex h-full flex-col overflow-auto bg-bg px-6 py-8 md:px-10">
       <div className="mx-auto my-auto w-full max-w-4xl">
-        {recoveryName && (
-          <div className="mb-5 flex flex-wrap items-center gap-2 rounded-xl border border-track-sfx/60 bg-panel p-3 text-sm">
-            <p className="mr-auto">{t("Найдена копия проекта «")}{recoveryName}»</p>
-            <button type="button" className="rounded-lg bg-track-sfx px-2.5 py-1.5 text-xs font-bold text-[#121216]" onClick={() => void restoreRecovery()}>{t("Восстановить проект")}</button>
-            <button type="button" className="rounded-lg bg-panel2 px-2.5 py-1.5 text-xs font-semibold hover:bg-line" onClick={discardRecovery}>{t("Скрыть копию")}</button>
-          </div>
-        )}
+        {recovery && <RecoveryNotice key={recovery.id} name={recovery.name} />}
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <LanguagePicker />
@@ -193,5 +186,47 @@ export function WelcomePanel() {
         </div>
       </div>
     </section>
+  );
+}
+
+function RecoveryNotice({ name }: { name: string }) {
+  const [collapsed, setCollapsed] = useState(false);
+  const [archived, setArchived] = useState(false);
+  const [busy, setBusy] = useState(false);
+  async function run(action: 'restore' | 'archive') {
+    setBusy(true);
+    try {
+      if (action === 'restore') await restoreRecovery();
+      else if (await archiveRecovery()) setArchived(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (collapsed) return (
+    <button className="mb-4 text-xs font-semibold text-track-sfx" onClick={() => setCollapsed(false)}>
+      {t('Показать копию')} · {name}
+    </button>
+  );
+  return (
+    <fieldset disabled={busy} className="mb-5 flex flex-wrap items-center gap-2 rounded-xl border border-track-sfx/60 bg-panel p-3 text-sm">
+      <div className="mr-auto min-w-0 flex-auto">
+        <p className="break-words">{t('Найдена копия проекта «')}{name}»</p>
+        <p className="text-xs text-mute" role="status">
+          {archived ? t('Копия сохранена в Ctrl+K → Версии → Все проекты.') : t('Следующее сохранение может заменить эту копию.')}
+        </p>
+      </div>
+      <button className="rounded-lg bg-track-sfx px-2.5 py-1.5 text-xs font-bold text-[#121216]" onClick={() => void run('restore')}>
+        {t('Восстановить проект')}
+      </button>
+      {!archived && (
+        <button className="rounded-lg bg-panel2 px-2.5 py-1.5 text-xs font-semibold" onClick={() => void run('archive')}>
+          {t('Сохранить в версиях')}
+        </button>
+      )}
+      <button className="rounded-lg px-2.5 py-1.5 text-xs font-semibold hover:bg-line" onClick={() => setCollapsed(true)}>
+        {t('Скрыть копию')}
+      </button>
+    </fieldset>
   );
 }
