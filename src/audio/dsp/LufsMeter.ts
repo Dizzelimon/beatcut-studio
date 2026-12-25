@@ -2,7 +2,7 @@
  * Измеритель громкости ITU-R BS.1770-4 (K-взвешивание: High-Shelf +4 dB @ 1681 Hz + High-Pass @ 38 Hz).
  * Возвращает Momentary (400 мс), Short-Term (3 с), Integrated LUFS и True Peak (dBTP).
  */
-import { peak4x } from './TruePeak';
+import { peak4x, type SampleBuffer } from './TruePeak';
 export interface LufsReading {
   momentary: number;
   shortTerm: number;
@@ -132,54 +132,46 @@ export class RealtimeLufsMeter {
   }
 }
 
-export function measureBufferLufs(buffer: AudioBuffer): { integratedLufs: number; truePeakDb: number; samplePeakDb:number } {
+/** K-weighted gating in a sliding 400 ms window. Keep only the window in memory. */
+export function measureLevels(buffer: SampleBuffer) {
   const sr = buffer.sampleRate;
   const chCount = Math.min(2, buffer.numberOfChannels);
   const blockSize = Math.max(256, Math.round(sr * 0.4));
   const hop = Math.max(128, Math.round(sr * 0.1));
-  const energies: number[] = [];
+  const blocks = new Float64Array(Math.max(0, 1 + Math.floor((buffer.length - blockSize) / hop)));
+  const window = new Float64Array(blockSize);
   let maxPeak = 0;
-
-  let truePeak=0;
-  const filtered: Float32Array[] = [];
   for (let c = 0; c < chCount; c++) {
     const src = buffer.getChannelData(c);
-    const dst = new Float32Array(src.length);
     const pre = makePreFilter(sr);
     const rlb = makeRlbFilter(sr);
+    window.fill(0);
+    let sum = 0, cursor = 0, index = 0;
     for (let i = 0; i < src.length; i++) {
       const s = src[i];
-      const a = Math.abs(s);
-      if (a > maxPeak) maxPeak = a;
-      dst[i] = rlb.process(pre.process(s));
+      maxPeak = Math.max(maxPeak, Math.abs(s));
+      const weighted = Math.fround(rlb.process(pre.process(s)));
+      sum -= window[cursor];
+      window[cursor] = weighted * weighted;
+      sum += window[cursor];
+      if (++cursor === blockSize) cursor = 0;
+      if (i + 1 === blockSize + index * hop) blocks[index++] += sum / blockSize;
     }
-    truePeak=Math.max(truePeak,peak4x(src));
-    filtered.push(dst);
   }
 
-  for (let start = 0; start + blockSize <= buffer.length; start += hop) {
-    let e = 0;
-    for (let c = 0; c < chCount; c++) {
-      const data = filtered[c];
-      let sum = 0;
-      for (let i = start; i < start + blockSize; i++) sum += data[i] * data[i];
-      e += sum / blockSize;
-    }
-    if (chCount === 1) e *= 2;
-    if (energyToLufs(e) > -70) energies.push(e);
-  }
+  if (chCount === 1) for (let i = 0; i < blocks.length; i++) blocks[i] *= 2;
+  const energies = blocks.filter(e => energyToLufs(e) > -70);
+  const samplePeakDb = maxPeak > 1e-5 ? 20 * Math.log10(maxPeak) : -60;
+  if (!energies.length) return { integratedLufs: -70, samplePeakDb };
+  const average = (values: Float64Array) => values.reduce((a, b) => a + b, 0) / values.length;
+  const gate = energyToLufs(average(energies)) - 10;
+  const gated = energies.filter(e => energyToLufs(e) >= gate);
+  return { integratedLufs: energyToLufs(average(gated.length ? gated : energies)), samplePeakDb };
+}
 
-  const truePeakDb=truePeak>1e-5?20*Math.log10(truePeak):-60;
-  if (energies.length === 0) {
-    return { integratedLufs: -70, truePeakDb, samplePeakDb: maxPeak > 1e-5 ? 20 * Math.log10(maxPeak) : -60 };
-  }
-  const avgUngated = energies.reduce((a, b) => a + b, 0) / energies.length;
-  const relGateDb = energyToLufs(avgUngated) - 10;
-  const gated = energies.filter((e) => energyToLufs(e) >= relGateDb);
-  const finalMs = gated.length > 0 ? gated.reduce((a, b) => a + b, 0) / gated.length : avgUngated;
-
-  return {
-    integratedLufs: energyToLufs(finalMs),
-    truePeakDb, samplePeakDb: maxPeak > 1e-5 ? 20 * Math.log10(maxPeak) : -60,
-  };
+export function measureBufferLufs(buffer: SampleBuffer) {
+  let peak = 0;
+  for (let c = 0; c < Math.min(2, buffer.numberOfChannels); c++)
+    peak = Math.max(peak, peak4x(buffer.getChannelData(c)));
+  return { ...measureLevels(buffer), truePeakDb: peak > 1e-5 ? 20 * Math.log10(peak) : -60 };
 }
