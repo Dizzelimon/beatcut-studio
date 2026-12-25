@@ -25,6 +25,7 @@ import { buildArrangement } from './form';
 import { bassParts, generateDrums } from './groove';
 import { harmonyParts, leadParts } from './phrases';
 import { perform, shortlist } from './performance';
+import { fitBass } from './voiceLeading';
 import { evaluateSong } from './evaluate';
 export { evaluateSong };
 export { INTRO_PLANS, type IntroId } from '@shared/sound/composer/intro';
@@ -192,12 +193,13 @@ function transitions(s: ComposedSong, rng: SeededRandom) {
     .filter((e) => e.beat < s.totalBeats)
     .map((e) => ({ ...e, durationBeats: Math.min(e.durationBeats, s.totalBeats - e.beat) }));
 }
-function finalize(s: ComposedSong) {
+function finalize(s: ComposedSong, freshBass?: (step: number) => boolean) {
   s.midiTracks = s.midiTracks.filter((t) => allowed(s.config, t.role) && t.notes.length > 0);
   const enabled = s.config.enabledInstruments;
   if (s.config.noDrums) s.drumHits = [];
   if (enabled.length && !enabled.includes('drums'))
     s.drumHits = s.drumHits.filter((h) => enabled.includes(h.role));
+  if (freshBass) fitBass(s, freshBass);
   s.evaluation = evaluateSong(s);
   return s;
 }
@@ -262,7 +264,7 @@ function candidate(c: CompositionConfig, salt: string): ComposedSong {
     melody: Role = g.leadRole === 'cowbell' && !c.guide ? 'cowbell' : 'lead';
   const parts: Partial<Record<Role, InstrumentNote[]>> = {
     [melody]: lead,
-    ...bassParts(song, g, rng.fork('bass'), lead),
+    ...bassParts(song, g, rng.fork('bass')),
     ...harmonyParts(song, g, rng.fork('layers')),
   };
   for (const role of Object.keys(parts) as Role[])
@@ -278,7 +280,7 @@ function candidate(c: CompositionConfig, salt: string): ComposedSong {
   song.midiTracks = song.midiTracks.map((t) => ({ ...t, notes: shape.notes(t.role, t.notes) }));
   song.midiTracks = introTracks(song, introId, rng);
   song.transitions = transitions(song, rng.fork('fx'));
-  return finalize(song);
+  return finalize(song, () => true);
 }
 type Progress = (p: GenerationProgress) => void;
 export async function composeSongAsync(
@@ -462,7 +464,7 @@ export function regenerateSongPart(
           },
     );
   }
-  return finalize(next);
+  return finalize(next, part === 'bass' ? selected : undefined);
 }
 
 // Keep the selected loop verbatim as the opening. The rest grows from its accents and contour.
@@ -517,7 +519,7 @@ export function expandIdea(idea: ComposedSong, locks: Lock[] = []): ComposedSong
   const melodic = leadParts({ ...rest, config: { ...c, guide: first, extend: true } }, g, rng.fork('melody'));
   const parts: Partial<Record<Role, InstrumentNote[]>> = {
     ...harmonyParts(rest, g, rng.fork('harmony')),
-    ...bassParts(rest, g, rng.fork('bass'), melodic.lead),
+    ...bassParts(rest, g, rng.fork('bass')),
     [lead?.role ?? 'lead']: melodic.lead.filter((n) => n.startStep >= 128),
     counter: dialogue(rest, melodic.lead, g, rng.fork('dialogue')),
   };
@@ -532,5 +534,5 @@ export function expandIdea(idea: ComposedSong, locks: Lock[] = []): ComposedSong
   next.transitions = copy('transitions')
     ? []
     : transitions(next, rng.fork('fx')).filter((e) => e.beat >= 8 * width);
-  return finalize(next);
+  return finalize(next, copy('bass') ? undefined : step => step >= 128);
 }

@@ -1,6 +1,7 @@
 import { clamp } from '@shared/defaults';
 import type { InstrumentNote as Note } from '@shared/types/instrument';
-import { chordAt, degreeToMidi, pc, register, snapToScale } from './theory';
+import { connectPhrases } from './voiceLeading';
+import { chordAt, degreeToMidi, register, snapToScale } from './theory';
 import type { ComposedSong, GenreProfile, SeededRandom } from './types';
 type Frame = Pick<ComposedSong, 'chords' | 'resolvedRoot' | 'resolvedScale' | 'sections' | 'config'>;
 const timing = [
@@ -111,7 +112,9 @@ export function leadParts(song: Frame, g: GenreProfile, rng: SeededRandom) {
       }
     }
   }
-  return { lead };
+  const last = song.sections.at(-1);
+  const loopSteps = c.loop && last ? (last.startBar + last.bars) * 16 : undefined;
+  return { lead: guide.length ? lead : connectPhrases(lead, loopSteps) };
 }
 export function harmonyParts(song: Frame, g: GenreProfile, rng: SeededRandom) {
   const { config: c } = song;
@@ -183,11 +186,4 @@ export function harmonyParts(song: Frame, g: GenreProfile, rng: SeededRandom) {
     }
   }
   return { chords, pad, arp };
-}
-export function collisionCount(lead: Note[], bass: Note[]) {
-  const near = new Map(bass.map((n) => [Math.round(n.startStep), n]));
-  return lead.filter((n) => {
-    const b = near.get(Math.round(n.startStep));
-    return b && [1, 11].includes(pc(b.midi - n.midi));
-  }).length;
 }
