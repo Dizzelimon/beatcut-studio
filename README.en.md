@@ -37,7 +37,8 @@ Open **Mixer → VST3 · CLAP**, scan for a trusted x64 stereo effect, load it a
 
 - **Ctrl+K → Напеть** turns humming into notes. **Версии** lists saved takes and recovery copies.
 - **Ctrl+K → Сэмплы** searches a folder, finds similar sounds, makes granular textures and maps slices to free pads. **Звучание** compares mixes.
-- In AutoComposer, adjust instrument replies and the pause before the drop. Set either to zero to disable it. Compare takes in the same key and tempo, borrow bass with **Бас из B**, lock parts and rearrange sections.
+- In AutoComposer, adjust instrument replies and the pause before the drop. Set either to zero to disable it. Use **1**, **2**, **3** to compare A, B and C. Press **Из B** next to a part to copy it with its sounds. To use only the matching section, select it and check **Только**. Short parts repeat and long ones are trimmed. Use the lock to protect a part and **Ctrl+Z** to undo.
+- **Hide backup** collapses the recovery notice. Select **Save to versions** before the next save to keep a copy with its generated audio under **Ctrl+K → Версии → Все проекты**. Keep imported source files in place.
 - **Ctrl+K → Агенты** connects Codex and Antigravity via MCP. Start in observer mode (**Наблюдатель**). Give agents distinct `takeName` values, keep the best tracks and save before closing. **Ctrl+Shift+F12** disconnects. [MCP guide in Russian](docs/AI_PLAYGROUND.md)
 
 ## Run from source

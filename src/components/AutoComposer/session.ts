@@ -1,5 +1,5 @@
 import { AudioEngine } from '@audio/AudioEngine';
-import type { SoundOverrides, SoundOverride } from '@audio/autocomposer/engine';
+import type { SoundOverride } from '@audio/autocomposer/engine';
 import {
   defaultCompositionConfig,
   type CompositionConfig,
@@ -9,11 +9,8 @@ import {
 import { laneRole } from '@audio/autocomposer/groove';
 import type { ComposerRequest } from '@store/composer';
 import { useProjectStore } from '@store/useProjectStore';
-export interface Take {
-  song: ComposedSong;
-  files: SoundOverrides;
-  locks: Lock[];
-}
+import type { Take } from '@audio/autocomposer/borrow';
+export type { Take } from '@audio/autocomposer/borrow';
 export interface Version {
   past: Take[];
   now: Take;

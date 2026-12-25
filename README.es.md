@@ -37,7 +37,8 @@ Abre **Mezclador → VST3 · CLAP**, busca y carga un efecto estéreo x64 de con
 
 - **Ctrl+K → Напеть** convierte el tarareo en notas. **Версии** muestra versiones y copias de recuperación.
 - **Ctrl+K → Сэмплы** busca sonidos similares en una carpeta, genera texturas granulares y asigna fragmentos a pads libres. **Звучание** compara mezclas.
-- En AutoComposer ajusta las respuestas de los instrumentos y la pausa antes del drop. El valor cero desactiva cada efecto. Compara versiones con la misma tonalidad y tempo, toma el bajo con **Бас из B**, bloquea partes y reordena secciones.
+- En AutoComposer ajusta las respuestas de los instrumentos y la pausa antes del drop. El valor cero desactiva cada efecto. Pulsa **1**, **2** o **3** para comparar A, B y C. Pulsa **Из B** junto a una parte para copiarla con sus sonidos. Para usar solo la sección correspondiente, selecciónala y marca **Только**. Las partes cortas se repiten y las largas se recortan. Usa el candado para proteger una parte y **Ctrl+Z** para deshacer.
+- **Ocultar copia** contrae el aviso de recuperación. Pulsa **Guardar en versiones** antes del próximo guardado para conservar una copia con el audio generado en **Ctrl+K → Версии → Все проекты**. Mantén los archivos importados en su ubicación original.
 - **Ctrl+K → Агенты** conecta Codex y Antigravity por MCP. Empieza en modo observador (**Наблюдатель**). Asigna un `takeName` distinto a cada agente, elige las pistas y guarda antes de cerrar. **Ctrl+Mayús+F12** desconecta la sesión. [Guía MCP en ruso](docs/AI_PLAYGROUND.md)
 
 ## Ejecutar desde el código fuente

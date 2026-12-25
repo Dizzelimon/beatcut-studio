@@ -31,7 +31,6 @@ import {
   assembleProjectFromSong,
   releaseComposerPreview,
   regenerateSongPart,
-  group,
   type SoundOverrides,
   INTRO_PLANS,
 } from '@audio/autocomposer/engine';
@@ -42,7 +41,8 @@ import {
   defaultCompositionConfig,
   type Lock,
 } from '@audio/autocomposer/types';
-import { actions, regions, borrowBass, editSection, type Region, type Action } from '@audio/autocomposer/edit';
+import { borrowPart, borrowProblem, hasPart, matchingSection } from '@audio/autocomposer/borrow';
+import { actions, regions, editSection, previewSection, type Region, type Action } from '@audio/autocomposer/edit';
 import { ComposerSoundControls } from './Sounds';
 import { usePreview, inspect } from './preview';
 import { Settings } from './Settings';
@@ -161,6 +161,12 @@ function AutoComposerModal({ request }: { request: ComposerRequest }) {
   const section = song?.sections.find((s) => s.id === selected) ?? song?.sections[0],
     favorited = local.some((f) => f.id === song?.id);
   const project = useProjectStore((s) => s.project);
+  useEffect(() => {
+    // Generating replaces the focused idea button. Keep shortcuts inside the modal.
+    const el = dialog.current;
+    if (el?.open && song && !history && !status && !el.contains(document.activeElement))
+      el.querySelector<HTMLButtonElement>('.takes [aria-pressed="true"]')?.focus({ preventScroll: true });
+  }, [song, history, status]);
   const patch = (p: Partial<CompositionConfig>) => config((old) => ({ ...old, ...p }));
   async function reload() {
     try {
@@ -205,7 +211,8 @@ function AutoComposerModal({ request }: { request: ComposerRequest }) {
     }
   }
   function show(t: Take, n: number, autoplay: boolean, where = region, align = false) {
-    const sel = t.song.sections.find((s) => s.id === selected) ?? t.song.sections[0];
+    const samePart = align && n !== index && section ? matchingSection(song, t.song, section) : undefined;
+    const sel = previewSection(t.song, where, samePart?.id ?? selected);
     setIndex(n);
     select(sel.id);
     setRegion(where);
@@ -277,6 +284,17 @@ function AutoComposerModal({ request }: { request: ComposerRequest }) {
     remember(v.now);
     show(v.now, index, play, region, true);
   }
+  function updateTake(take: Take) {
+    commit({ past: [...active.past.slice(-19), now], now: take, future: [] });
+  }
+  function borrow(part: Lock, source: Take, label: string) {
+    try {
+      updateTake(borrowPart(now, source, part, scope ? section : undefined));
+      feedback(parties[part] + ' из ' + label + ' → ' + tag(index) + (scope ? ' · ' + section.label : ' · весь трек'));
+    } catch (e) {
+      fail(message(e));
+    }
+  }
   function change(fn: (song: ComposedSong) => ComposedSong, f = now.files) {
     try {
       let s = fn(song);
@@ -285,7 +303,7 @@ function AutoComposerModal({ request }: { request: ComposerRequest }) {
         return;
       }
       s = { ...s, id: createId('song'), createdAt: Date.now() };
-      commit({ past: [...active.past.slice(-19), now], now: { ...now, song: s, files: f }, future: [] });
+      updateTake({ ...now, song: s, files: f });
     } catch (e) {
       fail(message(e));
     }
@@ -372,7 +390,15 @@ function AutoComposerModal({ request }: { request: ComposerRequest }) {
         close();
       }}
       onKeyDown={(e) => {
-        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || status) return;
+        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement ||
+          e.target instanceof HTMLSelectElement || status || reading) return;
+        if (!history && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey && /^[123]$/.test(e.key)) {
+          const i = Number(e.key) - 1;
+          if (takes[i]) {
+            e.preventDefault();
+            show(takes[i].now, i, true, region, true);
+          }
+        }
         if (e.ctrlKey && ['KeyZ', 'KeyY'].includes(e.code)) {
           e.preventDefault();
           if (e.shiftKey || e.code === 'KeyY') redo();
@@ -567,7 +593,13 @@ function AutoComposerModal({ request }: { request: ComposerRequest }) {
               <>
                 <div className="row takes">
                   {takes.map((v, i) => (
-                    <button key={i} aria-pressed={index === i} onClick={() => show(v.now, i, true, region, true)}>
+                    <button
+                      key={i}
+                      aria-pressed={index === i}
+                      aria-keyshortcuts={String(i + 1)}
+                      title={`Слушать вариант ${tag(i)} · клавиша ${i + 1}`}
+                      onClick={() => show(v.now, i, true, region, true)}
+                    >
                       <b>{tag(i)}</b>
                       {GENRE_PROFILES[v.now.song.config.genre].label}
                     </button>
@@ -626,6 +658,7 @@ function AutoComposerModal({ request }: { request: ComposerRequest }) {
                       aria-pressed={region === k}
                       onClick={() => {
                         setRegion(k);
+                        select(previewSection(song, k, section.id).id);
                         void player.play(now, k, section.id);
                       }}
                     >
@@ -698,19 +731,20 @@ function AutoComposerModal({ request }: { request: ComposerRequest }) {
                       Только «{section.label}»
                     </label>
                   </div>
+                  {takes.length > 1 && (
+                    <p className="note">
+                      {scope ? 'Перенеси партию из одноимённой секции. Длина подстроится, текущие тембры сохранятся.'
+                        : 'Выбери вариант рядом с партией, чтобы перенести её вместе со звуками в ' + tag(index) + '.'}
+                    </p>
+                  )}
                   <div className="parts">
                     {(Object.keys(parties) as Lock[]).map((k) => {
-                      const locked = now.locks.includes(k),
-                        exists =
-                          k === 'drums'
-                            ? song.drumHits.length
-                            : k === 'transitions'
-                              ? song.transitions.length
-                              : song.midiTracks.some((t) => group(t.role) === k);
-                      if (!exists) return null;
+                      const locked = now.locks.includes(k), exists = hasPart(song, k);
+                      if (!exists && !takes.some((v) => hasPart(v.now.song, k))) return null;
                       return (
-                        <div key={k}>
+                        <div key={k} role="group" aria-label={parties[k]}>
                           <button
+                            disabled={!exists && !locked}
                             title={locked ? 'Снять замок' : 'Закрепить при правках этого варианта'}
                             aria-pressed={locked}
                             onClick={() => lock(k)}
@@ -721,7 +755,7 @@ function AutoComposerModal({ request }: { request: ComposerRequest }) {
                           <button
                             title={'Пересочинить · ' + parties[k]}
                             disabled={
-                              locked ||
+                              locked || !exists ||
                               (k === 'drums' && !!song.config.sourceBeat) ||
                               (scope && section.type === 'intro' && k !== 'transitions')
                             }
@@ -733,28 +767,28 @@ function AutoComposerModal({ request }: { request: ComposerRequest }) {
                           >
                             <RefreshCw size={13} />
                           </button>
+                          {takes.map(({ now: source }, i) => {
+                            if (i === index) return null;
+                            const reason = borrowProblem(now, source, k, scope ? section : undefined);
+                            const label = parties[k] + ' из ' + tag(i);
+                            return (
+                              <button
+                                key={i}
+                                className="borrow"
+                                disabled={!!reason}
+                                aria-label={label}
+                                title={reason ?? label + (scope ? ' · ' + section.label : ' · весь трек')}
+                                onClick={() => borrow(k, source, tag(i))}
+                              >
+                                Из {tag(i)}
+                              </button>
+                            );
+                          })}
                         </div>
                       );
                     })}
                   </div>
                   <div className="row">
-                    {takes.length > 1 &&
-                      !now.locks.includes('bass') &&
-                      takes.map(
-                        (t, i) =>
-                          i !== index && (
-                            <button
-                              key={i}
-                              onClick={() => {
-                                const mix = { ...now.files };
-                                for (const k of ['midi:bass', 'midi:bass_response']) mix[k] = t.now.files[k];
-                                change((s) => borrowBass(s, t.now.song), mix);
-                              }}
-                            >
-                              Бас из {tag(i)}
-                            </button>
-                          ),
-                      )}
                     {song.sections[0]?.type === 'intro' && (
                       <button
                         disabled={!!now.locks.length}
@@ -784,7 +818,7 @@ function AutoComposerModal({ request }: { request: ComposerRequest }) {
                     <SlidersHorizontal size={14} />
                     Проверить звук
                   </button>
-                  <span className="note">{report || song.evaluation.notes[0]}</span>
+                  <span className="note" aria-live="polite">{report || song.evaluation.notes[0]}</span>
                 </div>
                 <details>
                   <summary>Заменить звуки и узнать, почему они выбраны</summary>

@@ -454,22 +454,30 @@
   margin-top: 10px;
 }
 .ac3 .parts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr));
+  gap: 7px 12px;
 }
 .ac3 .parts > div {
   display: flex;
+  gap: 3px;
 }
 .ac3 .parts button {
-  padding: 7px 6px;
+  padding: 6px 8px;
+  border-radius: 6px;
 }
 .ac3 .parts button:first-child {
-  border-radius: 8px 0 0 8px;
+  flex: 1;
+  justify-content: flex-start;
 }
-.ac3 .parts button + button {
-  border-radius: 0 8px 8px 0;
-  color: #b29cfe;
+.ac3 .parts .borrow {
+  background: #2e2847;
+  border-color: #493d71;
+  color: #d3c7ff;
+}
+.ac3 .parts .borrow:hover:enabled {
+  background: #46376f;
+  border-color: #9272f8;
 }
 .ac3 .history button {
   white-space: normal;

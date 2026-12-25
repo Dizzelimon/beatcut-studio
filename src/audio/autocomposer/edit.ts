@@ -1,7 +1,7 @@
 import { clamp, createId } from '@shared/defaults';
 import type { InstrumentNote } from '@shared/types/instrument';
 import { type ComposedSong, barWidth, type Lock } from './types';
-import { snapToScale } from './theory';
+import { borrowPart } from './borrow';
 import { group, evaluateSong } from './engine';
 export const regions = {
   theme: 'Тема',
@@ -12,20 +12,20 @@ export const regions = {
   full: 'Весь трек',
 };
 export type Region = keyof typeof regions;
-export function previewRange(song: ComposedSong, region: Region, id?: string) {
-  const w = barWidth(song.config.timeSignature),
-    all = song.sections;
+export function previewSection(song: ComposedSong, region: Region, id?: string) {
+  const all = song.sections;
   const drop =
     all.find((s) => s.type === 'drop' || s.type === 'climax' || s.type === 'second_drop') ??
     all.reduce((a, b) => (a.energy >= b.energy ? a : b));
-  const target =
-    region === 'part'
-      ? (all.find((s) => s.id === id) ?? all[0])
-      : region === 'intro' || region === 'full'
-        ? all[0]
-        : region === 'theme'
-          ? (all.find((s) => s.type !== 'intro' && s.hasLead) ?? drop)
-          : drop;
+  if (region === 'part') return all.find((s) => s.id === id) ?? all[0];
+  if (region === 'intro' || region === 'full') return all[0];
+  if (region === 'theme') return all.find((s) => s.type !== 'intro' && s.hasLead) ?? drop;
+  return drop;
+}
+
+export function previewRange(song: ComposedSong, region: Region, id?: string) {
+  const w = barWidth(song.config.timeSignature);
+  const target = previewSection(song, region, id);
   const start = region === 'turn' ? Math.max(0, target.startBar - 2) : target.startBar;
   const bars =
     region === 'full'
@@ -181,32 +181,5 @@ export function editSection(song: ComposedSong, id: string, action: Action, lock
   return next;
 }
 export function borrowBass(song: ComposedSong, source: ComposedSong) {
-  if (
-    song.totalBars !== source.totalBars ||
-    song.resolvedRoot !== source.resolvedRoot ||
-    song.resolvedScale !== source.resolvedScale
-  )
-    throw Error('Для переноса нужны одинаковая длина и тональность.');
-  const tracks = source.midiTracks.filter((t) => group(t.role) === 'bass');
-  if (!tracks.length) throw Error('В этом варианте нет баса.');
-  const next = {
-    ...song,
-    id: createId('song'),
-    midiTracks: [
-      ...song.midiTracks.filter((t) => group(t.role) !== 'bass'),
-      ...tracks.map((t) => ({
-        ...t,
-        notes: t.notes.map((n) => {
-          const at = (s: ComposedSong) =>
-            s.chords.find((c) => c.bar <= n.startStep / 16 && c.bar + c.durationBars > n.startStep / 16);
-          const diff = (at(song)?.bassMidi ?? n.midi) - (at(source)?.bassMidi ?? n.midi),
-            shift = ((diff + 126) % 12) - 6;
-          const adjust = (pitch: number) => snapToScale(pitch + shift, song.resolvedRoot, song.resolvedScale);
-          return { ...n, midi: adjust(n.midi), slideTo: n.slideTo === undefined ? undefined : adjust(n.slideTo) };
-        }),
-      })),
-    ],
-  };
-  next.evaluation = evaluateSong(next);
-  return next;
+  return borrowPart({ song, files: {}, locks: [] }, { song: source, files: {}, locks: [] }, 'bass').song;
 }
