@@ -31,7 +31,13 @@ Elige **Español** en **Язык / Language** al iniciar o en **Настройк
 
 Pulsa el logotipo para volver al inicio. **? → Проверить обновления** busca actualizaciones.
 
-## Herramientas de escritorio en la versión 7.0
+## Del ritmo al máster en la versión 7.1
+
+Elige House, Lo-Fi, Trap o Phonk en la pantalla de inicio. Reproduce el ritmo y edita los 16 pasos. **Crear con este ritmo** lleva el patrón y el tempo a AutoComposer. Genera tres versiones y sigue las partes por colores en el mapa de secciones.
+
+En **Exportar → Masterización · A/B**, compara el original con la mezcla procesada. Elige Dinámico (−16 LUFS), Equilibrado (−14 LUFS) o Intenso (−11 LUFS). El volumen medido puede quedar por debajo del objetivo para preservar los picos. El límite de −1 dBTP se aplica antes de codificar en MP3. Igualar el volumen solo afecta a la escucha. Tanto WAV como MP3 exportan la versión B sin modificar el proyecto.
+
+## Herramientas de escritorio
 
 Abre **Mezclador → VST3 · CLAP**, busca y carga un efecto estéreo x64 de confianza y pulsa **Aplicar y congelar**. Puedes escuchar y exportar la pista procesada sin el plugin. Pulsa **Descongelar** antes de editar el original. El procesamiento es sin conexión y se ejecuta en un proceso separado con tus permisos.
 

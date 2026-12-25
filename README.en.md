@@ -31,7 +31,13 @@ Select **English** under **Язык / Language** on the welcome screen or in **�
 
 Click the logo to return to quick start. **? → Проверить обновления** checks for updates.
 
-## Desktop tools in 7.0
+## From beat to master in 7.1
+
+Choose House, Lo-Fi, Trap or Phonk on the start screen. Press play and edit the 16 steps. **Build from beat** sends the pattern and tempo to AutoComposer. Generate three takes and follow the colored parts on the arrangement map.
+
+Use **Export → Mastering · A/B** to compare the original with a processed mix. Choose Dynamic (−16 LUFS), Balanced (−14 LUFS) or Dense (−11 LUFS). Measured loudness may fall short of the target to preserve peaks. The −1 dBTP ceiling applies before MP3 encoding. Level matching affects playback only. Both WAV and MP3 export B without changing the project.
+
+## Desktop tools
 
 Open **Mixer → VST3 · CLAP**, scan for a trusted x64 stereo effect, load it and choose **Apply and freeze**. The processed track plays and exports without the plug-in. Use **Thaw** before changing the source. This is offline processing. The host runs in a separate process with your user permissions.
 
