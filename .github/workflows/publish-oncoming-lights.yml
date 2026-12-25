@@ -1,0 +1,40 @@
+name: Publish Oncoming Lights music demo
+on:
+  push:
+    branches: [demo-oncoming-lights]
+    paths: [demo/Oncoming-Lights/SHA256SUMS.txt]
+permissions:
+  contents: write
+concurrency:
+  group: release-oncoming-lights
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.repository == 'Dizzelimon/beatcut-studio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify the song and the editable project
+        working-directory: demo/Oncoming-Lights
+        run: |
+          set -euo pipefail
+          cat .video/chunk-0{0..6} > BeatCut-Oncoming-Lights.mp4
+          for ext in mp3 mp4 zip; do
+            test -s "BeatCut-Oncoming-Lights.$ext"
+            grep -Eq "^[0-9a-f]{64}  BeatCut-Oncoming-Lights[.]$ext$" SHA256SUMS.txt
+          done
+          test "$(wc -l < SHA256SUMS.txt)" -eq 3
+          sha256sum -c --strict SHA256SUMS.txt
+          unzip -tq BeatCut-Oncoming-Lights.zip
+      - name: Publish the demo separately from Windows and Android updates
+        working-directory: demo/Oncoming-Lights
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create demo-oncoming-lights BeatCut-Oncoming-Lights.{mp3,mp4,zip} SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Встречный свет · Демо BeatCut Studio 6.1" --notes-file README.md --latest=false --prerelease
