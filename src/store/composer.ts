@@ -1,9 +1,10 @@
 import { create } from 'zustand';
+import type { GenreId, MoodId } from '@audio/autocomposer/types';
 import type { InstrumentNote, InstrumentSequence } from '@shared/types/instrument';
 import type { BeatPattern } from '@shared/types/project';
 export type ComposerRequest =
   | { kind: 'regular' | 'example' }
-  | { kind: 'beat'; pattern: BeatPattern }
+  | { kind: 'beat'; pattern: BeatPattern; starter?: { genre: GenreId; moods: MoodId[]; bpm: number } }
   | {
       kind: 'melody';
       sequence: InstrumentSequence;

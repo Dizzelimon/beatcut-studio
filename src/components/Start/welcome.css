@@ -1,0 +1,133 @@
+.studio-start {
+  container: start / inline-size;
+  background-image: radial-gradient(ellipse at 42% 0%, rgb(var(--bc-accent) / .07), transparent 68%);
+}
+.start-content {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: clamp(16px, 3cqw, 32px);
+}
+.start-content button { transition: background-color .15s, border-color .15s; }
+.start-content button:disabled { opacity: .48; }
+.start-action, .start-tools, .start-primary, .start-example, .sketch button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font-weight: 600;
+  font-size: 12px;
+}
+.start-action, .start-mode {
+  border-radius: 10px;
+  background: rgb(var(--bc-panel));
+  border: 1px solid rgb(var(--bc-line));
+  padding: 8px 12px;
+}
+.start-action:hover, .start-mode:hover:enabled {
+  background: rgb(var(--bc-panel2));
+  border-color: rgb(var(--bc-accent) / .65);
+}
+.start-tools {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  margin-top: 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid rgb(var(--bc-line));
+}
+.start-composer, .start-modes, .start-templates {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+}
+.start-composer {
+  grid-template-columns: minmax(0, .85fr) minmax(386px, 1.15fr);
+  align-items: center;
+  background: radial-gradient(ellipse at left top, #47357d 0, transparent 70%), linear-gradient(110deg, #242137 25%, #222030 68%, #183339);
+  border: 1px solid #554782;
+  border-radius: 18px;
+  color: #faf9ff;
+  padding: 16px;
+}
+.start-intro { padding: 0 16px 0 6px; }
+.start-intro h2 {
+  margin: 13px 0 8px;
+  font-size: clamp(22px, 2.65cqw, 30px);
+  font-weight: 750;
+  line-height: 1.12;
+  letter-spacing: -.03em;
+}
+.start-intro p { margin-bottom: 16px; max-width: 400px; color: #d3cee4; font-size: 13px; line-height: 1.5; }
+.start-primary, .start-example {
+  padding: 10px 14px;
+  background: #e2d9ff;
+  color: #261b4d;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.start-primary:hover { background: white; }
+.start-example { background: #ffffff10; color: white; }
+.start-example:hover { background: #ffffff23; }
+.sketch {
+  border: 1px solid #474356;
+  border-radius: 14px;
+  padding: 14px;
+  background: #15151f;
+  box-shadow: 0 8px 20px #0002;
+}
+.sketch button { border-radius: 6px; color: #c4c0db; }
+.sketch .sketch-play { background: #b19dff; color: #18132a; width: 30px; height: 30px; margin-right: 5px; }
+.sketch-preset { padding: 5px 8px; }
+.sketch-preset[aria-pressed=true] { color: #dfd6ff; background: #413661; }
+.sketch-grid { display: grid; gap: 4px; margin: 14px 0; }
+.sketch-row {
+  display: grid;
+  grid-template-columns: 39px repeat(16, 1fr);
+  gap: clamp(2px, .4cqw, 5px);
+  align-items: center;
+  color: var(--lane);
+  font-size: 11px;
+  font-weight: 600;
+}
+.sketch-row button {
+  min-width: 0;
+  height: clamp(17px, 2cqw, 24px);
+  border-radius: 4px;
+  background: #2b2b3a;
+}
+.sketch-row button:nth-child(8n+2), .sketch-row button:nth-child(8n+3),
+.sketch-row button:nth-child(8n+4), .sketch-row button:nth-child(8n+5) { background: #373748; }
+.sketch-row button[aria-pressed=true] { background: var(--lane); box-shadow: inset 0 -3px #0002; }
+.sketch-row .is-now { box-shadow: inset 0 0 0 2px white; }
+.sketch-row button:hover { filter: brightness(1.4); }
+.sketch .sketch-use { padding: 6px 10px; color: #86ead4; background: #223b38; }
+.sketch button:hover:enabled:not(.sketch-row button) { color: white; background: #454056; }
+.start-modes { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.start-mode {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  padding: 14px;
+  border-radius: 13px;
+}
+.start-templates { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 0; }
+.start-templates .start-mode { align-items: stretch; }
+@container start (max-width: 900px) {
+  .start-modes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .start-intro { padding: 0 3px; }
+  .start-primary, .start-example { padding: 9px; }
+}
+@container start (max-width: 758px) {
+  .start-composer, .start-templates { grid-template-columns: minmax(0, 1fr); }
+  .start-intro p { max-width: none; }
+  .start-intro h2 { margin-top: 8px; }
+  .start-tools .ml-auto { margin-left: 0; }
+}
+@container start (max-width: 476px) {
+  .start-modes { grid-template-columns: 1fr; }
+  .sketch > div:first-child { flex-wrap: wrap; }
+  .sketch-row { grid-template-columns: 30px repeat(16, 1fr); }
+  .sketch, .start-composer { padding: 9px; }
+  .sketch-preset { padding: 4px; }
+  .sketch button { font-size: 11px; }
+}

@@ -45,6 +45,7 @@ import { borrowPart, borrowProblem, hasPart, matchingSection } from '@audio/auto
 import { actions, regions, editSection, previewSection, type Region, type Action } from '@audio/autocomposer/edit';
 import { ComposerSoundControls } from './Sounds';
 import { usePreview, inspect } from './preview';
+import { Arrangement } from './Arrangement';
 import { Settings } from './Settings';
 import {
   initial,
@@ -112,14 +113,6 @@ const parties: Record<Lock, string> = {
 const tag = (i: number) => 'ABC'[i];
 const time = (s: number) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
 const message = (e: unknown) => (e instanceof Error ? e.message : 'Не удалось выполнить операцию.');
-const partColor = (type: string) =>
-  type.includes('drop') || type === 'climax'
-    ? '#ff8b67'
-    : type === 'build_up'
-      ? '#ffc16b'
-      : type === 'main_theme' || type === 'verse'
-        ? '#a38aff'
-        : '#57cabd';
 export function ComposerHost() {
   const request = useComposer((s) => s.request);
   return request ? <AutoComposerModal request={request} /> : null;
@@ -675,25 +668,17 @@ function AutoComposerModal({ request }: { request: ComposerRequest }) {
                     <Smartphone size={16} />
                   </button>
                 </div>
-                <div className="sections">
-                  {song.sections.map((s) => (
-                    <button
-                      key={s.id}
-                      aria-pressed={section.id === s.id}
-                      title={s.label + ' · с такта ' + (s.startBar + 1)}
-                      style={{ flexGrow: s.bars, '--tone': partColor(s.type) } as CSSProperties}
-                      onClick={() => {
-                        select(s.id);
-                        setRegion('part');
-                        void player.play(now, 'part', s.id);
-                      }}
-                    >
-                      <i style={{ height: Math.round(s.energy * 100) + '%' }} />
-                      <b>{s.label}</b>
-                      <small>{s.bars} т.</small>
-                    </button>
-                  ))}
-                </div>
+                <Arrangement
+                  song={song}
+                  current={section.id}
+                  position={player.position}
+                  playing={player.state === 'playing'}
+                  select={(s) => {
+                    select(s.id);
+                    setRegion('part');
+                    void player.play(now, 'part', s.id);
+                  }}
+                />
                 <div className="row edit">
                   <strong>{section.label}</strong>
                   {(Object.keys(actions) as Action[]).map((k) => (

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AudioEngine } from '@audio/AudioEngine';
 import { Scheduler } from '@audio/Scheduler';
 import { assembleProjectFromSong, releaseComposerPreview } from '@audio/autocomposer/engine';
@@ -100,7 +100,9 @@ export function usePreview(report: (msg: string) => void, versions: Version[]) {
       }
     }
   }
+  const position = useCallback(() => current.current?.scheduler.getCurrentBeat(), []);
   return {
+    position,
     state,
     play,
     stop,

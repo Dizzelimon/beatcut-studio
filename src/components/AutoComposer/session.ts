@@ -84,6 +84,9 @@ export function initial(req: ComposerRequest) {
       c.scaleMode = project.musicalScale.mode;
     }
   }
+  if (req.kind === 'beat' && req.starter) {
+    Object.assign(c, req.starter, { timeSignature: [4, 4], skipIntro: true, rootNote: 'auto', scaleMode: 'auto' });
+  }
   return { c, files };
 }
 interface Saved {

@@ -1,6 +1,8 @@
 import { t, useLanguage, LanguagePicker } from '../../i18n';
 import { useState } from 'react';
-import { ArrowRight, Drum, FolderOpen, Grid3x3, Mic, Piano, Plus, Sparkles, Upload, Wand2, Zap } from 'lucide-react';
+import { ArrowRight, AudioLines, Drum, FolderOpen, Grid3x3, Mic, Piano, Plus, Sparkles, Upload, Wand2, Zap } from 'lucide-react';
+import { BeatSketch } from './BeatSketch';
+import './welcome.css';
 import { openComposer } from '@store/composer';
 import { archiveRecovery, createNewProject, openProjectFromDisk, restoreRecovery } from '../../services/projectService';
 import { useUIStore } from '@store/useUIStore';
@@ -53,136 +55,102 @@ export function WelcomePanel() {
     try { return localStorage.getItem('beatcut.hideAutoStart') === '1'; } catch { return false; }
   });
 
-  return (
-    <section className="flex h-full flex-col overflow-auto bg-bg px-6 py-8 md:px-10">
-      <div className="mx-auto my-auto w-full max-w-4xl">
-        {recovery && <RecoveryNotice key={recovery.id} name={recovery.name} />}
+  function toggleComposer() {
+    setHideAutoBanner(!hideAutoBanner);
+    try { localStorage.setItem('beatcut.hideAutoStart', hideAutoBanner ? '0' : '1'); } catch { /* Session only */ }
+  }
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
+  return (
+    <section className="studio-start h-full overflow-auto bg-bg">
+      <div className="start-content">
+        {recovery && <RecoveryNotice key={recovery.id} name={recovery.name} />}
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="mr-auto text-3xl font-bold tracking-tight">{t('Что соберём?')}</h1>
           <LanguagePicker />
-          <h1 className="text-3xl font-bold tracking-tight">{t("Что соберём?")}</h1>
-          <button onClick={()=>window.dispatchEvent(new Event('beatcut:desk'))} className="flex items-center gap-2 rounded-xl bg-panel2 border border-accent/40 px-4 py-2 text-sm text-ink hover:border-accent"><Sparkles size={16} className="text-accent"/> AI Playground <kbd className="text-xs text-mute">Ctrl + K</kbd></button>
+          <button onClick={() => window.dispatchEvent(new Event('beatcut:desk'))} className="start-action">
+            <Sparkles size={15} className="text-accent" /> AI Playground <kbd className="text-xs text-mute">Ctrl + K</kbd>
+          </button>
         </div>
 
-        {!hideAutoBanner && (
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-accent/50 bg-gradient-to-r from-accent/15 via-panel to-emerald-500/10 p-4">
-            <div className="flex items-start gap-3">
-              <span className="rounded-xl bg-accent/20 p-2.5 text-accent"><Wand2 size={22} /></span>
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-base font-extrabold text-ink">{t("Создать трек автоматически")}</span>
-                  <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-bold text-white">AutoComposer 5.0</span>
-                </div>
-                <p className="mt-0.5 text-xs text-mute">
-                  {t("Начни с жанра, своего ритма или записи. Сравни три версии, выбери лучшие партии и продолжи на дорожках.")}
-                </p>
+        <div className="start-tools">
+          <button className="start-action" onClick={async () => {
+            if (await createNewProject()) useUIStore.getState().setWelcomeOpen(false);
+          }}><Plus size={16}/>{t('Пустой проект')}</button>
+          <button className="start-action" onClick={async () => {
+            if (await openProjectFromDisk()) useUIStore.getState().setWelcomeOpen(false);
+          }}><FolderOpen size={16}/>{t('Открыть')}</button>
+          <button className="start-action" title={t('Добавить свои файлы (аудио или видео)')} onClick={async () => {
+            if ((await importFromDialog()).length) {
+              const ui = useUIStore.getState();
+              ui.setLibraryTab('sounds');
+              ui.setWelcomeOpen(false);
+            }
+          }}><Upload size={15}/>{t('Аудио и видео')}</button>
+          <button className="start-action ml-auto" onClick={() => useUIStore.getState().setWelcomeOpen(false)}>
+            {t('К дорожкам')} <ArrowRight size={15}/>
+          </button>
+        </div>
+
+        {hideAutoBanner ? (
+          <button className="start-action mt-4" onClick={toggleComposer}><Wand2 size={15} />{t('Показать AutoComposer')}</button>
+        ) : (
+          <div className="start-composer">
+            <div className="start-intro">
+              <div className="flex items-center gap-2 text-xs">
+                <AudioLines size={17} className="text-[#c6b6ff]" />
+                <strong className="text-[#d1c5ff]">AutoComposer</strong>
+                <button className="ml-auto text-[#c2bece] hover:text-white" title={t('Скрывать это предложение при запуске')}
+                  onClick={toggleComposer}>{t('Скрыть')}</button>
+              </div>
+              <h2>{t('Создать трек автоматически')}</h2>
+              <p>{t('Начни с жанра, своего ритма или записи. Сравни три версии, выбери лучшие партии и продолжи на дорожках.')}</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <button className="start-primary" onClick={() => openComposer()}>
+                  <Wand2 size={16}/>{t('Создать трек')}
+                </button>
+                <button className="start-example" onClick={() => openComposer({ kind: 'example' })}>
+                  <Zap size={15}/>{t('По примеру')}
+                </button>
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => { openComposer(); }}
-                className="flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-extrabold text-white hover:brightness-110"
-              >
-                <Wand2 size={14} /> {t("Создать трек")}
-              </button>
-              <button
-                type="button"
-                onClick={() => { openComposer({kind:'example'}); }}
-                className="flex items-center gap-1.5 rounded-xl bg-emerald-500/20 px-3 py-2 text-xs font-bold text-emerald-300 hover:bg-emerald-500/30"
-              >
-                <Zap size={14} /> {t("По примеру")}
-              </button>
-              <button
-                type="button"
-                onClick={() => { createNewProject(); useUIStore.getState().setWelcomeOpen(false); }}
-                className="flex items-center gap-1 rounded-xl bg-panel2 px-3 py-2 text-xs font-semibold text-ink hover:bg-line"
-              >
-                <Plus size={13} /> {t("Пустой проект")}
-              </button>
-              <button
-                type="button"
-                onClick={() => void openProjectFromDisk().then((ok) => { if (ok) useUIStore.getState().setWelcomeOpen(false); })}
-                className="flex items-center gap-1 rounded-xl bg-panel2 px-3 py-2 text-xs font-semibold text-ink hover:bg-line"
-              >
-                <FolderOpen size={13} /> {t("Открыть")}
-              </button>
-              <button
-                type="button"
-                title={t("Скрывать это предложение при запуске")}
-                onClick={() => {
-                  setHideAutoBanner(true);
-                  try { localStorage.setItem('beatcut.hideAutoStart', '1'); } catch { /* ignore */ }
-                }}
-                className="text-[10px] text-mute hover:text-ink"
-              >
-                {t("Скрыть")}
-              </button>
-            </div>
+            <BeatSketch />
           </div>
         )}
-        <div className="mt-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
+
+        <div className="start-modes">
           {MODES.map(({ title, description, icon: Icon, color, background, start }) => (
-            <button
-              type="button"
-              key={title}
-              className="group flex min-h-36 flex-col items-start rounded-2xl border border-line bg-panel p-4 text-left hover:border-accent/70 hover:bg-panel2"
-              onClick={() => {
-                useUIStore.getState().setWelcomeOpen(false);
-                start();
-              }}
-            >
-              <span className={`rounded-xl p-2.5 ${color} ${background}`}><Icon size={21} /></span>
-              <span className="mt-3 text-base font-bold">{title}</span>
-              <span className="mt-1 flex-1 text-xs leading-relaxed text-mute">{description}</span>
-              <ArrowRight size={17} className="mt-2 self-end text-accent transition-transform group-hover:translate-x-1" />
+            <button type="button" key={title} className="start-mode group" onClick={() => {
+              useUIStore.getState().setWelcomeOpen(false);
+              start();
+            }}>
+              <span className="flex w-full items-center gap-2">
+                <span className={`rounded-lg p-2 ${color} ${background}`}><Icon size={18}/></span>
+                <strong className="text-sm">{title}</strong>
+                <ArrowRight size={15} className="ml-auto shrink-0 text-mute group-hover:text-accent"/>
+              </span>
+              <span className="mt-2 text-xs leading-relaxed text-mute">{description}</span>
             </button>
           ))}
         </div>
 
-        <div className="mt-6">
-          <div className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-mute">
-            <Sparkles size={13} className="text-accent" /> {t("Готовые стартовые шаблоны (1 клик для новичков)")}
-          </div>
-          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
-            {PROJECT_TEMPLATES.map((tpl) => (
-              <button
-                key={tpl.id}
-                type="button"
-                disabled={busyTemplate !== null}
-                onClick={() => {
-                  setBusyTemplate(tpl.id);
-                  void applyProjectTemplate(tpl).finally(() => setBusyTemplate(null));
-                }}
-                className="flex flex-col rounded-xl border border-line bg-panel p-3 text-left transition-colors hover:border-accent hover:bg-panel2 disabled:opacity-50"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-bold text-ink">{tpl.title}</span>
-                  <span className="rounded bg-bg px-1.5 py-0.5 font-mono text-[10px] text-accent">{tpl.bpm} BPM</span>
-                </div>
-                <span className="mt-1 text-xs text-mute">{busyTemplate === tpl.id ? t('Собираю шаблон…') : tpl.description}</span>
-              </button>
-            ))}
-          </div>
+        <div className="mb-2 mt-5 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-mute">
+          <Sparkles size={14} className="text-accent" /> {t('Шаблоны проектов')}
         </div>
-
-        <div className="mt-5 flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            className="inline-flex items-center gap-2 rounded-lg bg-accent px-3 py-2 text-xs font-bold text-white hover:opacity-90"
-            onClick={async () => {
-              if ((await importFromDialog()).length) {
-                const ui = useUIStore.getState();
-                ui.setLibraryTab('sounds');
-                ui.setWelcomeOpen(false);
-              }
-            }}
-          >
-            <Upload size={15} /> {t("Добавить свои файлы (аудио или видео)")}
-          </button>
-          <button type="button" className="rounded-lg bg-panel2 px-3 py-2 text-xs font-semibold hover:bg-line" onClick={() => useUIStore.getState().setWelcomeOpen(false)}>
-            {t("Открыть пустой таймлайн")}
-          </button>
+        <div className="start-templates">
+          {PROJECT_TEMPLATES.map((tpl) => (
+            <button key={tpl.id} type="button" disabled={busyTemplate !== null} onClick={() => {
+              setBusyTemplate(tpl.id);
+              void applyProjectTemplate(tpl).finally(() => setBusyTemplate(null));
+            }} className="start-mode">
+              <span className="flex items-center justify-between gap-2">
+                <strong className="text-sm">{t(tpl.title)}</strong>
+                <span className="shrink-0 rounded bg-bg px-1.5 py-0.5 font-mono text-[11px] text-accent">{tpl.bpm} BPM</span>
+              </span>
+              <span className="mt-1 text-xs leading-relaxed text-mute">
+                {busyTemplate === tpl.id ? t('Собираю шаблон…') : t(tpl.description)}
+              </span>
+            </button>
+          ))}
         </div>
       </div>
     </section>
