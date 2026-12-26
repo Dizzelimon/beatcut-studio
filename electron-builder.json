@@ -14,7 +14,7 @@
     "build/icon.ico",
     "build/icon.png"
   ],
-  "extraResources": [{"from":"native/runtime","to":"native","filter":["BeatCutHost.exe","*-license.txt"]}],
+  "extraResources": [{"from":"native/runtime","to":"native","filter":["BeatCutHost.exe","BeatCutAudio.exe","BeatCutAudio-source.tar.gz","*-license.txt"]}],
   "asarUnpack": [
     "node_modules/ffmpeg-static/**/*"
   ],

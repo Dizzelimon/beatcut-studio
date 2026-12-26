@@ -44,8 +44,9 @@ export class Scheduler {
   private metronomeVolume = 0.5;
   private hooks: SchedulerHooks = {};
 
-  private readonly voices = new Set<ClipVoice>();
-  private readonly midiStoppers = new Set<() => void>();
+  private readonly voices = new Map<ClipVoice, string>();
+  private readonly midiStoppers = new Map<() => void, { track: string; until: number }>();
+  private audible = new Set<string>();
   private readonly midiBuses = new Map<string, { patchRef: unknown; bus: { input: GainNode; cleanup: () => void } }>();
   private readonly clicks = new Set<OscillatorNode>();
   private readonly chains = new Map<string, EffectChain>();
@@ -169,6 +170,7 @@ export class Scheduler {
     this.beatsPerBar = project.timeSignature[0] || 4;
     this.bpm = project.bpm;
     this.engine.sendBuses.configure(project.mixer);
+    const previous = this.audible;
     this.syncTrackChains(project.tracks);
 
     const trackIds = project.tracks.map((t) => t.id).join('|');
@@ -189,6 +191,23 @@ export class Scheduler {
       const t = now + 0.01;
       const beat = this.beatAtTime(t);
       this.restartFrom(beat, t);
+    } else if (this.status === 'playing') {
+      // Only reschedule tracks whose mute/solo state changed. Restarting all
+      // voices on every mute would retrigger unaffected sustained notes.
+      for (const id of previous) if (!this.audible.has(id)) this.stopTrack(id);
+      const waking = project.tracks.filter(t => this.audible.has(t.id) && !previous.has(t.id));
+      if (waking.length) {
+        const at = this.engine.context.currentTime + 0.005;
+        for (const [i, anchor] of this.anchors.entries()) {
+          if (this.anchors[i + 1]?.time <= at) continue;
+          const time = Math.max(at, anchor.time);
+          const from = anchor.beat + (time - anchor.time) * this.bpm / 60;
+          const to = this.anchors[i + 1] ? this.loop.endBeat : this.cursorBeat;
+          if (from >= to) continue;
+          this.schedulePartialsAt(from, time, waking);
+          for (const track of waking) this.scheduleClips(track, from, to, { time, beat: from });
+        }
+      }
     }
   }
 
@@ -259,6 +278,10 @@ export class Scheduler {
     if (this.status !== 'playing' || this.anchors.length === 0) return;
     const ctx = this.engine.context;
     const now = ctx.currentTime;
+    // Prune by the audio clock instead of running a timer per note.
+    for (const [stop, voice] of this.midiStoppers) {
+      if (voice.until <= now) this.midiStoppers.delete(stop);
+    }
     const horizon = now + LOOKAHEAD_SEC;
 
     for (let guard = 0; guard < 16; guard++) {
@@ -314,31 +337,7 @@ export class Scheduler {
     for (const track of project.tracks) {
       const chain = this.chains.get(track.id);
       chain?.scheduleRange(track.automation,from,to,b=>this.timeOfBeat(b,anchor));
-      for (const clip of track.clips) {
-        if (clip.muted) continue;
-        if (clip.midiData && chain) {
-          const spb = 60 / this.bpm;
-          const patch=clip.midiData.patch;
-          const sample=patch.sampleAssetId?this.engine.getBuffer(patch.sampleAssetId):undefined;
-          for(const {note,beat,duration,previous,stepSeconds,changes} of midiWindow(clip,this.bpm,from,to,anchor.beat,this.loop.enabled?this.loop.endBeat:Infinity)){
-            if(this.midiStoppers.size>=36)break;
-            let cachedBus = this.midiBuses.get(clip.id);
-            if(!cachedBus||cachedBus.patchRef!==patch){
-              cachedBus?.bus.cleanup();
-              cachedBus={patchRef:patch,bus:createInstrumentFxBus(this.engine.context,chain.input,patch)};
-              this.midiBuses.set(clip.id,cachedBus);
-            }
-            const noteTime=this.timeOfBeat(beat,anchor),noteDur=Math.max(.03,duration*spb);
-            const voice=sampleVoice(patch,note,sample,id=>this.engine.getBuffer(id));
-            const stopFn=scheduleMidiNoteAt(this.engine.context,cachedBus.bus.input,note,voice.patch,noteTime,noteDur,voice.sample,previous,clip.gain,this.bpm,stepSeconds,changes);
-            this.midiStoppers.add(stopFn);
-            const lifeMs=Math.max(80,Math.ceil(((noteTime-this.engine.context.currentTime)+noteDur+Math.min(patch.quad||patch.program?2:.75,patch.releaseMs/1000)+.05)*1000));
-            window.setTimeout(()=>this.midiStoppers.delete(stopFn),lifeMs);
-          }
-        } else if (clip.startBeat >= from - EPS && clip.startBeat < to - EPS) {
-          this.startClip(track, clip, 0, this.timeOfBeat(clip.startBeat, anchor));
-        }
-      }
+      if (this.audible.has(track.id)) this.scheduleClips(track, from, to, anchor);
     }
 
     const firstBeat = Math.ceil(from - EPS);
@@ -374,8 +373,37 @@ export class Scheduler {
     });
   }
 
-  private schedulePartialsAt(beat: number, time: number): void {
-    for (const track of this.getProject().tracks) {
+  private scheduleClips(track: Track, from: number, to: number, anchor: Anchor): void {
+    const chain = this.chains.get(track.id);
+    for (const clip of track.clips) {
+      if (clip.muted) continue;
+      if (clip.midiData && chain) {
+        const spb = 60 / this.bpm;
+        const patch=clip.midiData.patch;
+        const sample=patch.sampleAssetId?this.engine.getBuffer(patch.sampleAssetId):undefined;
+        for(const {note,beat,duration,previous,stepSeconds,changes} of midiWindow(clip,this.bpm,from,to,anchor.beat,this.loop.enabled?this.loop.endBeat:Infinity)){
+          let cachedBus = this.midiBuses.get(clip.id);
+          if(!cachedBus||cachedBus.patchRef!==patch){
+            cachedBus?.bus.cleanup();
+            cachedBus={patchRef:patch,bus:createInstrumentFxBus(this.engine.context,chain.input,patch)};
+            this.midiBuses.set(clip.id,cachedBus);
+          }
+          const noteTime=this.timeOfBeat(beat,anchor),noteDur=Math.max(.03,duration*spb);
+          const voice=sampleVoice(patch,note,sample,id=>this.engine.getBuffer(id));
+          const stopFn=scheduleMidiNoteAt(this.engine.context,cachedBus.bus.input,note,voice.patch,noteTime,noteDur,voice.sample,previous,clip.gain,this.bpm,stepSeconds,changes);
+          const release = Math.max(.012, Math.min(patch.quad || patch.program ? 2 : .75, patch.releaseMs / 1000));
+          this.midiStoppers.set(stopFn, { track: track.id,
+            until: Math.max(noteTime, this.engine.context.currentTime) + noteDur + release + .05 });
+        }
+      } else if (clip.startBeat >= from - EPS && clip.startBeat < to - EPS) {
+        this.startClip(track, clip, 0, this.timeOfBeat(clip.startBeat, anchor));
+      }
+    }
+  }
+
+  private schedulePartialsAt(beat: number, time: number, tracks = this.getProject().tracks): void {
+    for (const track of tracks) {
+      if (!this.audible.has(track.id)) continue;
       for (const clip of track.clips) {
         const end = clip.startBeat + clip.durationBeats;
         if (!clip.midiData && clip.startBeat < beat - EPS && end > beat + EPS) {
@@ -402,7 +430,7 @@ export class Scheduler {
       preStretched: Boolean(stretched),
     });
     if (!voice) return;
-    this.voices.add(voice);
+    this.voices.set(voice, track.id);
     voice.source.onended = () => {
       this.voices.delete(voice);
       voice.gain.disconnect();
@@ -435,10 +463,12 @@ export class Scheduler {
     };
   }
 
-  private stopAllVoices(): void {
+  private stopTrack(id?: string): void {
     const ctx = this.engine.context;
     const now = ctx.currentTime;
-    for (const voice of this.voices) {
+    for (const [voice, track] of this.voices) {
+      if (id !== undefined && id !== track) continue;
+      this.voices.delete(voice);
       try {
         voice.gain.gain.cancelScheduledValues(now);
         voice.gain.gain.setTargetAtTime(0, now, 0.003);
@@ -447,14 +477,20 @@ export class Scheduler {
         /* голос уже закончился */
       }
     }
-    this.voices.clear();
-    for (const stopMidi of this.midiStoppers) stopMidi();
-    this.midiStoppers.clear();
+    for (const [stopMidi, voice] of this.midiStoppers) {
+      if (id !== undefined && voice.track !== id) continue;
+      stopMidi();
+      this.midiStoppers.delete(stopMidi);
+    }
+  }
+
+  private stopAllVoices(): void {
+    this.stopTrack();
     for (const {bus} of this.midiBuses.values()) bus.cleanup();
     this.midiBuses.clear();
     for (const osc of this.clicks) {
       try {
-        osc.stop(now);
+        osc.stop(this.engine.context.currentTime);
       } catch {
         /* уже остановлен */
       }
@@ -466,6 +502,7 @@ export class Scheduler {
     const ctx = this.engine.context;
     const plan=latencyPlan(this.getProject().mixer,tracks,ctx.sampleRate);
     const anySolo = tracks.some((t) => t.solo);
+    this.audible = new Set(tracks.filter(t => anySolo ? t.solo : !t.muted).map(t => t.id));
     const alive = new Set<string>();
     const clips=new Set(tracks.flatMap(t=>t.clips.map(c=>c.id)));
     for(const [id,v] of this.midiBuses) if(!clips.has(id)){v.bus.cleanup();this.midiBuses.delete(id);}
@@ -502,7 +539,7 @@ export class Scheduler {
           if(to>from)chain.scheduleRange(track.automation,from,to,b=>this.timeOfBeat(b,anchor));
         });
       }
-      chain.setAudible(anySolo ? track.solo : !track.muted);
+      chain.setAudible(this.audible.has(track.id));
       chain.setChannelProcessing(track.eq, track.compressor);
 
       chain.setEffects(track.effects);

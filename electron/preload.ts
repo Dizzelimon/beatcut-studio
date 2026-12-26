@@ -2,6 +2,15 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import { IPC, type BeatCutApi } from '../src/shared/types/ipc';
 
 const api: BeatCutApi = {
+  player: {
+    devices: (...args) => ipcRenderer.invoke('player:devices', ...args),
+    chooseEffect: (...args) => ipcRenderer.invoke('player:chooseEffect', ...args),
+    open: (...args) => ipcRenderer.invoke('player:open', ...args),
+    append: (...args) => ipcRenderer.invoke('player:append', ...args),
+    start: (...args) => ipcRenderer.invoke('player:start', ...args),
+    control: (...args) => ipcRenderer.invoke('player:control', ...args),
+    close: (...args) => ipcRenderer.invoke('player:close', ...args),
+  },
   stems: {
     start: (options) => ipcRenderer.invoke(IPC.stemsStart, options),
     add: (id, label, wav) => ipcRenderer.invoke(IPC.stemsAdd, id, label, wav),
