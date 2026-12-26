@@ -32,6 +32,19 @@ async function run() {
       js('Boolean(window.bcut?.studio && document.querySelector(".bc-desktop-bar"))'),
   );
   assert.equal(app.getPath('home'), work);
+  const loaded = await js(`(async () => {
+    const api = window.bcut.player;
+    const id = crypto.randomUUID();
+    try {
+      const device = await api.open(id,{driver:'WASAPI',device:'',buffer:512},false);
+      await api.append(id,0,480,new Float32Array(960).fill(.025));
+      await api.start(id,{frame:25,a:0,b:0,gain:.75});
+      const status = await api.control(id,{op:'status'});
+      return [device.name, device.rate, device.block, status.position];
+    } finally { await api.close(id); }
+  })()`);
+  assert.deepEqual(loaded, ['offline',48000,512,25]);
+  report.push('Electron to standalone JUCE player · offline stereo PCM and status OK.');
   await js('document.querySelector(\'button[aria-label="Настройки и оформление"]\').click()');
   const selector = 'dialog[open][aria-labelledby="settings-modal-title"] select';
   await waitFor(() => js('Boolean(document.querySelector(' + JSON.stringify(selector) + '))'));

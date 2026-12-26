@@ -157,6 +157,7 @@ export interface VersionInfo {
   clips: number;
 }
 export interface BeatCutApi {
+  player?: import('../player').NativePlayer;
   versions: {
     list(): Promise<{folder:string; versions:VersionInfo[]}>;
     folder(reset: boolean): Promise<void>;
