@@ -246,7 +246,7 @@ input:focus-visible {
 }
 @media (max-width: 1660px) {
   .bc-desktop-bar .hidden[class*="xl:inline"] { display: none; }
-  .bc-desktop-bar select { max-width:110px; }
+  .bc-desktop-bar select:not(dialog select) { max-width:110px; }
   .bc-desktop-bar input[type=text] { width:92px; }
   .bc-desktop-bar button:not(dialog button,[title="Быстрый старт и шаблоны"]) { padding-inline:7px; }
 }
@@ -254,7 +254,7 @@ input:focus-visible {
   .bc-desktop-bar { gap:3px; padding-inline:5px; }
   .bc-desktop-bar>div { gap:3px; }
   .bc-desktop-bar button:not(dialog button,[title="Быстрый старт и шаблоны"]) { padding-inline:5px; }
-  .bc-desktop-bar select { max-width:77px; }
+  .bc-desktop-bar select:not(dialog select) { max-width:77px; }
   .bc-desktop-bar summary>span { display:none; }
   .bc-desktop-bar input[type=text] { width:76px; }
   .bc-desktop-bar div[title^="Общая громкость"] > div { width:48px; }

@@ -6,9 +6,13 @@
 
 Локальный редактор битов, ремиксов и вокальных аранжировок для Windows 10/11 x64. В комплект входят проверенные звуковые записи под CC0 и синтезируемый стартовый набор. Свои сэмплы, голос и видео можно добавить из файлов.
 
-## BeatCut Studio 7.1 для Windows
+## BeatCut Studio 7.2 для Windows
 
-[Установщик x64](https://github.com/Dizzelimon/beatcut-studio/releases/download/v7.1.0/BeatCut-Studio-7.1.0-Setup-x64.exe) · [Portable x64](https://github.com/Dizzelimon/beatcut-studio/releases/download/v7.1.0/BeatCut-Studio-7.1.0-Portable-x64.exe) · [Все семь этапов](docs/PRODUCTION_ROADMAP.md)
+[Установщик x64](https://github.com/Dizzelimon/beatcut-studio/releases/download/v7.2.0/BeatCut-Studio-7.2.0-Setup-x64.exe) · [Portable x64](https://github.com/Dizzelimon/beatcut-studio/releases/download/v7.2.0/BeatCut-Studio-7.2.0-Portable-x64.exe) · [Все семь этапов](docs/PRODUCTION_ROADMAP.md)
+
+**Много дорожек после AutoComposer.** Нажми «Открыть на дорожках», затем выбери **Настройки → Звук и экспорт → Движок таймлайна → JUCE · β**. Начни с WASAPI и буфера 512. Если у звуковой карты есть ASIO, можно выбрать её драйвер. Оставь Web Audio для обычного редактирования и записи.
+
+При первом нажатии ▶ редактор просчитает партии в памяти. Сами MIDI-клипы останутся в проекте. Пока идёт расчёт, кнопка «Стоп» отменяет запуск. При редактировании звучащего проекта воспроизведение продолжится в Web Audio. [Как устроен режим JUCE и как его проверить](docs/PLAYBACK.md).
 
 **Быстрый старт.** Выбери House, Lo-Fi, Trap или Phonk, нажми ▶ и включай удары щелчком по сетке. Стрелки перемещают фокус, пробел переключает удар. Кнопка **Трек из ритма** переносит рисунок и темп в AutoComposer. Нажми **Создать три варианта**. По цветным дорожкам на карте видно, где вступают мелодия, гармония, бас и ударные.
 
@@ -24,7 +28,7 @@
 
 В **Ctrl+K → Сэмплы** можно выбрать свою папку, найти похожие звуки, создать гранулярную текстуру и разложить нарезку по свободным пэдам. Кнопка **Звучание** открывает измерения и сравнение сведения. Все эти инструменты работают без внешней модели.
 
-[Подключение, примеры запросов и проверка MCP](docs/AI_PLAYGROUND.md) · [Заметки к 7.1](RELEASE_NOTES.md)
+[Подключение, примеры запросов и проверка MCP](docs/AI_PLAYGROUND.md) · [Заметки к 7.2](RELEASE_NOTES.md)
 
 ## Опубликованные версии
 
@@ -73,7 +77,7 @@ npm run dev
 
 ## Собрать Windows-версию
 
-Для сборки модуля VST3 и CLAP нужны PowerShell 7, CMake и Visual Studio с компонентом «Разработка классических приложений на C++».
+Для сборки плеера JUCE и модуля VST3 и CLAP нужны PowerShell 7, CMake 3.22+ и Visual Studio 2022 с компонентом «Разработка классических приложений на C++».
 
 ```powershell
 pwsh -File native/build.ps1

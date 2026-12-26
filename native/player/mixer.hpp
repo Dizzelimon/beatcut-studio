@@ -22,7 +22,9 @@ struct Mixer {
     std::atomic<bool> paused{true};
     std::atomic<float> master{1.f}, wet{1.f}, peak{0.f};
     int cursor = 0, length = 0, loopStart = 0, loopEnd = 0;
-    float envelope = 0.f;
+    float envelope = 0.f, attenuation = 1.f;
+    float release = 1.f / 3840;
+    std::atomic<float> reduction{0.f};
 
     void prepare(int start, int a, int b) {
         if (stems.empty() || stems.size() > maxStreams) throw std::runtime_error("No audio or too many stems");
@@ -51,6 +53,7 @@ struct Mixer {
             cursor = clampPosition(request);
             position = cursor;
             envelope = 0.f;
+            attenuation = 1.f;
         }
         if (paused || cursor == length) return;
         int filled = 0;
@@ -73,14 +76,18 @@ struct Mixer {
         float highest = 0;
         for (int i = 0; i < filled; ++i) {
             envelope = i < 128 ? envelope + ramp : target;
-            auto safe = [this](float s) {
-                return std::isfinite(s) ? std::clamp(s * envelope, -1.f, 1.f) : 0.f;
-            };
-            l[i] = safe(l[i]);
-            r[i] = safe(r[i]);
+            const float a = std::isfinite(l[i]) ? l[i] * envelope : 0.f;
+            const float b = std::isfinite(r[i]) ? r[i] * envelope : 0.f;
+            // Linked stereo peak protection. Instant attack, 80 ms recovery.
+            const float amplitude = std::max(std::abs(a),std::abs(b));
+            const float ceiling = amplitude > 1.f ? 1.f / amplitude : 1.f;
+            attenuation = std::min(ceiling, attenuation + release * (1.f - attenuation));
+            l[i] = std::clamp(a * attenuation, -1.f, 1.f);
+            r[i] = std::clamp(b * attenuation, -1.f, 1.f);
             highest = std::max({highest, std::abs(l[i]), std::abs(r[i])});
         }
         envelope = target;
+        reduction.store(1.f-attenuation);
         peak.store(std::max(peak.load(), highest));
         position = cursor;
     }

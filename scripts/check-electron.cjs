@@ -411,6 +411,27 @@ async function run() {
   const overlap=await quadMeasure();
   assert(overlap.lufs>q2.lufs+1);
   report.push('Quad .bcut save/reopen and overlapping MIDI clip rendering OK.');
+  // Real Electron bridge and C++ player, with a deterministic device-free sink.
+  async function selectEngine(name) {
+    await js(`document.querySelector('button[aria-label="Настройки и оформление"]').click()`);
+    const click = label => js(`(() => {
+      const button = Array.from(document.querySelectorAll('dialog[open] button'))
+        .find(b=>b.textContent.trim()===${JSON.stringify(label)});
+      button?.click();
+      return !!button;
+    })()`);
+    await waitFor(()=>click('Звук и экспорт'));
+    await waitFor(()=>click(name));
+    await js(`document.querySelector('button[aria-label="Закрыть настройки"]').click()`);
+  }
+  await selectEngine('JUCE · β');
+  await js(`document.querySelector('button[aria-label="Играть (Пробел)"]').click()`);
+  await waitFor(()=>js(`document.body.innerText.includes('Нагрузка аудио')`),40000);
+  await js(`document.querySelector('button[aria-label="Пауза (Пробел)"]').click()`);
+  await waitFor(()=>js(`!!document.querySelector('button[aria-label="Играть (Пробел)"]')`));
+  await call(0,'playback',{action:'stop'});
+  await selectEngine('Web Audio');
+  report.push('JUCE settings, pre-render, streamed PCM, pause and switch back to Web Audio OK.');
   await require('./check-quad.cjs')({call,edit,confirm,dialog,work,report,project,targetTrack,js,waitFor});
   await js(`(()=>{
     const picker=document.querySelector('.instrument-panel select[aria-label="Пресет инструмента"]');

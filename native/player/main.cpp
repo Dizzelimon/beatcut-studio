@@ -39,7 +39,7 @@ class Player final : public juce::AudioIODeviceCallback {
     std::array<float, maxBlock> dryL{}, dryR{};
     Mixer mixer;
     bool testing, opened = false, started = false;
-    size_t bytes = 0;
+    size_t reserved = 0, streamFrames = 0;
     int block = 512;
     double rate = 48000;
     std::atomic<bool> failed{false};
@@ -132,7 +132,9 @@ class Player final : public juce::AudioIODeviceCallback {
 
     Json status() {
         require(!failed && (!device || device->isPlaying()), "Audio device stopped");
-        return {{"position",mixer.position.load()}, {"ended",mixer.position == mixer.length},
+        auto position = mixer.position.load();
+        return {{"position",position}, {"ended",position == mixer.length},
+                {"reduction",20 * std::log10(std::max(.00001f, 1.f - mixer.reduction.load()))},
                 {"peak",mixer.peak.exchange(0)}, {"load",load.load()},
                 {"late",overruns.load()}, {"xruns",device ? device->getXRunCount() : -1}};
     }
@@ -179,20 +181,24 @@ public:
             require(!started && index < maxStreams && !data.empty(), "Invalid stream");
             if (index == mixer.stems.size()) mixer.stems.emplace_back();
             require(index + 1 == mixer.stems.size(), "Send stems in order");
-            bytes += data.size()*sizeof(float);
-            require(bytes <= budget, "Audio cache limit");
             auto& target = mixer.stems.back();
+            auto frames = q.at("length").get<size_t>();
+            require(frames > 0 && frames <= budget / 8 && (!streamFrames || frames == streamFrames), "Stem length mismatch");
+            streamFrames = frames;
             if (target.empty()) {
-                auto frames = q.at("length").get<size_t>();
-                require(frames > 0 && frames <= budget / 8 / (index + 1), "Invalid length");
+                reserved += frames*8;
+                require(reserved <= budget, "Audio cache limit");
                 target.reserve(frames*2);
             }
+            require(target.size() + data.size() <= frames*2, "Overlong stream");
             target.insert(target.end(), data.begin(), data.end());
             return {{"samples",target.size()}};
         }
         if (op == "start") {
             require(!started, "Already started");
             mixer.master = std::clamp(q.at("gain").get<float>(),0.f,1.5f);
+            require(!mixer.stems.empty() && mixer.stems.front().size()==streamFrames*2, "Incomplete stream");
+            mixer.release = float(1.0 / (.08 * rate));
             mixer.prepare(q.at("frame").get<int>(), q.value("a",0), q.value("b",0));
             started = true;
             if (device) device->start(this);

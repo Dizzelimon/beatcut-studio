@@ -31,6 +31,10 @@ Select **English** under **Язык / Language** on the welcome screen or in **�
 
 Click the logo to return to quick start. **? → Проверить обновления** checks for updates.
 
+## Playing dense projects in 7.2
+
+In **Settings → Audio and export → Timeline engine**, select **JUCE · β**. Try WASAPI and a buffer of 512 samples. ASIO requires a compatible installed driver. First playback prepares a temporary audio cache. Stop cancels it. Select the stereo mix option to keep the project master chain. The optional live VST3 monitor affects playback only. Editing switches back to Web Audio, the default engine. MIDI clips and exports are unchanged.
+
 ## From beat to master in 7.1
 
 Choose House, Lo-Fi, Trap or Phonk on the start screen. Press play and edit the 16 steps. **Build from beat** sends the pattern and tempo to AutoComposer. Generate three takes and follow the colored parts on the arrangement map.

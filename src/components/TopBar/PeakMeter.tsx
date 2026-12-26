@@ -1,3 +1,4 @@
+import { usePlayback } from '../../services/nativeTransport';
 import { memo, useEffect, useRef, useState } from 'react';
 import { Volume2 } from 'lucide-react';
 import { AudioEngine } from '@audio/AudioEngine';
@@ -21,8 +22,10 @@ export const PeakMeter = memo(function PeakMeter() {
     const tick = (now: number): void => {
       const elapsed = previous ? (now - previous) / 1000 : 0;
       previous = now;
-      const peak = Math.min(1, AudioEngine.instance.readMasterPeak());
-      const reduction = AudioEngine.instance.readLimiterReduction();
+      const player = usePlayback.getState();
+      const peak = player.phase === 'idle' ? Math.min(1, AudioEngine.instance.readMasterPeak())
+        : player.phase === 'playing' ? player.meter?.peak ?? 0 : 0;
+      const reduction = player.phase === 'idle' ? AudioEngine.instance.readLimiterReduction() : player.meter?.reduction ?? 0;
       if (reduction < -3) limitHold = 0.6;
       else limitHold = Math.max(0, limitHold - elapsed);
       setLimiting((cur) => {

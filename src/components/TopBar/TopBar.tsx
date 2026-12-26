@@ -1,3 +1,4 @@
+import { PlaybackIndicator } from './PlaybackSettings';
 import { t, useLanguage } from '../../i18n';
 import { StemDialog } from './StemDialog';
 import { openStems } from '../../services/stemService';
@@ -117,6 +118,7 @@ export function TopBar() {
 
   return (
     <>
+    <PlaybackIndicator />
     <StemDialog />
     {mastering && <Suspense fallback={null}><MasteringDialog close={() => setMastering(false)} /></Suspense>}
     {visualizer && <Suspense fallback={null}><VisualizerStudio close={() => setVisualizer(false)} /></Suspense>}

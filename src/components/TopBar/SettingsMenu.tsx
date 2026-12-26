@@ -1,3 +1,4 @@
+import { PlaybackSettings } from './PlaybackSettings';
 import { t, useLanguage, LanguagePicker } from '../../i18n';
 import { Playground } from '../../playground/Panel';
 import { Bot } from 'lucide-react';
@@ -255,6 +256,7 @@ export function SettingsMenu() {
 
         {tab === 'audio' && (
           <div className="grid gap-3 text-xs">
+            <PlaybackSettings />
             <div className="grid grid-cols-2 gap-3">
               <label className="grid gap-1">
                 <span className="text-mute">{t("Частота экспорта")}</span>

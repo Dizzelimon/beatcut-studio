@@ -13,6 +13,7 @@ export type Reading = {
   position: number;
   ended: boolean;
   peak: number;
+  reduction: number;
   load: number;
   late: number;
   xruns: number;

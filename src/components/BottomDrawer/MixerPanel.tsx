@@ -1,3 +1,4 @@
+import { usePlayback } from '../../services/nativeTransport';
 import {NativeFXPanel} from './NativeFXPanel';
 import {MixerRouting} from './MixerRouting';
 import { useEffect, useRef, useState } from 'react';
@@ -102,15 +103,24 @@ function MasterChannelStrip() {
     let level = 0;
     let frame = 0;
     const draw = (): void => {
-      const peak = Math.min(1.2, AudioEngine.instance.readMasterPeak());
-      const gr = AudioEngine.instance.readLimiterReduction();
+      const player = usePlayback.getState();
+      const native = player.phase !== 'idle';
+      const meter = player.phase === 'playing' ? player.meter : undefined;
+      const peak = native ? meter?.peak ?? 0 : Math.min(1.2, AudioEngine.instance.readMasterPeak());
+      const gr = native ? meter?.reduction ?? 0 : AudioEngine.instance.readLimiterReduction();
       level = Math.max(Math.sqrt(Math.min(1, peak)), level * 0.86);
       if (barRef.current) barRef.current.style.width = `${Math.round(level * 100)}%`;
       if (grRef.current) {
         grRef.current.textContent = gr < -0.5 ? `GR ${gr.toFixed(1)}` : 'Чисто';
         grRef.current.style.color = gr < -4 ? '#f87171' : '#94a3b8';
       }
-      if (++frame % 3 === 0) {
+      if (native) {
+        if (lufsRef.current) {
+          lufsRef.current.textContent = 'JUCE';
+          lufsRef.current.style.color = '#94a3b8';
+        }
+        if (tpRef.current) tpRef.current.textContent = meter ? Math.round(meter.load*100)+'%' : '—';
+      } else if (++frame % 3 === 0) {
         const lufs = AudioEngine.instance.readMasterLufs();
         if (lufsRef.current) {
           lufsRef.current.textContent = lufs.shortTerm > -65 ? `${lufs.shortTerm.toFixed(1)} LUFS` : '-- LUFS';

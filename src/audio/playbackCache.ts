@@ -25,8 +25,13 @@ export function playbackPlan(project: Project, loop: LoopRegion, rate: number, e
   if (!Number.isFinite(frames) || frames < 1 || capacity < 1) return null;
   // Nonlinear shared buses must process the combined signal once.
   const combined = exact || busNames.some(n => project.mixer?.buses?.[n]?.compress);
-  const count = combined ? 1 : Math.min(inputs.length, capacity, 64);
+  // Every additional render duplicates the return effects. Bound the number
+  // of passes even on short projects and leave room for an instant replay.
+  const replayBudget = 96 * 1024 * 1024;
+  const passes = Math.max(2, Math.floor(replayBudget / (8 * frames)));
+  const count = combined ? 1 : Math.min(inputs.length, capacity, passes, 4);
   const groups = Array.from({ length:count }, () => new Set<string>());
+  // Spread dense synth and sample lanes across the render workers.
   inputs.forEach((t,i) => groups[i % count].add(t.id));
   const frame = (beat:number) => Math.min(frames,Math.max(0, Math.round(beat * framesPerBeat)));
   return { groups, frames, end, frame, framesPerBeat, rate,
@@ -54,14 +59,22 @@ export class PlaybackCache {
     if (!reuse) this.clear();
     const buffers = reuse ? cached.buffers : [];
     const retain = frames * 8 * count <= 96 * 1024 * 1024;
-    for (let index=0; index<count; index++) {
+    const progress = Array(count).fill(0);
+    const report = (i:number, value:number) => {
+      if (signal.aborted) return;
+      progress[i] = value;
+      update(progress.reduce((a,b)=>a+b,0)/count);
+    };
+    const prepare = async (index:number) => {
       signal.throwIfAborted();
-      const buffer = buffers[index] ?? await renderProjectToBuffer(project,{
+      return buffers[index] ?? renderProjectToBuffer(project,{
         range:{startBeat:0,endBeat:end}, normalize:'off', tailSeconds:0,
       },{
-        signal, progress:r=>update((index+.9*r)/count),
+        signal, progress:r=>report(index,.9*r),
         playback:{rate,inputs:groups[index],beforeMaster:count>1},
       });
+    };
+    async function send(index:number, buffer:AudioBuffer) {
       signal.throwIfAborted();
       if (buffer.length !== frames) throw Error('PCM duration mismatch');
       if (retain) buffers[index] = buffer;
@@ -77,7 +90,13 @@ export class PlaybackCache {
         await api.append(id,index,frames,pcm);
       }
       signal.throwIfAborted();
-      update((index+1)/count);
+      report(index,1);
+    }
+    const parallel = frames * 16 <= 96 * 1024 * 1024 ? 2 : 1;
+    for (let i=0; i<count; i+=parallel) {
+      const tasks = groups.slice(i,i+parallel).map((_,offset)=>prepare(i+offset));
+      const batch = await Promise.all(tasks);
+      for (let j=0; j<batch.length; j++) await send(i+j,batch[j]);
     }
     if (retain) this.snapshot = {tracks,mixer,bpm,assets,rate,end,count,buffers};
   }

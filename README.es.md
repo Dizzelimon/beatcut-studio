@@ -31,6 +31,10 @@ Elige **Español** en **Язык / Language** al iniciar o en **Настройк
 
 Pulsa el logotipo para volver al inicio. **? → Проверить обновления** busca actualizaciones.
 
+## Proyectos con muchas pistas en la versión 7.2
+
+En **Ajustes → Audio y exportación → Motor de la línea de tiempo**, selecciona **JUCE · β**. Prueba WASAPI con un búfer de 512 muestras. ASIO requiere un controlador compatible. La primera reproducción prepara una copia de audio temporal. Pulsa Detener para cancelar. La opción de mezcla estéreo conserva la cadena máster. El monitor VST3 solo afecta a la escucha. Al editar se vuelve a Web Audio, el motor predeterminado. Los clips MIDI y la exportación se conservan.
+
 ## Del ritmo al máster en la versión 7.1
 
 Elige House, Lo-Fi, Trap o Phonk en la pantalla de inicio. Reproduce el ritmo y edita los 16 pasos. **Crear con este ritmo** lleva el patrón y el tempo a AutoComposer. Genera tres versiones y sigue las partes por colores en el mapa de secciones.

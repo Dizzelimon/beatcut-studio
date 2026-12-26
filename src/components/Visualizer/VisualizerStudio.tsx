@@ -1,3 +1,4 @@
+import { attachLiveVisualizer } from '../../services/nativeTransport';
 import './studio.css';
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react';
 import {
@@ -49,6 +50,7 @@ export default function VisualizerStudio({ close }: { close: () => void }) {
   const session = useProjectStore((state) => state.session);
   const canUndo = useProjectStore((state) => state.canUndo);
   const canRedo = useProjectStore((state) => state.canRedo);
+  useEffect(attachLiveVisualizer, []);
   const live = useTransportStore((state) => state.status === 'playing');
   const hasLoop = useTransportStore((state) => state.loop.enabled && state.loop.endBeat > state.loop.startBeat);
   const fallback = useMemo(() => visualPreset('orbit'), [session]);

@@ -56,9 +56,16 @@ export function configurePlayer(change:Partial<Settings>, effect = state().effec
   try { localStorage.setItem(key,JSON.stringify(next)); } catch { /* session only */ }
 }
 
+let visualizers = 0;
+export function attachLiveVisualizer() {
+  visualizers++;
+  handOffToWeb();
+  return () => { visualizers--; };
+}
+
 export function wantsLiveInput() {
   const s = useStage2Store.getState();
-  return s.jamOnly || s.beatMakerLive || s.jamRecording ||
+  return visualizers > 0 || s.jamOnly || s.beatMakerLive || s.jamRecording ||
     Object.values(s.padStates).some(v => v !== 'idle') || transport().metronomeEnabled;
 }
 export function nativeActive() { return !!current; }
