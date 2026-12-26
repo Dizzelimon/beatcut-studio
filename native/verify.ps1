@@ -6,3 +6,4 @@ curl.exe -fsSL --retry 4 https://github.com/DISTRHO/DPF-Plugins/releases/downloa
 if ((Get-FileHash fixtures/test.zip).Hash -ne 'FDC609E0936E9C999395B9DDD98A9A72739CB672D8838AB71849469AEE50AD98') { throw 'Fixture checksum mismatch' }
 tar -xf fixtures/test.zip -C fixtures
 node test.cjs
+node player/test.cjs
