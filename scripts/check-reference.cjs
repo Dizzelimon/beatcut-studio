@@ -35,7 +35,8 @@ module.exports=async function checkReference({call,rpc,edit,confirm,dialog,work,
   const dry=await confirm(rpc(0,'tools/call',{name:'audio_excerpt',arguments:{seconds:5,dry:true}}));
   assert.equal(dry.content[0].type,'audio');
   assert.equal(Buffer.from(dry.content[0].data,'base64').length,44+5*44100*4);
-  await js(`[...document.querySelectorAll('[data-workspace-panel="tools"] button')].find(b=>b.textContent.trim()==='Reference Studio').click()`);
+  await js(`document.querySelector('.bc-tab-strip .bc-popup-button').click()`);
+  await js(`[...document.querySelectorAll('.bc-tab-strip button')].find(b=>b.textContent.trim()==='Reference Studio').click()`);
   await waitFor(()=>js(`!!document.querySelector('[data-reference-studio] canvas')`));
   await js(`document.querySelector('[data-compare]').click()`);
   await waitFor(()=>js(`document.querySelectorAll('[data-reference-studio] canvas').length===2`),30000);

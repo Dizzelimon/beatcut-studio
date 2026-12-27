@@ -367,6 +367,8 @@ export async function exportProjectVideoMp4(): Promise<boolean> {
       audioWav,
       suggestedName: project.name || 'beatcut-video',
       aspect: ui.videoAspect,
+      quality: ui.videoQuality,
+      fps: ui.videoFps,
       segments,
       totalDurationSeconds: audioBuf.duration,
     });

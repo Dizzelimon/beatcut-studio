@@ -1,4 +1,4 @@
-import { activatePanel, createWorkspace, placePanel, type WorkspaceLayout } from '@shared/workspaceLayout';
+import { activatePanel, createWorkspace, placePanel, type WorkspaceLayout, type WorkspaceMode } from '@shared/workspaceLayout';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { ExportLoudnessMode, SnapMode } from '@shared/types/audio';
@@ -79,7 +79,41 @@ export const ACCENT_COLORS = [
   { name: 'Неоново-розовый', hex: '#FF4FA3' },
 ] as const;
 
+// Project data, selection, history and the transport never belong to a workspace.
+type WorkspaceView = Pick<UIState, 'workspace' | 'libraryOpen' | 'videoPanelOpen' | 'libraryTab' |
+  'drawerTab' | 'drawerOpen' | 'rulerMode' | 'trackHeight' | 'snapMode' | 'soundView'>;
+
+function newView(mode: WorkspaceMode): WorkspaceView {
+  const edit = mode === 'edit';
+  return {
+    workspace: createWorkspace(edit ? 'edit' : 'studio'),
+    libraryOpen: true, videoPanelOpen: edit, libraryTab: 'sounds',
+    drawerTab: 'clip', drawerOpen: edit, soundView: edit ? 'project' : 'packs',
+    rulerMode: edit ? 'time' : 'beats', trackHeight: edit ? 64 : 82, snapMode: edit ? 'off' : 'quarter',
+  };
+}
+
+function snapshot(state: UIState): WorkspaceView {
+  const { workspace, libraryOpen, videoPanelOpen, libraryTab, drawerTab, drawerOpen,
+    rulerMode, trackHeight, snapMode, soundView } = state;
+  return { workspace, libraryOpen, videoPanelOpen, libraryTab, drawerTab, drawerOpen,
+    rulerMode, trackHeight, snapMode, soundView };
+}
+
+function switchView(state: UIState, mode: WorkspaceMode) {
+  if (mode === state.workspaceMode) return state;
+  return { ...state, ...state.otherView, otherView: snapshot(state), workspaceMode: mode, focusTimeline: false };
+}
+
 interface UIState {
+  workspaceMode: WorkspaceMode;
+  otherView: WorkspaceView;
+  focusTimeline: boolean;
+  soundView: 'project' | 'packs';
+  openWorkspace: (mode: WorkspaceMode) => void;
+  resetWorkspace: () => void;
+  toggleFocus: () => void;
+  setSoundView: (view: 'project' | 'packs') => void;
   zoom: number;
   snapMode: SnapMode;
   edgeSnap: boolean;
@@ -107,6 +141,8 @@ interface UIState {
   metronomeVolume: number;
   videoPanelOpen: boolean;
   videoAspect: VideoAspect;
+  videoFps: 24 | 25 | 30 | 60;
+  videoQuality: 720 | 1080;
   settingsOpen: boolean;
 
   tool: TimelineTool;
@@ -170,20 +206,18 @@ interface UIState {
 
 const DEFAULT_PERSISTED = {
   zoom: 48,
-  snapMode: 'quarter' as SnapMode,
+  ...newView('sound'),
+  workspaceMode: 'sound' as WorkspaceMode,
+  otherView: newView('edit'),
   edgeSnap: true,
-  rulerMode: 'beats' as const,
   startupGuide: true,
   preferredExport: 'wav' as const,
   theme: 'studio' as ThemePreset,
   accentColor: '#7C5CFF',
   uiDensity: 'normal' as UiDensity,
-  trackHeight: 82 as const,
-  workspace: createWorkspace(),
   instrumentPreviewNotes: true,
   instrumentKeyboard: true,
   instrumentPreviewGain: .8,
-  libraryOpen: true,
   waveformStyle: 'mirror' as WaveformStyle,
   followPlayhead: true,
   beginnerMode: true,
@@ -192,29 +226,34 @@ const DEFAULT_PERSISTED = {
   exportSampleRate: 44100 as const,
   exportNormalize: 'peak' as ExportLoudnessMode,
   metronomeVolume: 0.5,
-  videoPanelOpen: false,
   videoAspect: '16:9' as VideoAspect,
+  videoFps: 30 as const,
+  videoQuality: 720 as const,
 };
 
 export const useUIStore = create<UIState>()(persist((set) => ({
   ...DEFAULT_PERSISTED,
+  focusTimeline: false,
+  openWorkspace: (mode) => set((s) => ({
+    ...switchView(s, mode), welcomeOpen: false, focusTimeline: false,
+  })),
+  resetWorkspace: () => set((s) => ({ ...newView(s.workspaceMode), focusTimeline: false })),
+  toggleFocus: () => set((s) => ({ focusTimeline: !s.focusTimeline, welcomeOpen: false })),
+  setSoundView: (soundView) => set({ soundView }),
   settingsOpen: false,
   tool: 'select',
   selectedClipIds: [],
   selectedTrackId: null,
   activeBeatPatternIndex: 0,
-  libraryTab: 'sounds',
   welcomeOpen: true,
   recovery: null,
-  drawerOpen: true,
-  drawerTab: 'clip',
   previewingAssetId: null,
   importing: 0,
   exporting: false,
   toasts: [],
 
   setRecovery: (recovery) => set({ recovery }),
-  setWelcomeOpen: (welcomeOpen) => set({ welcomeOpen }),
+  setWelcomeOpen: (welcomeOpen) => set({ welcomeOpen, focusTimeline: false }),
   setZoom: (zoom) => set({ zoom: clamp(zoom, MIN_ZOOM, MAX_ZOOM) }),
   setSnapMode: (snapMode) => set({ snapMode }),
   setEdgeSnap: (edgeSnap) => set({ edgeSnap }),
@@ -231,7 +270,7 @@ export const useUIStore = create<UIState>()(persist((set) => ({
   setInstrumentKeyboard: (instrumentKeyboard) => set({ instrumentKeyboard }),
   setInstrumentPreviewGain: (gain) => set({ instrumentPreviewGain: clamp(gain, 0, 1) }),
   setLibraryOpen: (libraryOpen) => set((s) => ({
-    libraryOpen, workspace: libraryOpen ? activatePanel(s.workspace, 'library') : s.workspace,
+    libraryOpen, focusTimeline: false, workspace: libraryOpen ? activatePanel(s.workspace, 'library') : s.workspace,
   })),
   setWaveformStyle: (waveformStyle) => set({ waveformStyle }),
   setFollowPlayhead: (followPlayhead) => set({ followPlayhead }),
@@ -242,19 +281,27 @@ export const useUIStore = create<UIState>()(persist((set) => ({
   setExportNormalize: (exportNormalize) => set({ exportNormalize }),
   setMetronomeVolume: (metronomeVolume) => set({ metronomeVolume: clamp(metronomeVolume, 0, 1.5) }),
   setVideoPanelOpen: (videoPanelOpen) => set((s) => ({
-    videoPanelOpen, workspace: videoPanelOpen ? activatePanel(s.workspace, 'video') : s.workspace,
+    videoPanelOpen, focusTimeline: false, workspace: videoPanelOpen ? activatePanel(s.workspace, 'video') : s.workspace,
   })),
   setVideoAspect: (videoAspect) => set({ videoAspect }),
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
-  resetUISettings: () => set({ ...DEFAULT_PERSISTED }),
+  resetUISettings: () => set({ ...DEFAULT_PERSISTED, focusTimeline: false }),
 
   setTool: (tool) => set({ tool }),
   setSelection: (selectedClipIds) => set({ selectedClipIds }),
   setSelectedTrack: (selectedTrackId) => set({ selectedTrackId }),
   setActiveBeatPatternIndex: (activeBeatPatternIndex) => set({ activeBeatPatternIndex: Math.max(0, activeBeatPatternIndex) }),
-  setLibraryTab: (libraryTab) => set((s) => ({ libraryTab, workspace: activatePanel(s.workspace, 'library') })),
-  setDrawerOpen: (drawerOpen) => set({ drawerOpen }),
-  setDrawerTab: (drawerTab) => set((s) => ({ drawerTab, workspace: activatePanel(s.workspace, 'tools') })),
+  setLibraryTab: (libraryTab) => set((state) => {
+    const s = libraryTab === 'sounds' ? state : switchView(state, 'sound');
+    return { ...s, libraryTab, libraryOpen: true, focusTimeline: false, workspace: activatePanel(s.workspace, 'library') };
+  }),
+  setDrawerOpen: (drawerOpen) => set((s) => ({
+    drawerOpen, focusTimeline: false, workspace: drawerOpen ? activatePanel(s.workspace, 'tools') : s.workspace,
+  })),
+  setDrawerTab: (drawerTab) => set((state) => {
+    const s = drawerTab === 'clip' ? state : switchView(state, 'sound');
+    return { ...s, drawerTab, focusTimeline: false, workspace: activatePanel(s.workspace, 'tools') };
+  }),
   setPreviewing: (previewingAssetId) => set({ previewingAssetId }),
   addImporting: (delta) => set((s) => ({ importing: Math.max(0, s.importing + delta) })),
   setExporting: (exporting) => set({ exporting }),
@@ -270,21 +317,19 @@ export const useUIStore = create<UIState>()(persist((set) => ({
     return { ...DEFAULT_PERSISTED, ...settings, workspace: libraryPosition === 'right' ? placePanel(workspace, 'library', 'right') : workspace };
   },
   partialize: (state) => ({
+    ...snapshot(state),
+    workspaceMode: state.workspaceMode,
+    otherView: state.otherView,
     zoom: state.zoom,
-    snapMode: state.snapMode,
     edgeSnap: state.edgeSnap,
-    rulerMode: state.rulerMode,
     startupGuide: state.startupGuide,
     preferredExport: state.preferredExport,
     theme: state.theme,
     accentColor: state.accentColor,
     uiDensity: state.uiDensity,
-    trackHeight: state.trackHeight,
-    workspace: state.workspace,
     instrumentPreviewNotes: state.instrumentPreviewNotes,
     instrumentKeyboard: state.instrumentKeyboard,
     instrumentPreviewGain: state.instrumentPreviewGain,
-    libraryOpen: state.libraryOpen,
     waveformStyle: state.waveformStyle,
     followPlayhead: state.followPlayhead,
     beginnerMode: state.beginnerMode,
@@ -293,8 +338,9 @@ export const useUIStore = create<UIState>()(persist((set) => ({
     exportSampleRate: state.exportSampleRate,
     exportNormalize: state.exportNormalize,
     metronomeVolume: state.metronomeVolume,
-    videoPanelOpen: state.videoPanelOpen,
     videoAspect: state.videoAspect,
+    videoFps: state.videoFps,
+    videoQuality: state.videoQuality,
   }),
   onRehydrateStorage: () => (state) => {
     if (state) state.setWelcomeOpen(state.startupGuide);

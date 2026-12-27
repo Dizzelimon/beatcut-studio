@@ -60,6 +60,17 @@ async function run() {
   }
   await js('document.querySelector(\'button[aria-label="Закрыть настройки"]\').click()');
   report.push('Settings language switch and saved selection · EN, ES, RU OK.');
+  await js(`document.querySelector('[data-mode=edit]').click()`);
+  await waitFor(() => js(`!!document.querySelector('.workspace-cut .bc-monitor') &&
+    document.querySelector('.bc-editor').clientWidth === document.querySelector('.workspace').clientWidth`));
+  await js(`document.querySelector('[data-dock-slot=left] .workspace-close').click()`);
+  await js(`document.querySelector('[data-mode=sound]').click()`);
+  await waitFor(() => js(`!!document.querySelector('.bc-tab-strip') && !!document.querySelector('[data-dock-slot=left]')`));
+  await js(`document.querySelector('[data-mode=edit]').click()`);
+  await waitFor(() => js(`!!document.querySelector('.bc-monitor') && !document.querySelector('[data-dock-slot=left]')`));
+  await js(`document.querySelector('[data-mode=sound]').click()`);
+  await waitFor(() => js(`!!document.querySelector('.bc-tab-strip')`));
+  report.push('Edit and Audio, full-width timeline and independent dock visibility OK.');
   const studio = (method, ...args) => js('window.bcut.studio.' + method + '(...' + JSON.stringify(args) + ')');
   const state = await studio('configure', true, 'auto');
   assert(state.running, 'The local MCP server must start');

@@ -241,27 +241,6 @@ input:focus-visible {
   .instrument-body > aside { overflow: visible; flex-shrink: 0; }
 }
 
-@media (max-width: 1980px) {
-  .bc-desktop-bar .hidden[class*="2xl:inline"] { display: none; }
-}
-@media (max-width: 1660px) {
-  .bc-desktop-bar .hidden[class*="xl:inline"] { display: none; }
-  .bc-desktop-bar select:not(dialog select) { max-width:110px; }
-  .bc-desktop-bar input[type=text] { width:92px; }
-  .bc-desktop-bar button:not(dialog button,[title="Быстрый старт и шаблоны"]) { padding-inline:7px; }
-}
-@media (max-width: 1230px) {
-  .bc-desktop-bar { gap:3px; padding-inline:5px; }
-  .bc-desktop-bar>div { gap:3px; }
-  .bc-desktop-bar button:not(dialog button,[title="Быстрый старт и шаблоны"]) { padding-inline:5px; }
-  .bc-desktop-bar select:not(dialog select) { max-width:77px; }
-  .bc-desktop-bar summary>span { display:none; }
-  .bc-desktop-bar input[type=text] { width:76px; }
-  .bc-desktop-bar div[title^="Общая громкость"] > div { width:48px; }
-}
-@media (min-width: 1350px) {
-  .bc-desktop-bar button[aria-label=AutoComposer] span.hidden { display:inline; }
-}
 .bc-editor { container-type:inline-size }
 .bc-tools { overflow-x:auto; scrollbar-width:thin; white-space:nowrap }
 .bc-tools > div { flex-shrink:0 }
@@ -269,7 +248,7 @@ input:focus-visible {
   .bc-tools > div:first-child > button > span.hidden, .bc-tools > div:first-child > span.hidden { display:none }
 }
 @container (max-width:1080px) {
-  .bc-tools > div:last-child > button.hidden, .bc-tools label > span { display:none }
+  .bc-tools label > span { display:none }
 }
 @container (max-width:870px) {
   .bc-tools > div:first-child > button > span { display:none }
@@ -277,3 +256,146 @@ input:focus-visible {
   .bc-tools > div {gap:3px}
   .bc-tools input[type=range] {width:66px}
 }
+
+/* Keep file actions, workspace selection and transport separate at laptop widths. */
+.bc-desktop-bar, .bc-file, .bc-actions, .bc-modes, .bc-transport, .bc-popup-button {
+  display:flex; align-items:center; gap:5px;
+}
+.bc-desktop-bar {
+  flex:none; height:54px; padding:0 12px; justify-content:space-between;
+  border-bottom:1px solid rgb(var(--bc-line)); background:rgb(var(--bc-panel));
+  font-size:12px;
+}
+.bc-transport,.bc-modes {
+  padding:3px; border-radius:10px; background:rgb(var(--bc-bg)); gap:2px;
+}
+.bc-desktop-bar :is(.bc-file,.bc-actions,.bc-transport,.bc-modes) > button,
+.bc-popup-button,.workspace-close,.bc-monitor-controls button {
+  display:inline-flex; align-items:center; justify-content:center; gap:6px;
+  height:31px; padding-inline:8px; border-radius:7px; color:rgb(var(--bc-ink) / .86);
+  background:transparent; white-space:nowrap; font-size:12px; font-weight:550;
+}
+.bc-desktop-bar :is(.bc-file,.bc-actions,.bc-transport,.bc-modes) > button:hover,
+.bc-popup-button:is(:hover,[aria-expanded=true]),.workspace-close:hover,.bc-monitor-controls button:hover {
+  background:rgb(var(--bc-line)); color:rgb(var(--bc-ink));
+}
+.bc-desktop-bar .bc-modes > button[data-mode] { padding-inline:14px }
+.bc-desktop-bar .bc-modes > button[aria-pressed=true] {
+  background:rgb(var(--bc-accent) / .22); box-shadow:inset 0 0 0 1px rgb(var(--bc-accent) / .38);
+  color:rgb(var(--bc-ink));
+}
+.bc-modes [aria-pressed=true] svg { color:rgb(var(--bc-accent)) }
+.bc-desktop-bar .bc-actions > button.bc-export,.bc-desktop-bar .bc-transport > button.bg-accent {
+  color:white; background:rgb(var(--bc-accent));
+}
+.bc-desktop-bar .bc-actions > button.bc-export { padding-inline:13px; font-weight:650 }
+.bc-desktop-bar .bc-actions > button.bc-export:hover { background:rgb(var(--bc-accent) / .83) }
+.bc-file input { width:clamp(106px,10vw,200px); font-size:13px; border-color:transparent; background:transparent }
+.bc-file input:hover { border-color:rgb(var(--bc-line)) }
+.bc-actions > button:not(.bc-popup-button) span { display:none }
+.bc-popup {
+  display:none; position:fixed; margin:0; inset:auto; padding:5px; width:max-content;
+  max-height:calc(100vh - 12px); min-width:178px; max-width:min(315px,90vw);
+  border:1px solid rgb(var(--bc-line)); border-radius:10px; background:rgb(var(--bc-panel2));
+  color:rgb(var(--bc-ink)); box-shadow:0 12px 36px #0006; font-size:12px;
+  pointer-events:auto; white-space:normal;
+}
+.bc-popup:popover-open { display:flex; flex-direction:column; gap:2px }
+.bc-popup > button {
+  display:flex; flex-shrink:0; align-items:center; gap:10px; padding:8px 10px; font-size:12px;
+  border-radius:6px; text-align:left; font-weight:500; justify-content:flex-start; color:inherit;
+}
+.bc-popup > button:disabled { opacity:.42 }
+.bc-popup > button:enabled:hover { background:rgb(var(--bc-accent) / .19) }
+.bc-popup > button[aria-pressed=true] svg { color:rgb(var(--bc-accent)) }
+.bc-popup kbd { margin-left:auto; padding-left:15px; font-size:11px; color:rgb(var(--bc-mute)) }
+.bc-popup hr { margin:3px; border-color:rgb(var(--bc-line)) }
+@media (max-width:1350px) {
+  .bc-wide { display:none }
+  .bc-desktop-bar { padding-inline:7px }
+  .bc-actions,.bc-file { gap:2px }
+  .bc-desktop-bar .bc-modes > button[data-mode] { padding-inline:9px }
+}
+@media (max-width:1160px) {
+  .bc-desktop-bar :is(.bc-file,.bc-actions,.bc-transport,.bc-modes) > button { padding-inline:6px }
+  .bc-actions > div[title] > div { width:50px }
+  .bc-file input { width:88px }
+}
+@media (max-width:1020px) {
+  .bc-desktop-bar { height:auto; flex-wrap:wrap; padding-block:5px }
+}
+.workspace-cut { grid-template-areas:"left top right" "main main main" "bottom bottom bottom" }
+.workspace[data-focus=true] :is(.workspace-slot,.workspace-panel) { display:none }
+.workspace-titlebar { background:rgb(var(--bc-panel)); padding:0 6px; border-block:0 }
+.workspace-tab[aria-pressed=true] { background:transparent; font-weight:650 }
+.workspace-tab svg { color:rgb(var(--bc-mute)) }
+.workspace-close { margin-left:auto; height:24px; padding-inline:5px; color:rgb(var(--bc-mute)) }
+.bc-tab-strip {
+  display:flex; flex:1; align-items:center; gap:4px; min-width:0; container-type:inline-size;
+}
+.bc-tab-strip > button { flex-shrink:0; height:28px }
+.bc-tab-strip > .bc-tool-tab {
+  display:inline-flex; gap:6px; align-items:center; padding:0 10px; font-size:12px;
+  white-space:nowrap; color:rgb(var(--bc-mute)); border-bottom:2px solid transparent;
+}
+.bc-tab-strip > .bc-tool-tab[aria-pressed=true],.bc-tab-strip > .bc-tool-tab:hover {
+  color:rgb(var(--bc-ink)); border-color:rgb(var(--bc-accent));
+}
+@container (max-width:620px) {
+  .bc-tab-strip > .bc-tool-tab { padding-inline:5px }
+  .bc-tab-strip > .bc-tool-tab span { display:none }
+}
+.bc-monitor { display:flex; flex-direction:column; min-height:0; background:#0e0e12 }
+.bc-monitor:fullscreen { width:100%; height:100%; background:black }
+.bc-screen {
+  flex:1; min-height:0; display:grid; place-items:center; container-type:size;
+  grid-template:100% / 100%; margin:8px; overflow:hidden;
+}
+.bc-monitor-empty {
+  display:flex; height:100%; flex-direction:column; align-items:center; justify-content:center; gap:10px;
+  color:#9999ac; font-size:12px; text-align:center;
+}
+.bc-monitor-controls {
+  display:flex; align-items:center; gap:5px; padding:1px 8px; font-size:11px;
+  background:rgb(var(--bc-panel)); color:rgb(var(--bc-mute));
+}
+.bc-monitor-controls span { margin-right:auto; font-variant-numeric:tabular-nums }
+.bc-inspector,.bc-side-clip { height:100%; overflow:auto; padding:12px; font-size:12px; flex:none }
+.bc-inspector { height:auto }
+.workspace-content > .bc-inspector { height:100% }
+.bc-clip-video,.bc-format { display:grid; gap:12px; min-width:0 }
+.bc-inspector > * + * { margin-top:14px; border-top:1px solid rgb(var(--bc-line)); padding-top:12px }
+.bc-inspector select {
+  flex:1; min-width:0; padding:6px; background:rgb(var(--bc-panel2)); color:rgb(var(--bc-ink));
+  border:1px solid rgb(var(--bc-line)); border-radius:6px; font-size:12px;
+}
+.bc-clip-video label:has([type=checkbox]) { display:flex; align-items:center; gap:6px; cursor:pointer }
+.bc-clip-video input { accent-color:rgb(var(--bc-accent)) }
+.bc-inspector :disabled:not(fieldset) { opacity:.6; cursor:default }
+.bc-format button,.bc-beatcut {
+  flex:1; display:flex; align-items:center; justify-content:center; gap:6px;
+  background:rgb(var(--bc-panel2)); border-radius:6px; padding:7px 2px; font-size:11px;
+}
+.bc-format button i { display:block; height:12px; border-radius:2px; border:1px solid currentColor }
+.bc-format button[aria-pressed=true],.bc-beatcut {
+  background:rgb(var(--bc-accent) / .15); box-shadow:inset 0 0 0 1px rgb(var(--bc-accent) / .45);
+}
+.bc-beatcut { font-size:12px; font-weight:600 }
+.bc-inspector button:hover { background:rgb(var(--bc-accent) / .24) }
+.bc-inspector .bc-side-clip { height:auto; padding:8px 0 0 }
+.bc-side-clip { min-width:0 }
+.bc-side-clip > .grid { grid-template-columns:minmax(0,1fr) }
+.bc-side-clip input { min-width:0 }
+.bc-desktop-bar .bc-file > button.bc-home { padding:0 }
+@media (min-width:1161px) { .bc-desktop-bar .bc-file input { width:clamp(130px,11vw,210px) } }
+.font-mono { font-family:'JetBrains Mono', Consolas, 'DejaVu Sans Mono', 'Segoe UI', system-ui, monospace; font-variant-numeric:tabular-nums }
+[data-workspace-panel=library] { container-type:inline-size }
+@container (max-width:340px) {
+  .bc-library-tabs button > span:first-child { display:none }
+}
+@container (max-width:235px) {
+  .bc-library-tabs { grid-template-columns:1fr 1fr }
+}
+.bc-track-heading:not(:hover):not(:focus-within) > div:first-child button:not(:first-child) { opacity:0 }
+.bc-track-heading > div:first-child button { transition:opacity .12s }
+.workspace[data-space=edit] .bc-track-heading { padding-block:5px }

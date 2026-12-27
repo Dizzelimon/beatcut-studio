@@ -1,7 +1,10 @@
+import { Popup } from '../common/Popup';
+import { t, useLanguage } from '../../i18n';
 import { SongSections } from "./SongSections";
 import { insertRecordedSound, RECORDED_SOUND_DRAG } from '../../services/recordedSoundService';
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import {
+  Ellipsis,
   ArrowDown,
   ArrowUp,
   CheckSquare,
@@ -118,6 +121,7 @@ export function Timeline() {
   const loop = useTransportStore((s) => s.loop);
 
   const zoom = useUIStore((s) => s.zoom);
+  useLanguage();
   const snapMode = useUIStore((s) => s.snapMode);
   const rulerMode = useUIStore((s) => s.rulerMode);
   const trackHeight = useUIStore((s) => s.trackHeight);
@@ -691,6 +695,8 @@ export function Timeline() {
   };
 
   const singleSelectedId = selectedClipIds.length === 1 ? selectedClipIds[0] : null;
+  const canTrimAudio = singleSelectedId && !project.tracks.some(track =>
+    track.clips.some(c => c.id === singleSelectedId && c.video));
   const totalClipsCount = project.tracks.reduce((sum, t) => sum + t.clips.length, 0);
 
   return (
@@ -704,7 +710,7 @@ export function Timeline() {
             onClick={() => setTool('select')}
           >
             <MousePointer2 size={14} />
-            <span>Выбор</span>
+            <span>{t('Выбор')}</span>
           </IconButton>
           <IconButton
             tip="Ножницы — кликни по клипу, чтобы разрезать (B)"
@@ -713,29 +719,8 @@ export function Timeline() {
             onClick={() => setTool('scissors')}
           >
             <Scissors size={14} />
-            <span>Ножницы</span>
+            <span>{t('Ножницы')}</span>
           </IconButton>
-          <IconButton
-            tip="Разрезать клипы по ползунку (S)"
-            className="h-8 px-2.5 text-xs"
-            onClick={splitAtPlayhead}
-          >
-            <Scissors size={13} className="text-accent" />
-            <span className="hidden lg:inline">Разрезать (S)</span>
-          </IconButton>
-
-          {totalClipsCount > 0 && (
-            <IconButton
-              tip="Выделить все клипы (Ctrl+A) или обведи рамкой мышкой"
-              active={selectedClipIds.length === totalClipsCount && totalClipsCount > 0}
-              className="h-8 px-2 text-xs"
-              onClick={selectAllClips}
-            >
-              <CheckSquare size={14} />
-              <span className="hidden md:inline">Выделить всё</span>
-            </IconButton>
-          )}
-
           <div className="mx-1 h-5 w-px bg-line" />
 
           <button
@@ -752,18 +737,18 @@ export function Timeline() {
             title="Шаг магнитной сетки"
             className="flex items-center gap-1.5 rounded-lg bg-panel2 px-2 py-1 text-xs"
           >
-            <span className="hidden text-mute md:inline">Ритм:</span>
+            <span className="hidden text-mute md:inline">{t('Ритм:')}</span>
             <select
               aria-label="Шаг магнитной сетки"
               value={snapMode}
               onChange={(e) => setSnapMode(e.target.value as SnapMode)}
               className="bg-transparent font-medium text-ink outline-none"
             >
-              <option value="off" className="bg-panel">Выкл</option>
-              <option value="bar" className="bg-panel">1 такт</option>
-              <option value="quarter" className="bg-panel">Доля</option>
-              <option value="eighth" className="bg-panel">½ доли</option>
-              <option value="sixteenth" className="bg-panel">¼ доли</option>
+              <option value="off" className="bg-panel">{t('Выкл')}</option>
+              <option value="bar" className="bg-panel">{t('1 такт')}</option>
+              <option value="quarter" className="bg-panel">{t('Доля')}</option>
+              <option value="eighth" className="bg-panel">{t('½ доли')}</option>
+              <option value="sixteenth" className="bg-panel">{t('¼ доли')}</option>
             </select>
           </label>
 
@@ -783,14 +768,14 @@ export function Timeline() {
               >
                 <Copy size={14} />
               </IconButton>
-              {singleSelectedId && (
+              {canTrimAudio && (
                 <IconButton
                   tip="Убрать тишину по краям клипа"
                   className="h-8 px-2.5 text-xs"
                   onClick={() => trimSilenceOnClip(singleSelectedId)}
                 >
                   <Wand2 size={14} className="text-track-sfx" />
-                  <span className="hidden lg:inline">Убрать паузы</span>
+                  <span className="hidden lg:inline">{t('Убрать паузы')}</span>
                 </IconButton>
               )}
               <IconButton
@@ -805,35 +790,6 @@ export function Timeline() {
         </div>
 
         <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => {
-              const beat = snapBeat(useTransportStore.getState().positionBeat, snapMode, beatsPerBar);
-              const preset = MARKER_PRESETS[markers.length % MARKER_PRESETS.length];
-              setMarkers((prev) => [...prev, { id: `${Date.now()}_${prev.length}`, beat, label: preset.label, color: preset.color }]);
-              toast.info(`Маркер «${preset.label}» поставлен (клик — переход, ПКМ — удалить).`);
-            }}
-            title="Поставить маркер секции (Интро/Куплет/Дроп) на позиции ползунка"
-            className="hidden items-center gap-1 rounded-lg bg-panel2 px-2 py-1 text-[11px] font-semibold text-mute hover:bg-line hover:text-ink lg:inline-flex"
-          >
-            <Flag size={11} className="text-amber-400" /> Маркер
-          </button>
-          <button
-            type="button"
-            onClick={() => setTrackHeight(trackHeight <= 64 ? 82 : trackHeight <= 82 ? 104 : 64)}
-            title="Переключить высоту дорожек (Компакт / Стандарт / Крупно)"
-            className="hidden rounded-lg bg-panel2 px-2 py-1 text-[11px] font-semibold text-mute hover:bg-line hover:text-ink xl:inline-flex"
-          >
-            {trackHeight <= 64 ? 'Компакт' : trackHeight <= 82 ? 'Стандарт' : 'Крупно'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setExtraBeats((prev) => Math.min(4096, prev + beatsPerBar * 16))}
-            title="Добавить ещё 16 тактов на таймлайн"
-            className="hidden rounded-lg bg-panel2 px-2 py-1 text-[11px] font-semibold text-mute hover:bg-line hover:text-ink xl:inline-flex"
-          >
-            +16 такт.
-          </button>
           <IconButton tip="Отдалить таймлайн" className="h-7 w-7 px-0" onClick={() => setZoom(zoom * 0.8)}>
             <ZoomOut size={14} />
           </IconButton>
@@ -850,6 +806,56 @@ export function Timeline() {
           <IconButton tip="Приблизить таймлайн" className="h-7 w-7 px-0" onClick={() => setZoom(zoom * 1.25)}>
             <ZoomIn size={14} />
           </IconButton>
+          <Popup end title={t('Меню таймлайна')} trigger={<Ellipsis size={16}/>}>
+            <IconButton
+              tip="Разрезать клипы по ползунку (S)"
+              className="h-8 px-2.5 text-xs"
+              onClick={splitAtPlayhead}
+            >
+              <Scissors size={13} className="text-accent" />
+              <span>{t('Разрезать (S)')}</span>
+            </IconButton>
+
+            {totalClipsCount > 0 && (
+              <IconButton
+                tip="Выделить все клипы (Ctrl+A) или обведи рамкой мышкой"
+                active={selectedClipIds.length === totalClipsCount && totalClipsCount > 0}
+                className="h-8 px-2 text-xs"
+                onClick={selectAllClips}
+              >
+                <CheckSquare size={14} />
+                <span>{t('Выделить всё')}</span>
+              </IconButton>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                const beat = snapBeat(useTransportStore.getState().positionBeat, snapMode, beatsPerBar);
+                const preset = MARKER_PRESETS[markers.length % MARKER_PRESETS.length];
+                setMarkers((prev) => [...prev, { id: `${Date.now()}_${prev.length}`, beat, label: preset.label, color: preset.color }]);
+                toast.info(`Маркер «${preset.label}» поставлен (клик — переход, ПКМ — удалить).`);
+              }}
+              title="Поставить маркер секции (Интро/Куплет/Дроп) на позиции ползунка"
+
+            >
+              <Flag size={11} className="text-amber-400" /> Маркер
+            </button>
+            <button
+              type="button"
+              onClick={() => setTrackHeight(trackHeight <= 64 ? 82 : trackHeight <= 82 ? 104 : 64)}
+              title="Переключить высоту дорожек (Компакт / Стандарт / Крупно)"
+            >
+              {t("Высота дорожек")} · {trackHeight <= 64 ? 'Компакт' : trackHeight <= 82 ? 'Стандарт' : 'Крупно'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setExtraBeats((prev) => Math.min(4096, prev + beatsPerBar * 16))}
+              title="Добавить ещё 16 тактов на таймлайн"
+            >
+              +16 такт.
+            </button>
+          </Popup>
         </div>
       </div>
 
@@ -862,7 +868,7 @@ export function Timeline() {
               style={{ width: HEADER_WIDTH }}
               className="sticky left-0 z-50 flex shrink-0 items-center justify-between border-r border-line bg-panel px-3 text-xs font-semibold text-mute"
             >
-              <span>Дорожки ({project.tracks.length})</span>
+              <span>{t("Дорожки")} ({project.tracks.length})</span>
               <div className="relative">
                 <button
                   type="button"
@@ -871,7 +877,7 @@ export function Timeline() {
                   className="flex items-center gap-1 rounded-md bg-panel2 px-2 py-1 text-xs font-semibold text-ink hover:bg-accent hover:text-white"
                 >
                   <Plus size={13} />
-                  <span>Добавить</span>
+                  <span>{t('Добавить')}</span>
                 </button>
                 {addMenuOpen && (
                   <div className="absolute left-0 top-8 z-[60] w-48 rounded-xl border border-line bg-panel2 p-1.5 shadow-clip">
@@ -983,7 +989,7 @@ export function Timeline() {
                     style={{ height: trackHeight }}
                     onClick={() => setSelectedTrack(track.id)}
                     className={[
-                      'flex flex-col justify-between border-b border-r border-line px-2.5 py-2 transition-colors',
+                      'bc-track-heading flex flex-col justify-between border-b border-r border-line px-2.5 py-2 transition-colors',
                       isSelectedTrack ? 'bg-panel2' : 'bg-panel',
                     ].join(' ')}
                   >

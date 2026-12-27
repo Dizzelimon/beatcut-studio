@@ -48,6 +48,7 @@ export interface ClipVideoSettings {
   fit?: 'contain' | 'cover';
   pulseToBeat?: boolean;
   zoom?: number;
+  endZoom?: number;
 }
 
 export type TrackBusGroup = 'master' | 'drums' | 'bass' | 'vocal' | 'synth';

@@ -1,3 +1,4 @@
+import { zoomAt } from '../shared/videoMotion';
 import type { Project } from '@shared/types/project';
 import type { VideoExportSegment } from '@shared/types/ipc';
 export function videoSegments(project: Project, from = 0, duration = Infinity): VideoExportSegment[] {
@@ -22,7 +23,10 @@ export function videoSegments(project: Project, from = 0, duration = Infinity): 
         filter: c.video?.filter ?? 'none',
         fit: c.video?.fit ?? 'contain',
         opacity: c.video?.opacity ?? 1,
-        zoom: c.video?.zoom ?? 1,
+        zoom: zoomAt(c.video, (left - start) / (c.durationBeats * seconds)),
+        ...(c.video?.endZoom != null ? {
+          endZoom: zoomAt(c.video, (right - start) / (c.durationBeats * seconds)),
+        } : {}),
         ...(c.video?.pulseToBeat ? { pulseSeconds: seconds, phaseSeconds: left } : {}),
       });
     }

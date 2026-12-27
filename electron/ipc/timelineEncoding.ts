@@ -1,3 +1,4 @@
+import { videoSize } from '../../src/shared/videoMotion';
 import { spawn } from 'node:child_process';
 import type { ExportVideoOptions, VideoExportSegment } from '../../src/shared/types/ipc';
 import type { VideoFilterPreset } from '../../src/shared/types/project';
@@ -21,12 +22,6 @@ function ffmpegVideoFilter(filter: VideoFilterPreset): string {
   }
 }
 
-function aspectDimensions(aspect: ExportVideoOptions['aspect']): { width: number; height: number } {
-  if (aspect === '9:16') return { width: 720, height: 1280 };
-  if (aspect === '1:1') return { width: 1080, height: 1080 };
-  return { width: 1280, height: 720 };
-}
-
 export function timelineGraph(
   segments: VideoExportSegment[],
   width: number,
@@ -40,13 +35,16 @@ export function timelineGraph(
   const parts = segments.filter((s) => s.durationSeconds > 0 && s.opacity > 0);
   parts.forEach((s, i) => {
     if (
-      ![s.startSeconds, s.durationSeconds, s.offsetSeconds, s.playbackRate, s.zoom, s.opacity].every(
+      ![s.startSeconds, s.durationSeconds, s.offsetSeconds, s.playbackRate, s.zoom, s.endZoom ?? s.zoom, s.opacity].every(
         Number.isFinite,
       )
     )
       throw Error('Проверь параметры клипа');
     const rate = Math.min(4, Math.max(0.25, s.playbackRate));
     const zoom = Math.min(2, Math.max(1, s.zoom));
+    const endZoom = Math.min(2, Math.max(1, s.endZoom ?? zoom));
+    const factor = zoom === endZoom ? String(zoom)
+      : `(${zoom}+(${endZoom}-${zoom})*min(1,t/${s.durationSeconds.toFixed(7)}))`;
     const start = Math.max(0, s.startSeconds).toFixed(5);
     const end = (s.startSeconds + s.durationSeconds).toFixed(5);
     args.push(
@@ -69,8 +67,8 @@ export function timelineGraph(
         ? `*(1+0.055*exp(-12*mod(t+${Number(s.phaseSeconds).toFixed(5)},${beat.toFixed(6)})))`
         : '';
     const scale =
-      zoom > 1 || pulse
-        ? `,scale=w='2*ceil(iw*${zoom}${pulse}/2)':h='2*ceil(ih*${zoom}${pulse}/2)':eval=frame,crop=${width}:${height}`
+      zoom > 1 || endZoom > 1 || pulse
+        ? `,scale=w='2*ceil(iw*${factor}${pulse}/2)':h='2*ceil(ih*${factor}${pulse}/2)':eval=frame,crop=${width}:${height}`
         : '';
     const alpha = s.opacity < 1 ? `,format=yuva420p,colorchannelmixer=aa=${s.opacity.toFixed(4)}` : '';
     filters.push(
@@ -87,8 +85,9 @@ export async function encodeMp4(
   wavPath: string,
   outputPath: string,
 ): Promise<void> {
-  const { width, height } = aspectDimensions(options.aspect);
-  const graph = timelineGraph(options.segments, width, height, 30, options.totalDurationSeconds);
+  const { width, height } = videoSize(options.aspect, options.quality);
+  const fps = options.fps === 24 || options.fps === 25 || options.fps === 60 ? options.fps : 30;
+  const graph = timelineGraph(options.segments, width, height, fps, options.totalDurationSeconds);
   const args = [
     '-nostdin',
     '-hide_banner',

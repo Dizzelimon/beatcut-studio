@@ -107,9 +107,12 @@ export interface VideoExportSegment {
   fit: 'contain' | 'cover';
   opacity: number;
   zoom: number;
+  endZoom?: number;
 }
 
 export interface ExportVideoOptions {
+  fps?: 24 | 25 | 30 | 60;
+  quality?: 720 | 1080;
   audioWav: Uint8Array;
   suggestedName: string;
   aspect: '16:9' | '9:16' | '1:1';

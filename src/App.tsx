@@ -9,7 +9,6 @@ import { Upload } from 'lucide-react';
 import { TopBar } from './components/TopBar/TopBar';
 import { Workspace } from './components/Workspace/Workspace';
 import { Timeline } from './components/Timeline/Timeline';
-import { BeginnerChecklist } from './components/Start/BeginnerChecklist';
 import { Toasts } from './components/common/Toasts';
 import { initAudioRuntime } from './services/audioRuntime';
 import { importFiles } from './services/mediaService';
@@ -95,6 +94,7 @@ export default function App() {
           void importFiles(e.dataTransfer.files).then((assets) => {
             if (!assets.length) return;
             useUIStore.getState().setLibraryTab('sounds');
+            useUIStore.getState().setSoundView('project');
             useUIStore.getState().setWelcomeOpen(false);
             if (assets.some((a) => a.sourceKind === 'video')) {
               useUIStore.getState().setVideoPanelOpen(true);
@@ -107,7 +107,6 @@ export default function App() {
       <Workspace welcome={welcomeOpen}>
         {welcomeOpen ? <WelcomePanel /> : <Timeline />}
       </Workspace>
-      <BeginnerChecklist />
       <Toasts />
       <ComposerHost />
       <Guard />

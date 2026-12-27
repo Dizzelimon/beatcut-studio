@@ -1,3 +1,5 @@
+import { BeginnerChecklist } from '../Start/BeginnerChecklist';
+import { t, useLanguage } from '../../i18n';
 import { useState, type ReactNode } from 'react';
 import { SoundPacksPanel } from './SoundPacksPanel';
 import { BeatCatalogPanel } from './BeatCatalogPanel';
@@ -32,7 +34,10 @@ function formatDuration(sec: number): string {
 }
 
 export function LibraryPanel() {
-  const [soundView, setSoundView] = useState<'project' | 'packs'>('packs');
+  useLanguage();
+  const edit = useUIStore(s => s.workspaceMode === 'edit');
+  const soundView = useUIStore(s => s.soundView);
+  const setSoundView = useUIStore(s => s.setSoundView);
   const [search, setSearch] = useState('');
   const project = useProjectStore((s) => s.project);
   const removeAsset = useProjectStore((s) => s.removeAsset);
@@ -62,11 +67,11 @@ export function LibraryPanel() {
   ];
 
   return (
-    <aside className="flex h-full min-w-0 flex-col border-r border-line bg-panel">
-      <div className="grid grid-cols-4 gap-1 border-b border-line p-2">
+    <aside className="flex h-full min-w-0 flex-col overflow-auto border-r border-line bg-panel">
+      {!edit && <div className="bc-library-tabs grid grid-cols-4 gap-1 border-b border-line p-2">
         {tabs.map((tab) => (
           <button
-            key={tab.id}
+            title={t(tab.label)} key={tab.id}
             type="button"
             onClick={() => setLibraryTab(tab.id)}
             className={[
@@ -75,10 +80,10 @@ export function LibraryPanel() {
             ].join(' ')}
           >
             <span className="hidden xl:inline">{tab.icon}</span>
-            <span>{tab.label}</span>
+            <span className="truncate">{t(tab.label)}</span>
           </button>
         ))}
-      </div>
+      </div>}
 
       {libraryTab === 'beats' && <BeatCatalogPanel />}
 
@@ -90,32 +95,32 @@ export function LibraryPanel() {
             className="mb-3 flex w-full items-center justify-center gap-2 rounded-xl2 border border-dashed border-accent/70 bg-accent/10 py-3 text-sm font-semibold text-ink transition-colors hover:bg-accent/20"
           >
             <Upload size={16} className="text-accent" />
-            <span>{importing > 0 ? `Загружаю (${importing})...` : 'Добавить свои файлы'}</span>
+            <span>{importing > 0 ? `Загружаю (${importing})...` : t(edit ? 'Импорт файлов' : 'Добавить свои файлы')}</span>
           </button>
 
-          <div className="mb-3 grid shrink-0 grid-cols-2 gap-1">
+          {!edit && <div className="mb-3 grid shrink-0 grid-cols-2 gap-1">
             {([['packs', 'Пакеты'], ['project', 'В проекте']] as const).map(([value, label]) => (
               <button key={value} type="button" aria-pressed={soundView === value} onClick={() => setSoundView(value)}
                 className={`rounded-lg py-2 text-xs font-semibold ${soundView === value ? 'bg-accent text-white' : 'bg-panel2 hover:bg-line'}`}>
-                {label}
+                {t(label)}
               </button>
             ))}
-          </div>
+          </div>}
           {soundView === 'packs' ? <SoundPacksPanel /> : <>
-          <button
+          {!edit && <button
             type="button"
             onClick={() => void loadStarterPack()}
             className="mb-3 flex w-full items-center justify-center gap-2 rounded-xl2 border border-accent/40 bg-accent/20 px-2 py-2.5 text-xs font-semibold text-ink hover:bg-accent/40"
           >
             <Sparkles size={15} className="shrink-0 text-accent" />
             Загрузить стартовый набор звуков
-          </button>
+          </button>}
 
           {project.assets.length > 5 && (
             <input
               type="search"
               aria-label="Поиск звуков"
-              placeholder="Найти звук…"
+              placeholder={t("Найти файл…")}
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               className="mb-2 w-full rounded-lg border border-line bg-bg px-2.5 py-1.5 text-xs"
@@ -128,11 +133,7 @@ export function LibraryPanel() {
           <div className="scroll-smooth-area flex-1 space-y-2 overflow-y-auto pr-1">
             {project.assets.length === 0 ? (
               <div className="rounded-xl2 bg-bg p-4 text-center text-xs leading-relaxed text-mute">
-                Перетащи сюда голосовые записи, музыку или видео (mp4, webm, wav, mp3).
-                <br />
-                <span className="mt-1 inline-block text-ink/80">
-                  Из видео программа сама вырежет звук!
-                </span>
+                {t('Перетащи сюда видео или звук, затем добавь файл на дорожку кнопкой «+».')}
               </div>
             ) : (
               project.assets.filter((asset) => project.assets.length <= 5 || asset.name.toLowerCase().includes(search.trim().toLowerCase())).map((asset) => {
@@ -356,6 +357,7 @@ export function LibraryPanel() {
           </button>
         </div>
       )}
+      <BeginnerChecklist/>
     </aside>
   );
 }

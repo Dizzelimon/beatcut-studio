@@ -4,6 +4,10 @@
 
 BeatCut Studio es un editor local para Windows 10 y 11 (x64). Crea ritmos, remezcla grabaciones y arregla voces con sonidos CC0, instrumentos sintetizados o tus propios archivos de audio y vídeo.
 
+**Montaje (Alt+1)** muestra los medios, la vista previa por capas y las propiedades sobre la línea de tiempo. Selecciona un clip para ajustar la opacidad y animar el zoom. Revisa fotograma a fotograma y elige el formato, la resolución y los fps para exportar a MP4.
+
+**Audio (Alt+2)** recupera la biblioteca, la cuadrícula musical y las herramientas. Pulsa BPM para ajustar el tempo, la tonalidad y el metrónomo. Arrastra los paneles por el título. La flecha junto al selector permite bloquear o restablecer cada diseño. **F6** oculta y muestra los paneles.
+
 [Versiones de Windows](https://github.com/Dizzelimon/beatcut-studio/releases) · [Android 6.1.0](https://github.com/Dizzelimon/beatcut-studio/releases/tag/mobile-v6.1.0) · [Código de Android](mobile/)
 
 Elige **Setup** para instalar o **Portable** para ejecutar desde una carpeta. Las versiones de Windows no tienen firma digital. Esta guía describe el código de escritorio de la rama main. Las descargas anteriores pueden carecer de estas funciones.

@@ -143,7 +143,7 @@ module.exports=async function checkQuad({call,edit,confirm,dialog,work,report,pr
     for(let i=0;i<rate;i++)power+=wav.readInt16LE(44+4*(Math.floor(bar*rate*1.875)+i))**2;
     assert(Math.sqrt(power/rate)>100,'Silent demo bar '+bar);
   }
-  await js(`[...document.querySelectorAll('[data-workspace-panel="tools"] button')].find(b=>b.textContent.trim()==='Микшер и EQ').click()`);
+  await js(`[...document.querySelectorAll('.bc-tab-strip button')].find(b=>b.textContent.trim()==='Микшер и EQ').click()`);
   await waitFor(()=>js(`!!document.querySelector('details[data-track-dsp] > summary')`));
   await js(`document.querySelector('details[data-track-dsp] > summary').click()`);
   await waitFor(()=>js(`!!document.querySelector('select[aria-label="DSP"]')`));

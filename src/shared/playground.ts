@@ -326,11 +326,12 @@ export const tools: Tool[] = [
   ),
   edit(
     'video_clip',
-    'Adjust the picture of one video clip.',
+    'Adjust a video clip. Set endZoom for a linear zoom from zoom to endZoom.',
     {
       clipId: id,
       enabled: flag,
       zoom: num(1, 2),
+      endZoom: num(1, 2),
       filter: pick('none', 'bw', 'warm', 'cool', 'contrast', 'vivid', 'vignette'),
       fit: pick('cover', 'contain'),
       pulseToBeat: flag,

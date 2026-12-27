@@ -55,6 +55,7 @@ test(
         offsetSeconds: 1,
         startSeconds: 1,
         zoom: 1.2,
+        endZoom: 1.05,
         pulseSeconds: 0.5,
         phaseSeconds: 1,
         filter: 'vivid' as const,

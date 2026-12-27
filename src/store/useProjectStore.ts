@@ -1,3 +1,4 @@
+import { zoomAt } from '../shared/videoMotion';
 import {normalizedFX} from '../shared/nativeFX';
 import {checkGame} from '../shared/gameAudio';
 import {busNames,busPath} from '../shared/mixer';
@@ -545,7 +546,7 @@ export const createProjectStore = (isolated = false) => create<ProjectState>((se
 
     updateClip: (clipId, patch) =>
       mutate((p) => mapClips(p, (c) => (c.id === clipId ? sanitizeClip({ ...c, ...patch }, p.bpm) : c)),
-        patch.loop === undefined && patch.enjoykinData === undefined && patch.video === undefined
+        patch.loop === undefined && patch.enjoykinData === undefined && (patch.video === undefined || pointerId !== undefined)
           ? `clip-property:${clipId}:${Object.keys(patch).sort().join(',')}` : undefined),
 
     replaceClipAsset: (clipId, newAssetId, newName, resetOffset = true) =>
@@ -647,8 +648,10 @@ export const createProjectStore = (isolated = false) => create<ProjectState>((se
         if (unit > 0.001) rightOffset = clip.offsetSeconds + (consumedSec % unit);
       }
 
+      const midZoom = zoomAt(clip.video, elapsedBeats / clip.durationBeats);
       const left: AudioClip = {
         ...clip,
+        ...(clip.video?.endZoom != null && { video: { ...clip.video, endZoom: midZoom } }),
         durationBeats: elapsedBeats,
         fadeInBeats: Math.min(clip.fadeInBeats, elapsedBeats),
         fadeOutBeats: 0,
@@ -658,6 +661,7 @@ export const createProjectStore = (isolated = false) => create<ProjectState>((se
         ...clip,
         id: createId('clp'),
         startBeat: atBeat,
+        ...(clip.video?.endZoom != null && { video: { ...clip.video, zoom: midZoom } }),
         durationBeats: rightDur,
         offsetSeconds: rightOffset,
         fadeInBeats: Math.max(0, clip.fadeInBeats - elapsedBeats),

@@ -7,6 +7,10 @@ import { registerGeneratedBuffer } from './mediaService';
 export function reverseClip(clipId: string): void {
   const store = useProjectStore.getState();
   const clip = findClipInProject(store.project, clipId)?.clip;
+  if (clip && store.project.assets.some(a => a.id === clip.assetId && a.sourceKind === 'video')) {
+    toast.info('Реверс доступен для отдельных звуковых клипов.');
+    return;
+  }
   const buffer = clip && AudioEngine.instance.getBuffer(clip.assetId);
   if (!clip || !buffer) {
     toast.error('Звук клипа не загружен.');
