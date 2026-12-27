@@ -1,3 +1,4 @@
+import { PlaybackSettings } from './PlaybackSettings';
 import { t, useLanguage, LanguagePicker } from '../../i18n';
 import { Playground } from '../../playground/Panel';
 import { Bot } from 'lucide-react';
@@ -255,6 +256,7 @@ export function SettingsMenu() {
 
         {tab === 'audio' && (
           <div className="grid gap-3 text-xs">
+            <PlaybackSettings />
             <div className="grid grid-cols-2 gap-3">
               <label className="grid gap-1">
                 <span className="text-mute">{t("Частота экспорта")}</span>
@@ -333,10 +335,15 @@ export function SettingsMenu() {
               <p className="text-mute">{t("Потяни панель за название к подсвеченному краю или к заголовку другой панели. Отпусти над таймлайном, чтобы оставить её плавающей.")}</p>
               <select aria-label={t("Готовая раскладка")} value="" className={SELECT} onChange={(event) => {
                 const preset = event.target.value as WorkspacePreset;
-                ui.setWorkspace((value) => ({ ...createWorkspace(preset), locked: value.locked }));
+                ui.openWorkspace(preset === 'edit' ? 'edit' : 'sound');
+                if (preset === 'compose') {
+                  ui.setWorkspace(value => ({ ...createWorkspace(preset), locked: value.locked }));
+                  ui.setDrawerTab('instrument');
+                  ui.setDrawerOpen(true);
+                }
               }}>
                 <option value="" disabled>{t("Выбрать готовую раскладку…")}</option>
-                <option value="studio">{t("Студия")}</option>
+                <option value="studio">{t("Звук")}</option>
                 <option value="edit">{t("Монтаж видео")}</option>
                 <option value="compose">{t("Сочинение музыки")}</option>
               </select>

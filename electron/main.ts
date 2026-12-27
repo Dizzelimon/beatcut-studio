@@ -1,3 +1,4 @@
+import { attachPlayer } from './ipc/player';
 import { registerVersions } from './ipc/versions';
 import { attachStudio } from './playground/link';
 import { app, BrowserWindow, ipcMain, Menu, net, protocol } from 'electron';
@@ -56,6 +57,7 @@ function createWindow(): void {
   });
 
   attachStudio(window, isEditor);
+  attachPlayer(window, isEditor);
   let loaded = false;
   let awaitingClose = false;
   let allowClose = false;

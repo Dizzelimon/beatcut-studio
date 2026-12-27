@@ -134,7 +134,7 @@ module.exports=async function checkProgram({call,edit,confirm,dialog,work,report
   assert.equal(state.tracks[1].sidechains.length,2);
   assert.equal(state.tracks[1].effects[1].branch,'B');
   assert.equal(bass.automation.find(l=>l.param==='parallelMix').points[1].curve,'bezier');
-  await js(`[...document.querySelectorAll('[data-workspace-panel="tools"] button')].find(b=>b.textContent.trim()==='Микшер и EQ').click()`);
+  await js(`[...document.querySelectorAll('.bc-tab-strip button')].find(b=>b.textContent.trim()==='Микшер и EQ').click()`);
   await waitFor(()=>js(`!!document.querySelector('[data-mixer-routing] > summary')`));
   await js(`document.querySelector('[data-mixer-routing]').open=true;document.querySelector('[data-master-mono]').click()`);
   await waitFor(async()=>(await call(0,'mixer',{})).mono);

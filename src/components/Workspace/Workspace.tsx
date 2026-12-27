@@ -1,12 +1,14 @@
-import { Grip, Pin } from 'lucide-react';
+import { t, useLanguage } from '../../i18n';
+import { VideoInspector } from '../VideoPreview/VideoInspector';
+import { Grip, Pin, X } from 'lucide-react';
 import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { clamp } from '@shared/defaults';
 import {
-  AREA_LABELS, DOCK_SIDES, PANEL_IDS, PANEL_NAMES, activatePanel, fitDockPair, fitPanel, placePanel,
+  AREA_LABELS, DOCK_SIDES, PANEL_IDS, PANEL_NAMES, createWorkspace, activatePanel, fitDockPair, fitPanel, placePanel,
   type DockSide, type PanelId, type PanelRect,
 } from '@shared/workspaceLayout';
 import { useUIStore } from '@store/useUIStore';
-import { BottomDrawer } from '../BottomDrawer/BottomDrawer';
+import { BottomDrawer, ToolTabs } from '../BottomDrawer/BottomDrawer';
 import { LibraryPanel } from '../LibraryPanel/LibraryPanel';
 import { VideoPreviewPanel } from '../VideoPreview/VideoPreviewPanel';
 
@@ -25,6 +27,10 @@ function dockAt(x: number, y: number): DockSide | undefined {
 }
 
 export function Workspace({ children, welcome }: { children: ReactNode; welcome: boolean }) {
+  useLanguage();
+  const edit = useUIStore(s => s.workspaceMode === 'edit');
+  const focus = useUIStore(s => s.focusTimeline);
+  const names = edit ? { video: 'Просмотр', library: 'Медиафайлы', tools: 'Свойства' } : PANEL_NAMES;
   const element = useRef<HTMLDivElement>(null);
   const layout = useUIStore((s) => s.workspace);
   const update = useUIStore((s) => s.setWorkspace);
@@ -48,7 +54,13 @@ export function Workspace({ children, welcome }: { children: ReactNode; welcome:
     return () => observer.disconnect();
   }, []);
 
-  const visible = { library, video: video && !welcome, tools: !welcome };
+  useLayoutEffect(() => {
+    gesture.current = null;
+    pending.current = null;
+    setDraft(null);
+  }, [edit, focus, welcome]);
+
+  const visible = { library: library && !welcome, video: video && !welcome, tools: !welcome && (!edit || open) };
   const panelsOn = (side: DockSide) => PANEL_IDS.filter((id) => visible[id] && layout.areas[id] === side);
   const activePanel = (side: DockSide) => {
     const group = panelsOn(side);
@@ -57,14 +69,16 @@ export function Workspace({ children, welcome }: { children: ReactNode; welcome:
   };
   const extent = (side: DockSide) => {
     const panel = activePanel(side);
-    if (!panel) return 0;
-    if (panel === 'tools' && !open && (side === 'top' || side === 'bottom')) return HEADER + 42;
+    if (!panel || focus) return 0;
+    if (panel === 'tools' && !open && (side === 'top' || side === 'bottom')) return HEADER;
     if (draft?.kind === 'dock-size' && draft.side === side) return draft.size;
     if (layout.sizes[side]) return layout.sizes[side];
+    if (edit && side === 'top') return Math.round(size.h * .56);
     return (tab === 'instrument' ? 445 : tab === 'pads' ? 370 : tab === 'mixer' ? 288 : 256) + HEADER;
   };
   const [left, right] = fitDockPair(extent('left'), extent('right'), Math.max(0, size.w - 390));
-  const [top, bottom] = fitDockPair(extent('top'), extent('bottom'), Math.max(0, size.h - 125));
+  const timelineMin = edit ? 216 : 170;
+  const [top, bottom] = fitDockPair(extent('top'), extent('bottom'), Math.max(0, size.h - timelineMin));
   const rendered = { left, right, top, bottom };
 
   function begin(event: PointerEvent<HTMLButtonElement>, values: Omit<Extract<Gesture, { side: DockSide }>, 'pointer' | 'x' | 'y'> |
@@ -84,7 +98,7 @@ export function Workspace({ children, welcome }: { children: ReactNode; welcome:
     if (current.kind === 'dock-size') {
       const horiz = current.side === 'left' || current.side === 'right';
       const opposite = { left: right, right: left, top: bottom, bottom: top }[current.side];
-      const max = Math.max(0, (horiz ? size.w - 390 : size.h - 125) - opposite);
+      const max = Math.max(0, (horiz ? size.w - 390 : size.h - timelineMin) - opposite);
       const delta = (horiz ? dx : dy) * (current.side === 'left' || current.side === 'top' ? 1 : -1);
       next = { kind: current.kind, side: current.side, size: clamp(current.size + delta, Math.min(max, horiz ? 190 : 145), max) };
     } else {
@@ -118,9 +132,17 @@ export function Workspace({ children, welcome }: { children: ReactNode; welcome:
     setFront(next.panel);
   }
 
-  function handle(panel: PanelId, selected: boolean) {
+  function hide(id: PanelId) {
+    const ui = useUIStore.getState();
+    if (id === 'library') ui.setLibraryOpen(false);
+    else if (id === 'video') ui.setVideoPanelOpen(false);
+    else ui.setDrawerOpen(false);
+  }
+
+  function handle(panel: PanelId, selected: boolean, gripOnly = false) {
     return <button key={panel} type="button" className="workspace-tab" aria-pressed={selected} data-panel-handle={panel}
-      title={layout.locked ? PANEL_NAMES[panel] : 'Потяни за название, чтобы перенести панель'}
+      aria-label={t(names[panel])}
+      title={layout.locked ? t(names[panel]) : t('Потяни за название, чтобы перенести панель')}
       onPointerDown={(event) => {
         const bounds = element.current?.getBoundingClientRect();
         if (!bounds) return;
@@ -131,11 +153,12 @@ export function Workspace({ children, welcome }: { children: ReactNode; welcome:
       }}
       onClick={() => { update((value) => activatePanel(value, panel)); setFront(panel); }}>
       {!layout.locked && <Grip size={13} className="shrink-0" />}
-      <span className="truncate">{PANEL_NAMES[panel]}</span>
+      {!gripOnly && <span className="truncate">{t(names[panel])}</span>}
     </button>;
   }
 
-  return <div ref={element} className={`workspace ${layout.locked ? 'workspace-locked' : ''}`}
+  return <div ref={element} data-space={edit ? 'edit' : 'sound'} data-focus={focus}
+    className={`workspace ${layout.locked ? 'workspace-locked' : ''} ${edit && top ? 'workspace-cut' : ''}`}
     style={{ gridTemplateColumns: `${left}px minmax(0, 1fr) ${right}px`, gridTemplateRows: `${top}px minmax(0, 1fr) ${bottom}px` }}
     onPointerMove={move} onPointerUp={(e) => finish(e, true)} onPointerCancel={(e) => finish(e, false)}
     onLostPointerCapture={(e) => finish(e, false)}>
@@ -146,7 +169,12 @@ export function Workspace({ children, welcome }: { children: ReactNode; welcome:
       const active = activePanel(side);
       const collapsed = (side === 'top' || side === 'bottom') && active === 'tools' && !open;
       return <div key={side} className="workspace-slot" style={{ gridArea: side }} data-dock-slot={side}>
-        <div className="workspace-titlebar" data-dock-target={side}>{group.map((id) => handle(id, id === active))}</div>
+        <div className="workspace-titlebar" data-dock-target={side}>
+          {group.map(id => handle(id, id === active, !edit && id === 'tools' && active === id && group.length === 1 && !layout.locked))}
+          {!edit && active === 'tools' ? <ToolTabs/> :
+            <button type="button" className="workspace-close" title={t('Скрыть панель')} aria-label={t('Скрыть панель') + ' · ' + t(names[active])}
+              onClick={() => hide(active)}><X size={14}/></button>}
+        </div>
         {!layout.locked && !collapsed && <button type="button" className={`workspace-splitter workspace-splitter-${side}`}
           aria-label={`Размер группы: ${AREA_LABELS[side].toLowerCase()}`}
           onPointerDown={(event) => begin(event, { kind: 'dock-size', side, size: rendered[side] })}
@@ -161,23 +189,27 @@ export function Workspace({ children, welcome }: { children: ReactNode; welcome:
     {PANEL_IDS.map((id) => {
       const area = layout.areas[id];
       const floating = area === 'floating';
-      const show = visible[id] && (floating || activePanel(area) === id);
+      const show = !focus && visible[id] && (floating || activePanel(area) === id);
       const rect = fitPanel(draft?.kind === 'float-size' && draft.panel === id ? draft.rect : layout.floating[id], size.w, size.h);
       return <div key={id} hidden={!show} data-workspace-panel={id} data-workspace-area={area}
         className={`workspace-panel ${floating ? 'workspace-floating' : ''}`}
         style={floating ? { left: rect.x, top: rect.y, width: rect.width,
-          height: id === 'tools' && !open ? Math.min(rect.height, HEADER + 42) : rect.height,
+          height: id === 'tools' && !open ? HEADER + 2 : rect.height,
           zIndex: id === front ? 24 : 20 } : { gridArea: area }}
         onPointerDownCapture={() => { if (floating) setFront(id); }}>
         {floating && <div className="workspace-titlebar">{handle(id, true)}
+          {id === 'tools' && !edit && <ToolTabs/>}
           <button type="button" className="workspace-tab ml-auto" disabled={layout.locked}
             aria-label={`Пристыковать панель «${PANEL_NAMES[id]}»`}
-            onClick={() => update((value) => placePanel(value, id, createWorkspaceSide(id)))}><Pin size={13} /></button>
+            onClick={() => update((value) => placePanel(value, id, createWorkspace(edit ? 'edit' : 'studio').areas[id]))}><Pin size={13} /></button>
         </div>}
         <div className="workspace-content">
           {id === 'library' && <LibraryPanel />}
           {id === 'video' && show && <VideoPreviewPanel />}
-          {id === 'tools' && <BottomDrawer visible={show} />}
+          {id === 'tools' && <>
+            {edit && show && <VideoInspector/>}
+            <BottomDrawer visible={show && !edit && !focus} />
+          </>}
         </div>
         {floating && !layout.locked && (id !== 'tools' || open) && <button type="button" className="workspace-float-resize"
           aria-label={`Размер панели «${PANEL_NAMES[id]}»`}
@@ -186,13 +218,9 @@ export function Workspace({ children, welcome }: { children: ReactNode; welcome:
     })}
     {draft?.kind === 'move' && <>
       <div className="workspace-ghost" aria-hidden style={{ left: draft.rect.x, top: draft.rect.y,
-        width: draft.rect.width, height: draft.rect.height }}>{PANEL_NAMES[draft.panel]}</div>
+        width: draft.rect.width, height: draft.rect.height }}>{t(names[draft.panel])}</div>
       {DOCK_SIDES.map((side) => <div key={side} aria-hidden data-dock-target={side}
-        className={`workspace-drop workspace-drop-${side} ${draft.side === side ? 'is-target' : ''}`}>{AREA_LABELS[side]}</div>)}
+        className={`workspace-drop workspace-drop-${side} ${draft.side === side ? 'is-target' : ''}`}>{t(AREA_LABELS[side])}</div>)}
     </>}
   </div>;
-}
-
-function createWorkspaceSide(id: PanelId): DockSide {
-  return id === 'library' ? 'left' : id === 'video' ? 'right' : 'bottom';
 }

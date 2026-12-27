@@ -109,3 +109,5 @@ try{
  assert(tests.curve[0]>.01&&tests.curve[1]<.0001);
  for(const r of [44100,48000,96000])assert.equal(tests['align'+r][2],tests['dry'+r][2]);
 }finally{await b.close();await server.close();}
+
+await import('./verify-playback.mjs');

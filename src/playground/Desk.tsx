@@ -14,7 +14,6 @@ import { execute, revision } from './run';
 import { room, stopAll } from './session';
 import { type measure } from './analysis';
 import { tools } from '../shared/playground';
-import { createWorkspace } from '@shared/workspaceLayout';
 import {
   exportProjectAudio,
   bundleCurrentProject,
@@ -343,8 +342,7 @@ export function Desk() {
       'Режим студии',
       () => {
         ui.setBeginnerMode(false);
-        ui.setWelcomeOpen(false);
-        ui.setWorkspace(() => createWorkspace());
+        ui.openWorkspace('sound');
       },
     ],
     ['Видео · монитор', () => ui.setVideoPanelOpen(true)],

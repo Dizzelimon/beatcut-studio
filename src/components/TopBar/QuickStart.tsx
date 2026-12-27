@@ -4,6 +4,8 @@ import { useUIStore } from '@store/useUIStore';
 import { IconButton } from '../common/IconButton';
 
 const HOTKEYS = [
+  ['Alt+1 / Alt+2', 'Монтаж / Звук'],
+  ['F6', 'Скрыть или вернуть панели вокруг таймлайна'],
   ['Пробел', 'Играть или поставить на паузу'],
   ['Рамка мышкой / Ctrl+A', 'Выделить несколько или все клипы'],
   ['Shift / Ctrl + клик', 'Добавить или убрать клип из выделения'],

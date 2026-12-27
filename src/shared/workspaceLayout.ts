@@ -5,6 +5,7 @@ export type DockSide = (typeof DOCK_SIDES)[number];
 export type PanelArea = DockSide | 'floating';
 export const PANEL_IDS = ['library', 'video', 'tools'] as const;
 export type PanelId = (typeof PANEL_IDS)[number];
+export type WorkspaceMode = 'sound' | 'edit';
 export type WorkspacePreset = 'studio' | 'edit' | 'compose';
 export interface PanelRect { x: number; y: number; width: number; height: number }
 export interface WorkspaceLayout {
@@ -35,8 +36,9 @@ export function createWorkspace(preset: WorkspacePreset = 'studio'): WorkspaceLa
     locked: false,
   };
   if (preset === 'edit') {
-    result.areas.tools = 'left';
-    result.sizes.right = 365;
+    result.areas = { library: 'left', video: 'top', tools: 'right' };
+    result.selected = { left: 'library', top: 'video', right: 'tools' };
+    result.sizes = { left: 268, right: 288, top: 0, bottom: 0 };
   }
   if (preset === 'compose') {
     result.areas.library = 'right';

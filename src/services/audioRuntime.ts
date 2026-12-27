@@ -1,3 +1,4 @@
+import { closeNative, controlNative, handOffToWeb, nativeActive, pauseNative, playNative, seekNative, wantsLiveInput } from './nativeTransport';
 import {stopGame} from '@audio/gamePlayer';
 import { AudioEngine } from '@audio/AudioEngine';
 import { Scheduler } from '@audio/Scheduler';
@@ -88,10 +89,13 @@ export function initAudioRuntime(): void {
   useProjectStore.subscribe((state, prev) => {
     if (state.project.masterVolume !== prev.project.masterVolume) {
       AudioEngine.instance.setMasterVolume(state.project.masterVolume ?? 1);
+      controlNative({op:'gain',value:state.project.masterVolume ?? 1});
     }
     if (state.project.mixer !== prev.project.mixer || state.project.tracks !== prev.project.tracks || state.project.bpm !== prev.project.bpm ||
         state.project.timeSignature !== prev.project.timeSignature) {
       getScheduler().syncProject();
+      if (state.project.id !== prev.project.id) closeNative(true);
+      else handOffToWeb();
     }
   });
 
@@ -102,6 +106,7 @@ export function initAudioRuntime(): void {
   });
 
   useStage2Store.subscribe((state, prev) => {
+    if (nativeActive() && wantsLiveInput()) handOffToWeb();
     if (state.jamOnly === prev.jamOnly) return;
     const { loop, metronomeEnabled } = useTransportStore.getState();
     s.setLoop(state.jamOnly ? { ...loop, enabled: false } : loop);
@@ -113,6 +118,7 @@ export function initAudioRuntime(): void {
     if (useStage2Store.getState().jamOnly) return;
     const sched = getScheduler();
     if (state.loop !== prev.loop) sched.setLoop(state.loop);
+    if (state.loop !== prev.loop || state.metronomeEnabled !== prev.metronomeEnabled) handOffToWeb();
     if (state.metronomeEnabled !== prev.metronomeEnabled) sched.setMetronomeEnabled(state.metronomeEnabled);
   });
 
@@ -122,30 +128,34 @@ export function initAudioRuntime(): void {
 export async function transportPlay(): Promise<void> {
   stopGame();
   const pos = useTransportStore.getState().positionBeat;
-  await getScheduler().play(pos);
+  if (getScheduler().currentStatus === 'playing') return;
+  if (!await playNative(pos,beat=>void getScheduler().play(beat))) await getScheduler().play(pos);
 }
 
 export function transportPause(): void {
   stopGame();
+  if (nativeActive()) { pauseNative(); return; }
   const s = getScheduler();
   s.pause();
   useTransportStore.getState().setPosition(s.getCurrentBeat());
 }
 
 export async function transportToggle(): Promise<void> {
-  const status = getScheduler().currentStatus;
+  const status = useTransportStore.getState().status;
   if (status === 'playing') transportPause();
   else await transportPlay();
 }
 
 export function transportStop(): void {
   stopGame();
+  closeNative();
   getScheduler().stop();
   useTransportStore.getState().setPosition(0);
 }
 
 export function transportSeek(beat: number): void {
   const clamped = Math.max(0, beat);
-  getScheduler().seek(clamped);
+  if (nativeActive()) seekNative(clamped);
+  else getScheduler().seek(clamped);
   useTransportStore.getState().setPosition(clamped);
 }

@@ -29,8 +29,19 @@ export function installShortcuts(): () => void {
       return;
     }
 
-    if (isTypingTarget(e.target) || e.altKey) return;
+    if (isTypingTarget(e.target)) return;
     const ui = useUIStore.getState();
+    if (!ctrl && !e.shiftKey && e.altKey && (e.code === 'Digit1' || e.code === 'Digit2')) {
+      e.preventDefault();
+      if (!e.repeat) ui.openWorkspace(e.code === 'Digit1' ? 'edit' : 'sound');
+      return;
+    }
+    if (e.altKey) return;
+    if (e.code === 'F6' && !ctrl && !e.shiftKey) {
+      e.preventDefault();
+      if (!e.repeat) ui.toggleFocus();
+      return;
+    }
 
     if (ctrl && key === 'a') {
       e.preventDefault();

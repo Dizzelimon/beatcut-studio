@@ -21,7 +21,8 @@ async function prepare({ file, download, sha256 }) {
   });
   if (existing && hash(existing) === sha256) return;
 
-  for (let attempt = 0; attempt < 3; attempt++) {
+  const attempts = process.env.GITHUB_ACTIONS ? 6 : 3;
+  for (let attempt = 0; attempt < attempts; attempt++) {
     const temporary = new URL(`${file}.${process.pid}.part`, output);
     try {
       const response = await fetch(source, { redirect: 'error', signal: AbortSignal.timeout(30_000) });
@@ -40,8 +41,8 @@ async function prepare({ file, download, sha256 }) {
       return;
     } catch (error) {
       await rm(temporary, { force: true });
-      if (attempt === 2) throw new Error(`Ошибка загрузки ${file}: ${error.message}`, { cause: error });
-      await new Promise((resolve) => setTimeout(resolve, (attempt + 1) * 1_000));
+      if (attempt === attempts - 1) throw new Error(`Ошибка загрузки ${file}: ${error.message}`, { cause: error });
+      await new Promise((resolve) => setTimeout(resolve, (2 ** attempt) * 1_000));
     }
   }
 }
@@ -50,5 +51,5 @@ let next = 0;
 async function worker() {
   while (next < manifest.length) await prepare(manifest[next++]);
 }
-await Promise.all(Array.from({ length: 10 }, worker));
+await Promise.all(Array.from({ length: 5 }, worker));
 console.log(`Проверено файлов стартовой коллекции: ${manifest.length}`);

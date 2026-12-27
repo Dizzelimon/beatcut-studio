@@ -21,7 +21,8 @@ module.exports=async function checkGame({call,edit,confirm,dialog,work,report,pr
   assert.equal(analysis.stems.length,4);
   for(const s of analysis.states)assert(s.seam.every(c=>c.jump<1e-6&&c.stepRms>0));
   fs.writeFileSync(file('Game-Check.json'),JSON.stringify(analysis,null,2));
-  await js(`[...document.querySelectorAll('[data-workspace-panel="tools"] button')].find(b=>b.textContent.trim()==='Game Audio Studio').click()`);
+  await js(`document.querySelector('.bc-tab-strip .bc-popup-button').click()`);
+  await js(`[...document.querySelectorAll('.bc-tab-strip button')].find(b=>b.textContent.trim()==='Game Audio Studio').click()`);
   await waitFor(()=>js(`!!document.querySelector('[data-game-studio] [data-seam-report]')`));
   await js(`document.querySelector('[data-game-state="0"]').click()`);
   await waitFor(()=>js(`!document.querySelector('[data-game-stop]').disabled`));

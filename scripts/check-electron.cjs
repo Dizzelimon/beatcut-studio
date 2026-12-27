@@ -32,6 +32,19 @@ async function run() {
       js('Boolean(window.bcut?.studio && document.querySelector(".bc-desktop-bar"))'),
   );
   assert.equal(app.getPath('home'), work);
+  const loaded = await js(`(async () => {
+    const api = window.bcut.player;
+    const id = crypto.randomUUID();
+    try {
+      const device = await api.open(id,{driver:'WASAPI',device:'',buffer:512},false);
+      await api.append(id,0,480,new Float32Array(960).fill(.025));
+      await api.start(id,{frame:25,a:0,b:0,gain:.75});
+      const status = await api.control(id,{op:'status'});
+      return [device.name, device.rate, device.block, status.position];
+    } finally { await api.close(id); }
+  })()`);
+  assert.deepEqual(loaded, ['offline',48000,512,25]);
+  report.push('Electron to standalone JUCE player · offline stereo PCM and status OK.');
   await js('document.querySelector(\'button[aria-label="Настройки и оформление"]\').click()');
   const selector = 'dialog[open][aria-labelledby="settings-modal-title"] select';
   await waitFor(() => js('Boolean(document.querySelector(' + JSON.stringify(selector) + '))'));
@@ -47,6 +60,17 @@ async function run() {
   }
   await js('document.querySelector(\'button[aria-label="Закрыть настройки"]\').click()');
   report.push('Settings language switch and saved selection · EN, ES, RU OK.');
+  await js(`document.querySelector('[data-mode=edit]').click()`);
+  await waitFor(() => js(`!!document.querySelector('.workspace-cut .bc-monitor') &&
+    document.querySelector('.bc-editor').clientWidth === document.querySelector('.workspace').clientWidth`));
+  await js(`document.querySelector('[data-dock-slot=left] .workspace-close').click()`);
+  await js(`document.querySelector('[data-mode=sound]').click()`);
+  await waitFor(() => js(`!!document.querySelector('.bc-tab-strip') && !!document.querySelector('[data-dock-slot=left]')`));
+  await js(`document.querySelector('[data-mode=edit]').click()`);
+  await waitFor(() => js(`!!document.querySelector('.bc-monitor') && !document.querySelector('[data-dock-slot=left]')`));
+  await js(`document.querySelector('[data-mode=sound]').click()`);
+  await waitFor(() => js(`!!document.querySelector('.bc-tab-strip')`));
+  report.push('Edit and Audio, full-width timeline and independent dock visibility OK.');
   const studio = (method, ...args) => js('window.bcut.studio.' + method + '(...' + JSON.stringify(args) + ')');
   const state = await studio('configure', true, 'auto');
   assert(state.running, 'The local MCP server must start');
@@ -398,6 +422,27 @@ async function run() {
   const overlap=await quadMeasure();
   assert(overlap.lufs>q2.lufs+1);
   report.push('Quad .bcut save/reopen and overlapping MIDI clip rendering OK.');
+  // Real Electron bridge and C++ player, with a deterministic device-free sink.
+  async function selectEngine(name) {
+    await js(`document.querySelector('button[aria-label="Настройки и оформление"]').click()`);
+    const click = label => js(`(() => {
+      const button = Array.from(document.querySelectorAll('dialog[open] button'))
+        .find(b=>b.textContent.trim()===${JSON.stringify(label)});
+      button?.click();
+      return !!button;
+    })()`);
+    await waitFor(()=>click('Звук и экспорт'));
+    await waitFor(()=>click(name));
+    await js(`document.querySelector('button[aria-label="Закрыть настройки"]').click()`);
+  }
+  await selectEngine('JUCE · β');
+  await js(`document.querySelector('button[aria-label="Играть (Пробел)"]').click()`);
+  await waitFor(()=>js(`document.body.innerText.includes('Нагрузка аудио')`),40000);
+  await js(`document.querySelector('button[aria-label="Пауза (Пробел)"]').click()`);
+  await waitFor(()=>js(`!!document.querySelector('button[aria-label="Играть (Пробел)"]')`));
+  await call(0,'playback',{action:'stop'});
+  await selectEngine('Web Audio');
+  report.push('JUCE settings, pre-render, streamed PCM, pause and switch back to Web Audio OK.');
   await require('./check-quad.cjs')({call,edit,confirm,dialog,work,report,project,targetTrack,js,waitFor});
   await js(`(()=>{
     const picker=document.querySelector('.instrument-panel select[aria-label="Пресет инструмента"]');

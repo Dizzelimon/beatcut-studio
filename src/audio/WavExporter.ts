@@ -73,6 +73,9 @@ function normalizeAudioBuffer(buffer: AudioBuffer, mode: ExportLoudnessMode): vo
 interface RenderControl {
   signal: AbortSignal;
   progress: (fraction: number) => void;
+  // Live cache only. Keep the whole project available to sidechain triggers
+  // and latency alignment even when rendering just one group of tracks.
+  playback?: { rate: number; inputs: Set<string>; beforeMaster: boolean };
 }
 
 // Long arrangements can otherwise have thousands of silent oscillators connected
@@ -130,7 +133,9 @@ export async function renderProjectToBuffer(
   const spb = 60 / project.bpm;
 
   const anySolo = project.tracks.some((t) => t.solo);
-  const audibleTracks = project.tracks.filter((t) => (anySolo ? t.solo : !t.muted));
+  const playback = control?.playback;
+  const audibleTracks = project.tracks.filter((t) =>
+    (anySolo ? t.solo : !t.muted) && (!playback || playback.inputs.has(t.id)));
 
   const rangeStart = Math.max(0, opts.range?.startBeat ?? 0);
   let endBeat = opts.range ? opts.range.endBeat : 0;
@@ -164,7 +169,7 @@ export async function renderProjectToBuffer(
 
   await prepareStretchedProjectBuffers({ ...project, tracks: audibleTracks });
 
-  const sr = opts.sampleRate;
+  const sr = playback?.rate ?? opts.sampleRate;
   const lengthSec = (endBeat - rangeStart) * spb + opts.tailSeconds;
   const frames = Math.ceil(lengthSec * sr);
   control?.signal.throwIfAborted();
@@ -191,14 +196,15 @@ export async function renderProjectToBuffer(
     hp.connect(eq).connect(compressor).connect(ctx.destination);
     destination = hp;
   }
-  const bus = createMasterBus(ctx,destination);
-  bus.output.gain.value = project.masterVolume ?? 1;
-  const sendBuses = createSendAndGroupBuses(ctx, bus.input);
+  const bus = playback?.beforeMaster ? null : createMasterBus(ctx,destination);
+  if (bus) bus.output.gain.value = playback ? 1 : project.masterVolume ?? 1;
+  const input = bus?.input ?? destination;
+  const sendBuses = createSendAndGroupBuses(ctx, input);
 
   sendBuses.configure(project.mixer);
   const alignment=latencyPlan(project.mixer,project.tracks,sr);
   for (const track of audibleTracks) {
-    const chain = new EffectChain(ctx, bus.input);
+    const chain = new EffectChain(ctx, input);
     chain.connectSendBuses(sendBuses);
     chain.setAlignment(alignment.forTrack(track));
     chain.setBpm(project.bpm);

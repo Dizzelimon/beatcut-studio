@@ -83,6 +83,7 @@ export function WelcomePanel() {
             if ((await importFromDialog()).length) {
               const ui = useUIStore.getState();
               ui.setLibraryTab('sounds');
+              ui.setSoundView('project');
               ui.setWelcomeOpen(false);
             }
           }}><Upload size={15}/>{t('Аудио и видео')}</button>

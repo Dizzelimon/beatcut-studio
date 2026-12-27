@@ -13,6 +13,7 @@ import { sliceClipBySyllablesOnTimeline } from '../../services/stage2Service';
 import { LabeledSlider } from '../common/LabeledSlider';
 
 export function ClipInspector() {
+  const edit = useUIStore(s => s.workspaceMode === 'edit');
   const project = useProjectStore((s) => s.project);
   const updateClip = useProjectStore((s) => s.updateClip);
   const removeClips = useProjectStore((s) => s.removeClips);
@@ -97,7 +98,7 @@ export function ClipInspector() {
           />
         </label>
 
-        {isVideo && (
+        {isVideo && !edit && (
           <button
             type="button"
             onClick={() => useUIStore.getState().setVideoPanelOpen(true)}
@@ -122,8 +123,8 @@ export function ClipInspector() {
             if (parts) setSelection([parts[1]]);
             else toast.info('Поставь курсор внутри клипа.');
           }}>Разрезать</button>
-          <button className="flex items-center justify-center gap-1 rounded-lg bg-panel2 px-2 py-1 text-[11px] hover:bg-line"
-            onClick={() => reverseClip(clip.id)}><ArrowLeftRight size={12} /> Реверс</button>
+          {!isVideo && <button className="flex items-center justify-center gap-1 rounded-lg bg-panel2 px-2 py-1 text-[11px] hover:bg-line"
+            onClick={() => reverseClip(clip.id)}><ArrowLeftRight size={12} /> Реверс</button>}
         </div>
                 <button className="rounded-lg bg-panel2 px-2 py-1 text-[11px] hover:bg-line"
           onClick={() => normalizeClip(clip.id)}>Выровнять громкость</button>

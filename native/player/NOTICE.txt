@@ -1,0 +1,14 @@
+BeatCutAudio is a standalone stereo PCM player. The new player in this
+directory is free software under the GNU Affero General Public License,
+version 3, without warranty. This notice covers the standalone player only.
+JUCE 9.0.7 (Raw Material Software Limited) is used under AGPLv3. The included
+Steinberg ASIO SDK uses the GPLv3 option. nlohmann/json is MIT-licensed.
+See AGPL-3.0.txt, GPL-3.0.txt, the SDK notices, and the complete source in
+BeatCutAudio-source.tar.gz next to the executable. Extract it and run these
+commands in its root with CMake >= 3.22 and Visual Studio 2022 for x64:
+
+cmake -S player -B out -A x64
+cmake --build out --config Release
+
+The editor and this program communicate over standard input/output.
+No editor runtime or project files are required to run the player.
